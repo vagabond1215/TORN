@@ -10,7 +10,7 @@ const {tmpdir}=require("node:os");
 const {join}=require("node:path");
 const {setTimeout:delay}=require("node:timers/promises");
 const {chromium}=require("playwright-core");
-const modules=["training-recovery","account-storage","account-revisions","account-calendar-lineage","account-transaction-store","account-calendar-merge","account-calendar-journal","activity-scheduler","scheduler-persistence-adapter"];
+const modules=["training-recovery","account-storage","account-revisions","account-calendar-lineage","account-transaction-store","account-calendar-merge","account-calendar-journal","activity-scheduler","scheduler-persistence-adapter","account-rehab-transition","account-rehab-transaction"];
 const assets=new Map(modules.map(n=>["/"+n+".js",n+".js"]));
 const server=createServer(async(req,res)=>{
  if(req.url==="/"){res.writeHead(200,{"Content-Type":"text/html"}).end("<!doctype html><title>Transactional account test</title>");return;}
@@ -22,19 +22,19 @@ async function loadPage(tab,origin){
  await tab.goto(origin);
  for(const module of modules)await tab.addScriptTag({url:origin+module+".js"});
 }
-async function probe(context,origin,{lifecycle=false,quota=false,rehab=false}={}){
+async function probe(context,origin,{lifecycle=false,quota=false,rehab=false,completion=false}={}){
  const tabs=await Promise.all([context.newPage(),context.newPage()]);
  const name="torn-transaction-fixture:"+randomUUID(),id="999999913";
  await Promise.all(tabs.map(async tab=>{
   await loadPage(tab,origin);
-  await tab.evaluate(async({name,id,rehab})=>{
+  await tab.evaluate(async({name,id,rehab,completion})=>{
    const a=tornAccountStorage,r=tornAccountRevisions,l=tornCalendarLineage,g=tornAccountTransactionStore;
    const prefix="torn-city-guide:",note=prefix+"v1:profile:"+id+":notes:gym";
    const m=new Map(),source={get length(){return m.size},key:i=>[...m.keys()][i]??null,getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k)};
    let valid=true,db=await g.open({name});const guard=()=>valid;
    window.fixture={
-    review:async()=>{
-     source.setItem(prefix+"activity-events:"+id,"[]");source.setItem(prefix+"activity-spend-ledger:"+id,rehab?JSON.stringify([{id:"manual-prior",kind:"war",at:1000,cost:5,source:"Manual confirmation"}]):"[]");source.setItem(note,"before");
+    review:async event=>{
+     source.setItem(prefix+"activity-events:"+id,JSON.stringify(event?[event]:[]));source.setItem(prefix+"activity-spend-ledger:"+id,(rehab||completion)?JSON.stringify([{id:"manual-prior",kind:"war",at:completion?Date.now()-100*86400000:1000,cost:5,source:"Manual confirmation"}]):"[]");source.setItem(note,"before");
      const snap=a.snapshot(source,id),manifest=await r.observe(r.empty(id),snap,id);
      source.setItem(r.key(id),JSON.stringify(manifest));source.setItem(prefix+"calendar-lineage:v1:"+id,JSON.stringify(await l.initialize({...snap,manifest},id)));
      return g.reviewLegacy(source,id,guard);
@@ -63,6 +63,30 @@ async function probe(context,origin,{lifecycle=false,quota=false,rehab=false}={}
      };
      return db.planRehab(id,policy,change,true,()=>policy,guard).finally(()=>{if(interrupt)IDBObjectStore.prototype.put=original;});
     },
+    complete:async({record,decision,interrupt,hold})=>{
+     let context={playerId:id,record,observation:decision.evidence,activeTraining:false,heldTraining:false,journalPending:false,...(hold?{[hold]:true}:{})};
+     const original=IDBObjectStore.prototype.put,transaction=IDBDatabase.prototype.transaction;
+     if(interrupt==="completed-epoch"){
+      IDBDatabase.prototype.transaction=function(...args){
+       const tx=transaction.apply(this,args);
+       if(tx.mode==="readwrite")tx.addEventListener("complete",()=>fixture.rotate(),{once:true});
+       return tx;
+      };
+     }else if(interrupt){
+      IDBObjectStore.prototype.put=function(...args){
+       const request=original.apply(this,args);
+       request.addEventListener("success",()=>{
+        if(interrupt==="close")db.close();
+        if(interrupt==="epoch")fixture.rotate();
+        if(interrupt==="hold")context={...context,heldTraining:true};
+        if(interrupt==="observation")context={...context,observation:{...context.observation,count:7}};
+       },{once:true});
+       return request;
+      };
+     }
+     try{return await db.completeRehab(id,context,decision,true,()=>context,guard);}
+     finally{IDBObjectStore.prototype.put=original;IDBDatabase.prototype.transaction=transaction;valid=true;}
+    },
     rejectProtected:before=>db.editPreference(id,before,{section:"calendar-events",before:"[]",after:"[] "},true,guard),
     mutateOldSource:()=>source.setItem(prefix+"activity-events:"+id,"[] "),
     ownerRead:()=>db.read("999999914",guard),
@@ -71,10 +95,12 @@ async function probe(context,origin,{lifecycle=false,quota=false,rehab=false}={}
     close:()=>db.close(),
     reopen:async()=>{db=await g.open({name});}
    };
-  },{name,id,rehab});
+  },{name,id,rehab,completion});
  }));
  const [a,b]=tabs;
- const review=await a.evaluate(()=>fixture.review());
+ const at=Date.now();
+ const event=completion?{id:"completion-fixture",kind:"rehab",title:"Rehab",start:at-120000,end:at+60000,blocking:true,source:"manual",rehabBaseline:{count:5,cost:100000,at:at-180000}}:null;
+ const review=await a.evaluate(event=>fixture.review(event),event);
  await b.evaluate(review=>fixture.loadSource(review),review);
  const initial=await Promise.all(tabs.map(t=>t.evaluate(review=>fixture.initialize(review),review)));
  assert.equal(initial.filter(r=>r.status==="committed").length,1);
@@ -82,6 +108,11 @@ async function probe(context,origin,{lifecycle=false,quota=false,rehab=false}={}
  const copies=await Promise.all(tabs.map(t=>t.evaluate(()=>fixture.read())));
  assert.deepEqual(copies[0].record,copies[1].record);
  const before=copies[0].record;
+ if(completion){
+  const record=await probeCompletion(context,a,b,origin,before,event,at,completion==="unknown");
+  await Promise.all(tabs.map(t=>t.evaluate(()=>fixture.close())));
+  return {name,id,record};
+ }
  assert.equal(before.generation,1);
  // Competing children of the same generation must not both commit.
  const outcomes=await Promise.all([a.evaluate(before=>fixture.edit({before,after:"tab A"}),before),b.evaluate(before=>fixture.edit({before,after:"tab B"}),before)]);
@@ -171,6 +202,58 @@ async function probeRehab(context,a,b,origin,record){
  await assert.rejects(()=>a.evaluate(args=>fixture.rehab(args),{record:final,change:{...add,id:event.id,after:event},at}),/Deleted calendar ID/);
  console.log("PASS native V7-style reservation contention, exact ledger preservation, policy/epoch/close aborts, native quota rollback, exact lineage, cancellation and no ID reuse");
 }
+async function probeCompletion(context,a,b,origin,record,event,at,unknown){
+ const evidence={playerId:record.playerId,count:6,cost:unknown?null:350000,statsAt:at-1000,profileAt:at-1000,profileStatus:"okay"};
+ const decision={eventId:event.id,cost:unknown?null:250000,evidence},args={record,decision};
+ const raw=(snapshot,section)=>snapshot.bundle.records.find(row=>row.section===section).value;
+ const revision=(snapshot,section)=>JSON.parse(snapshot.bundle.manifestRaw).entries.find(row=>row.section===section);
+ const read=tab=>tab.evaluate(()=>fixture.read()).then(result=>result.record);
+ if(!unknown){
+  await assert.rejects(()=>a.evaluate(args=>fixture.complete(args),{record,decision:{...decision,cost:1}}),/cost changed/);
+  for(const changes of [{playerId:"999999914"},{statsAt:at-31*60000},{profileAt:at-16*60000},{count:5},{count:7}]){
+   const result=await a.evaluate(args=>fixture.complete(args),{record,decision:{...decision,evidence:{...evidence,...changes}}});
+   assert.equal(result.status,"review");
+  }
+  for(const hold of ["activeTraining","heldTraining","journalPending"]){
+   await assert.rejects(()=>a.evaluate(args=>fixture.complete(args),{...args,hold}),/hold/);
+  }
+  assert.deepEqual(await read(b),record);
+  for(const [interrupt,reason] of [["epoch",/epoch|aborted/i],["hold",/hold/],["observation",/context changed/],["close",/closed|aborted/i]]){
+   await assert.rejects(()=>a.evaluate(args=>fixture.complete(args),{...args,interrupt}),reason);
+   assert.deepEqual(await read(b),record);
+   if(interrupt==="close")await a.evaluate(()=>fixture.reopen());
+  }
+  await withQuota(context,a,origin,1,async()=>{
+   await assert.rejects(()=>a.evaluate(args=>fixture.complete(args),args),/QuotaExceededError/i);
+  });
+  assert.deepEqual(await read(b),record);
+ }
+ const outcomes=await Promise.all([a.evaluate(args=>fixture.complete(args),{...args,interrupt:"completed-epoch"}),b.evaluate(args=>fixture.complete(args),{...args,interrupt:"completed-epoch"})]);
+ const committed=outcomes.filter(result=>result.status==="committed");
+ assert.equal(committed.length,1);assert.equal(committed[0].current,false);
+ assert.equal(outcomes.filter(result=>result.status==="stale").length,1);
+ const final=await read(a);assert.deepEqual(await read(b),final);assert.equal(final.generation,record.generation+1);
+ const [completed]=JSON.parse(raw(final,"calendar-events"));
+ assert.ok(completed.completedAt>=at&&completed.completedAt<=Date.now());
+ assert.deepEqual(completed,{...event,completedAt:completed.completedAt,blocking:false,end:completed.completedAt,rehabCost:decision.cost});
+ assert.deepEqual(revision(final,"notes:gym"),revision(record,"notes:gym"));
+ assert.equal(raw(final,"notes:gym"),raw(record,"notes:gym"));
+ assert.deepEqual(final.bundle.markers,record.bundle.markers);
+ assert.equal(revision(final,"calendar-events").ancestors[0],revision(record,"calendar-events").revision);
+ if(unknown){
+  assert.equal(raw(final,"activity-spend"),raw(record,"activity-spend"));
+  assert.deepEqual(revision(final,"activity-spend"),revision(record,"activity-spend"));
+ }else{
+  const added={id:"rehab-"+event.id,kind:"rehab",at:evidence.statsAt,cost:250000,source:"API counter delta"};
+  assert.equal(raw(final,"activity-spend"),raw(record,"activity-spend").slice(0,-1)+","+JSON.stringify(added)+"]");
+  assert.equal(revision(final,"activity-spend").ancestors[0],revision(record,"activity-spend").revision);
+ }
+ const replay=await a.evaluate(args=>fixture.complete(args),{...args,record:final});
+ assert.equal(replay.status,"review");assert.deepEqual(await read(b),final);
+ console.log("PASS V6 completion "+(unknown?"unknown cost and exact ledger preservation":"known cost CAS, native interruption, quota and stale epoch"));
+ return final;
+}
+
 async function probeLifecycle(a,b,name,record){
  await assert.rejects(()=>a.evaluate(record=>fixture.rejectProtected(record),record),/preference/);
  // Stop a native IDB transaction after its put request succeeds and before
@@ -256,12 +339,12 @@ async function probeQuota(context,a,b,origin,record){
  console.log("PASS Chrome-enforced IndexedDB quota abort preserves the exact prior record under a DevTools quota override");
 }
 const chrome={channel:"chrome",ignoreDefaultArgs:["--no-sandbox"]};
-async function probeRestart(origin){
+async function probeRestart(origin,completion=false){
  const profile=await mkdtemp(join(tmpdir(),"torn-transaction-restart-"));
  let context;
  try{
   context=await chromium.launchPersistentContext(profile,chrome);
-  const {name,id,record}=await probe(context,origin);
+  const {name,id,record}=await probe(context,origin,{completion});
   await context.close();
   context=await chromium.launchPersistentContext(profile,chrome);
   const tab=await context.newPage();
@@ -280,16 +363,18 @@ async function probeRestart(origin){
 }
 async function main(){
  const stage=process.argv[2]??"20",lifecycle=stage==="--lifecycle",quota=stage==="--quota",restart=stage==="--restart",rehab=stage==="--rehab";
- const trials=lifecycle||quota||restart||rehab?1:Number(stage);assert.ok(Number.isInteger(trials)&&trials>=1&&trials<=100);
+ const completion=stage==="--rehab-completion";
+ const trials=lifecycle||quota||restart||rehab||completion?1:Number(stage);assert.ok(Number.isInteger(trials)&&trials>=1&&trials<=100);
  let browser,failures=0;
  try{
   await new Promise((resolve,reject)=>server.listen(0,"127.0.0.1",resolve).once("error",reject));
   const origin="http://127.0.0.1:"+server.address().port+"/";
   if(restart){await probeRestart(origin);return;}
+  if(completion){await probeRestart(origin,"known");}
   browser=await chromium.launch(chrome);
   for(let i=1;i<=trials;i++){
    const context=await browser.newContext();
-   try{await probe(context,origin,{lifecycle,quota,rehab});console.log("PASS trial "+i);}
+   try{await probe(context,origin,{lifecycle,quota,rehab,completion:completion?"unknown":false});console.log("PASS trial "+i);}
    catch(e){failures++;console.error("FAIL trial "+i,e.message);}
    finally{await context.close();}
   }

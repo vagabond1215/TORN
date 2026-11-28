@@ -1,5 +1,7 @@
 # Durable Log consent and read-only export: native acceptance
 
+The browser fixtures, separate-tab consent, shared source import and export, quota rollback, and disposable encrypted download readback passed in Chrome on 2026-11-28. Authenticated own-account API acceptance, directory integration and transactional eviction remain open. [Native results](native-validation-2026-11-27.md#nice-adaptive-tracker-and-independent-native-acceptance)
+
 Scope: vagabond1215/TORN main, docs/ only. Implementations 0c55825 and 68dcfbf. This is a native validation work order, not authorization to enable production persistence.
 
 Synchronize latest main, read AGENTS.md, development-handoff.md, log-archive-implementation-plan.md and local-file-backup-plan.md. Run the full native regression suite, then both Log browser fixtures. Test new controller with actual native IndexedDB and separate same-origin tabs, synthetic accounts and synthetic API only. Preserve earlier acceptance tests.
