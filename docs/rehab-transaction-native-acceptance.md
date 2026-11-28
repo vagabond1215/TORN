@@ -1,6 +1,6 @@
 # Native acceptance: isolated V6-style account completion
 
-Chrome acceptance completed on 2026-11-28 through `node docs/tests/manual/account-transaction-tabs.cjs --rehab-completion`. The protected writer remains disabled. [Native results](native-validation-2026-11-27.md#nice-adaptive-tracker-and-independent-native-acceptance)
+Chrome acceptance reran on 2026-11-28 through `node docs/tests/manual/account-transaction-tabs.cjs --rehab-completion`. The independent-tab contention, expense preservation, interruption, quota and restart checks passed. The protected writer remains disabled. [Native results](native-validation-2026-11-27.md#native-acceptance-rerun-after-companion-staging)
 
 Scope: vagabond1215/TORN main, docs/ only. Implementation 9aefaff. Baseline 96e7fbf has accepted V7 planning, Nice and Log quota checks. Do not repeat unchanged native acceptance unnecessarily except the full regression suite.
 

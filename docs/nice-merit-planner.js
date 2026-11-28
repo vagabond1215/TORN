@@ -256,6 +256,9 @@ const tornNiceMerit=(()=>{
     const {stats,happy,gyms,multipliers,candyLimit=0}=input,current=inspect(stats);
     if(!current||current.met||!valid(happy)||!Array.isArray(gyms)||!plan?.result||!plan.rows||!Number.isSafeInteger(candyLimit)||candyLimit<0||candyLimit>257)return plan;
     const first=plan.rows.find(r=>r.trains>0),ceiling=first?.energy??Infinity;
+    // A complete alternative competes with the full baseline cost.
+    // Partial checkpoints must still cost less than the first block.
+    const searchCeiling=plan.result.met?Math.max(ceiling,plan.energy-1):ceiling;
     const maxTrains=Math.min(16,input.maxTrains??limit),limits=swapLimits(report);
     const zero=current.rows.map(r=>({...r,after:r.value,trains:0,energy:0,gymId:null,gymName:null}));
     const types=r=>Number(r.n69>0)+Number(r.n420>0);
@@ -282,7 +285,7 @@ const tornNiceMerit=(()=>{
       for(const [i,stat] of order.entries())for(const gym of gyms){
         const cost=gym?.energy,dots=gym?.[stat],m=multipliers?.[stat];
         if(!Number.isSafeInteger(cost)||cost<1||cost>1000||!valid(dots)||dots<=0||!valid(m)||m<=0)continue;
-        const bound=Math.min(maxTrains,Number.isFinite(ceiling)?Math.floor(ceiling/cost):maxTrains);
+        const bound=Math.min(maxTrains,Number.isFinite(searchCeiling)?Math.floor(searchCeiling/cost):maxTrains);
         // Once a complete route is found, higher Energy can't win.
         // Keep equal-energy candidates for the remaining tie-breaks.
         const competitive=n=>n<=bound&&(!best?.result.met||n*cost<=best.energy);

@@ -5,7 +5,7 @@ Updated 2026-11-27. Canonical repo: https://github.com/vagabond1215/TORN ; branc
 ## Start here
 
 1. Read root AGENTS.md, then this handoff, [development-roadmap.md](development-roadmap.md), and [log-archive-implementation-plan.md](log-archive-implementation-plan.md). Read the relevant existing detailed plans and source/tests before editing.
-2. The adaptive Nice tracker, isolated rehabilitation completion, and shared durable Log passed native validation with synthetic data. Production activation remains disabled pending the remaining protected writers, migration and recovery work. Authenticated own-account acceptance remains open. [Latest native results](native-validation-2026-11-27.md#nice-adaptive-tracker-and-independent-native-acceptance)
+2. The latest native run verified the Nice completion bound fix, full-size encrypted Log codec, separate-tab companion staging and isolated V6 rehab. The protected writers and durable Log collector remain disabled. Authenticated own-account acceptance remains open. [Latest native results](native-validation-2026-11-27.md#native-acceptance-rerun-after-companion-staging)
 3. Continue bounded validated segments sequentially; prefer commit to main, no force, preserve concurrent work. Use actual source as truth. If unable to check native browser/Node/API, report that limitation and do not fake results. Update handoff and relevant plan with actual tests, commit and next exact task.
 
 ## Current implementation checkpoints

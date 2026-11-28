@@ -222,3 +222,17 @@ console.log("Nice unlocked gym availability, individual independent stat hits, a
  assert.equal(train.niceCandyBudget({happy:100,booster:0,stock:[{happy:25,qty:2},{happy:50,qty:20}],cap:48}).limit,2);
  assert.equal(train.niceCandyBudget({happy:100,booster:null,stock:[],cap:24}),null);
  console.log("Nice nearby checkpoint: candy before/between individual trains, exact gain replay and inventory/cooldown allowance passed.");
+
+ // A complete candy route may cost more than the first baseline block
+ // while still costing less than the full baseline.
+ const completeInput={stats:stats(68,100,6969,420),happy:100,gyms:[{...candyGym,defense:1}],multipliers,candyLimit:1};
+ const completeGain=(s,h,d,c,m,stat)=>stat==="strength"?1:
+   stat==="defense"&&s===101&&h>=122.5?69319:1;
+ const completeReport=nice.opportunities(completeInput,completeGain);
+ const completeBase=nice.preferRoute(nice.solveAcrossGyms({...completeInput,opportunityReport:completeReport},completeGain),completeReport,100);
+ assert.equal(completeBase.result.met,true);
+ assert.equal(completeBase.rows.find(row=>row.trains).energy,5);
+ const cheaper=nice.closerCheckpoint(completeInput,completeBase,completeReport,completeGain);
+ assert.equal(cheaper.result.met,true);
+ assert.equal(cheaper.energy,10);
+ assert.equal(cheaper.rows[1].after,69420);
