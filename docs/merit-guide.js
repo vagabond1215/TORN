@@ -134,6 +134,7 @@ const tornMeritGuide=(()=>{
    return {...opportunityCache.result,done,unlockListKnown:live.unlockListKnown===true,unavailable:live.unavailable??0,unresolved:live.unresolved??0,energy:live.energy,manual:!!niceManual,cached:!!live.cached};
  }
  const candyText=row=>row?.candy?row.candy+" × 25H candy "+(row.candyAfter?"after "+row.candyAfter+" individual train"+(row.candyAfter===1?"":"s"):"before training"):"";
+ const trainCount=n=>n+" train"+(n===1?"":"s");
  const patternText=row=>[row.matches.n69?"69 × "+row.matches.n69:"",row.matches.n420?"420 × "+row.matches.n420:""].filter(Boolean).join(" · ");
  // Shared route cache: current Energy affects affordability, not the
  // minimum-energy route or preservation decision.
@@ -141,12 +142,18 @@ const tornMeritGuide=(()=>{
    if(current.met)return {status:"met",rows:current.rows.map(r=>({...r,after:r.value,trains:0,energy:0})),result:current,trains:0,energy:0};
    if(live.reason){niceCache=null;return null;}
    const gyms=live.gyms??(live.gym?[live.gym]:[]);
-   const fingerprint=JSON.stringify([niceKey(live),stats,live.happy,gyms,live.multipliers,live.candy?.limit??0]);
+   const fingerprint=JSON.stringify([niceKey(live),stats,live.happy,gyms,live.multipliers]);
+   const candyLimit=live.candy?.limit??0;
+   const input={stats,happy:live.happy,gyms,multipliers:live.multipliers};
+   const gain=tornStatPlanner.internal.oneTrain;
    if(niceCache?.fingerprint!==fingerprint){
      const report=niceOpportunities(awards,live);
-     const plan=tornNiceMerit.solveAcrossGyms({stats,happy:live.happy,gyms,multipliers:live.multipliers,opportunityReport:report},tornStatPlanner.internal.oneTrain);
-     const baseline=tornNiceMerit.preferRoute(plan,report,live.happy);
-     niceCache={fingerprint,plan:tornNiceMerit.closerCheckpoint({stats,happy:live.happy,gyms,multipliers:live.multipliers,candyLimit:live.candy?.limit??0},baseline,report,tornStatPlanner.internal.oneTrain)};
+     const plan=tornNiceMerit.solveAcrossGyms({...input,opportunityReport:report},gain);
+     niceCache={fingerprint,report,baseline:tornNiceMerit.preferRoute(plan,report,live.happy)};
+   }
+   if(niceCache.candyLimit!==candyLimit){
+     niceCache.plan=tornNiceMerit.closerCheckpoint({...input,candyLimit},niceCache.baseline,niceCache.report,gain);
+     niceCache.candyLimit=candyLimit;
    }
    return niceCache.plan;
  }
@@ -180,7 +187,7 @@ const tornMeritGuide=(()=>{
      return [{stat,gym:r.gymName,trains:r.trains,detail,hold:false,candy:r.candy??0,candyAfter:r.candyAfter??0}];
    });
    if(!rows.length)return null;
-   const tag="NICE "+current.total+"/5",detail=(plan.status==="met"?"Digit requirement met; hold matched stats.":(plan.status==="plan"?"Predicted completion":plan.status==="partial"?"Partial route":"Preserve existing matches")+" · "+plan.trains+" trains · "+plan.energy+" E · "+plan.result.total+" matches predicted.")+(plan.checkpoint?" Nearby checkpoint; recompute after each action.":"")+" Train individually in listed order and refresh after each train.";
+   const tag="NICE "+current.total+"/5",detail=(plan.status==="met"?"Digit requirement met; hold matched stats.":(plan.status==="plan"?"Predicted completion":plan.status==="partial"?"Partial route":"Preserve existing matches")+" · "+trainCount(plan.trains)+" · "+plan.energy+" E · "+plan.result.total+" matches predicted.")+(plan.checkpoint?" Nearby checkpoint; recompute after each action.":"")+" Train individually in listed order and refresh after each train.";
    return {tag,detail,rows,ready:Number.isFinite(live.energy)&&plan.energy<=live.energy,met:plan.result.met,improved:plan.status==="plan"||plan.status==="partial",verified:honor?.done===false};
  }
  let niceRefreshing=false,niceRefreshMessage="",niceRefreshOwner=null;
@@ -284,7 +291,7 @@ const tornMeritGuide=(()=>{
    else if(live.reason)summary+='<p class="fine-print">'+safe(live.reason)+'</p>';
    else if(plan?.status==="plan"||plan?.status==="partial"){
      const remaining=Number.isFinite(live.energy)?Math.max(0,plan.energy-live.energy):null;
-     summary+='<p><strong>'+(plan.checkpoint?"Closer checkpoint: ":plan.status==="partial"?"Suggested partial route: ":"Suggested route: ")+plan.trains+' trains · '+plan.energy.toLocaleString("en-US")+' Energy</strong> · Predicted '+plan.result.total+' / 5 (69: '+plan.result.n69+', 420: '+plan.result.n420+')'+(plan.status==="partial"?" · More matches needed": " · Requirement met")+(plan.independent?" · Single-stat alternative":"")+(plan.checkpoint?" · Recompute from actual gains before continuing":"")+'</p><p class="fine-print">'+(remaining===null?"Current Energy unknown.":remaining>0?"Needs "+remaining.toLocaleString("en-US")+" more Energy. Recalculate after each individual train.":"Within current Energy.")+'</p>';
+     summary+='<p><strong>'+(plan.checkpoint?"Closer checkpoint: ":plan.status==="partial"?"Suggested partial route: ":"Suggested route: ")+trainCount(plan.trains)+' · '+plan.energy.toLocaleString("en-US")+' Energy</strong> · Predicted '+plan.result.total+' / 5 (69: '+plan.result.n69+', 420: '+plan.result.n420+')'+(plan.status==="partial"?" · More matches needed": " · Requirement met")+(plan.independent?" · Single-stat alternative":"")+(plan.checkpoint?" · Recompute from actual gains before continuing":"")+'</p><p class="fine-print">'+(remaining===null?"Current Energy unknown.":remaining>0?"Needs "+remaining.toLocaleString("en-US")+" more Energy. Recalculate after each individual train.":"Within current Energy.")+'</p>';
    }else if(plan?.status==="not-found")summary+='<p>No progress-making combined route found within '+plan.maxTrains+' total trains across the searched gyms. Existing stat matches are preserved. Refresh after training or when Happiness changes.</p>';
    else if(plan?.reason)summary+='<p class="fine-print">'+safe(plan.reason)+'</p>';
    const assumptions=plan?.gyms&&!live.reason?'<p class="fine-print">'+plan.gyms+' gym'+(plan.gyms===1?"":"s")+' checked · Happiness '+niceNum(live.happy)+(live.unlockListKnown===true?"":" · Unlocked list unavailable; active gym only")+(live.cached?" · Cached inputs":"")+(niceManual?" · Precise stat overrides":"")+'. Train in table order; estimates include Happiness loss. Search limited to '+plan.maxTrains+' trains, not exhaustive. Check actual gains and refresh after each train.</p>':"";

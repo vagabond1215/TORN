@@ -11,7 +11,9 @@ const tornNiceMerit=(()=>{
   function count(value){
     if(!valid(value))return null;
     const digits=String(Math.floor(value));
-    const n69=(digits.match(/69/g)||[]).length,n420=(digits.match(/420/g)||[]).length;
+    let n69=0,n420=0;
+    for(let i=digits.indexOf("69");i!==-1;i=digits.indexOf("69",i+2))n69++;
+    for(let i=digits.indexOf("420");i!==-1;i=digits.indexOf("420",i+3))n420++;
     return {n69,n420,total:n69+n420,mask:(n69?1:0)|(n420?2:0)};
   }
   function inspect(stats){
@@ -259,8 +261,8 @@ const tornNiceMerit=(()=>{
     const types=r=>Number(r.n69>0)+Number(r.n420>0);
     const compare=(a,b)=>Number(b.result.met)-Number(a.result.met)||a.energy-b.energy||Math.min(5,b.result.total)-Math.min(5,a.result.total)||types(b.result)-types(a.result)||a.candy-b.candy||a.trains-b.trains||a.candyAfter-b.candyAfter;
     let best=null;
-    const consider=(stat,gym,value,n,energy,candy,afterTrains,finalHappy)=>{
-      const i=order.indexOf(stat),before=zero[i].matches,matches=count(value);
+    const consider=(i,gym,value,n,energy,candy,afterTrains,finalHappy)=>{
+      const stat=order[i],before=zero[i].matches,matches=count(value);
       if(!matches||!eligibleEndpoint(before,matches,current,stat,energy,limits))return;
       const n69=current.n69-before.n69+matches.n69,n420=current.n420-before.n420+matches.n420,total=n69+n420,met=total>=5&&n69>0&&n420>0;
       if(!met&&total<=current.total&&!(current.n69===0&&n69>0)&&!(current.n420===0&&n420>0))return;
@@ -274,23 +276,26 @@ const tornNiceMerit=(()=>{
     // No extra long scan for the zero-candy alternatives.
     for(const hit of report?.rows??[]){
       const gym=gyms.find(g=>String(g.id??g.name)===hit.gymId);
-      if(gym&&hit.trains<=maxTrains)consider(hit.stat,gym,hit.after,hit.trains,hit.energy,0,0,Math.max(0,happy-hit.energy*.5));
+      if(gym&&hit.trains<=maxTrains)consider(order.indexOf(hit.stat),gym,hit.after,hit.trains,hit.energy,0,0,Math.max(0,happy-hit.energy*.5));
     }
     if(candyLimit>0){
-      for(const stat of order)for(const gym of gyms){
+      for(const [i,stat] of order.entries())for(const gym of gyms){
         const cost=gym?.energy,dots=gym?.[stat],m=multipliers?.[stat];
         if(!Number.isSafeInteger(cost)||cost<1||cost>1000||!valid(dots)||dots<=0||!valid(m)||m<=0)continue;
         const bound=Math.min(maxTrains,Number.isFinite(ceiling)?Math.floor(ceiling/cost):maxTrains);
+        // Once a complete route is found, higher Energy can't win.
+        // Keep equal-energy candidates for the remaining tie-breaks.
+        const competitive=n=>n<=bound&&(!best?.result.met||n*cost<=best.energy);
         let prefixValue=stats[stat],prefixHappy=happy;
-        for(let prefix=0;prefix<=Math.min(4,bound-1);prefix++){
-          for(let candy=1;candy<=candyLimit;candy++){
+        for(let prefix=0;prefix<=4&&competitive(prefix+1);prefix++){
+          for(let candy=1;candy<=candyLimit&&competitive(prefix+1);candy++){
             let h=Math.min(99999,prefixHappy+candy*25),value=prefixValue;
             if(h===prefixHappy)break;
-            for(let n=prefix+1;n<=bound;n++){
+            for(let n=prefix+1;competitive(n);n++){
               const delta=gain(value,h,dots,cost,m,stat),after=value+delta;
               if(!valid(delta)||delta<=0||!valid(after)||after<=value)break;
               value=after;h=Math.max(0,h-cost*.5);
-              consider(stat,gym,value,n,n*cost,candy,prefix,h);
+              consider(i,gym,value,n,n*cost,candy,prefix,h);
             }
             if(prefixHappy+candy*25>=99999)break;
           }

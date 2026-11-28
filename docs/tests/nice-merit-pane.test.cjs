@@ -75,11 +75,19 @@ console.log("Nice header: energy, regeneration, over-cap reset, elapsed reset, b
 
  data.honors.honors=[];
  const candyLive={...live,stats:{strength:60,defense:420,speed:69,dexterity:69},happy:100,energy:5,candy:{limit:3,held:3,cap:24},gym:{...live.gym,defense:0,speed:0,dexterity:0}};
- const candyPane=new Function("payload","safe","tornStatPlanner",read("nice-merit-planner.js")+"\n"+read("merit-guide.js")+"\nreturn tornMeritGuide;")(payload,safe,{niceLiveInputs:()=>candyLive,internal:{oneTrain:(s,h)=>h>=125?9:1}});
+ const solver=new Function(read("nice-merit-planner.js")+"\nreturn tornNiceMerit;")();
+ let combinedRuns=0,checkpointRuns=0;
+ const watchedSolver={...solver,
+   solveAcrossGyms(...args){combinedRuns++;return solver.solveAcrossGyms(...args);},
+   closerCheckpoint(...args){checkpointRuns++;return solver.closerCheckpoint(...args);}
+ };
+ const candyPane=new Function("payload","safe","tornStatPlanner","tornNiceMerit",read("merit-guide.js")+"\nreturn tornMeritGuide;")(payload,safe,{niceLiveInputs:()=>candyLive,internal:{oneTrain:(s,h)=>h>=125?9:1}},watchedSolver);
  const candyHTML=candyPane.render(),candyNotice=candyPane.niceNotice();
- assert.ok(candyHTML.includes("Closer checkpoint: 1 trains")&&candyHTML.includes("1 × 25H candy before training"));
+ assert.ok(candyHTML.includes("Closer checkpoint: 1 train \u00b7")&&candyHTML.includes("1 × 25H candy before training"));
  assert.ok(candyNotice.rows.some(r=>r.stat==="STR"&&r.candy===1&&r.trains===1));
  assert.ok(candyNotice.rows.some(r=>r.stat==="DEF"&&r.hold));
+ assert.equal(combinedRuns,1);assert.equal(checkpointRuns,1);
  candyLive.candy={limit:0,held:3,cap:24};
  assert.ok(!candyPane.niceNotice().rows.some(r=>r.candy>0));
+ assert.equal(combinedRuns,1);assert.equal(checkpointRuns,2);
  console.log("Nice pane and rail notice share candy timing and recalculate on allowance changes.");
