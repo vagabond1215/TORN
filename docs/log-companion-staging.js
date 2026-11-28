@@ -90,12 +90,30 @@ const tornCompanionLogStaging=(function staging(records,archive,preview){
     guardCheck(active);
     if(!same(await store.reviewSources(owner,active),snapshot.review))throw Error("Archive changed; review transfer again");
     guardCheck(active);
+    return markedCandidate(stage,owner,snapshot.review);
+  }
+  function markedCandidate(stage,owner,review){
     const ids=new Set(stage.selected.map(e=>e.row.sourceId)),before=copy(stage.before);
     const candidate=next(before,before.entries.map(e=>ids.has(e.row.sourceId)?{row:e.row,transferred:true}:e));
     validate(candidate,owner);
-    return {status:"verified-candidate",before,state:candidate,archiveReview:copy(snapshot.review),marked:stage.selected.filter(e=>!e.transferred).length,releaseAllowed:false};
+    return {status:"verified-candidate",before,state:candidate,archiveReview:copy(review),marked:stage.selected.filter(e=>!e.transferred).length,releaseAllowed:false};
   }
-  return Object.freeze({create,capture,prepare,confirm,cancel,MAX_ROWS,MAX_BYTES});
+  // Independent strict path. No injected paging facade, receipt or DOM event
+  // can substitute for the actual archive connection. The result remains a
+  // non-persistent candidate; the producer has not committed anything.
+  async function confirmAtomic(ticket,state,store,playerId,reviewed,consent,guard){
+    const owner=records.owner(playerId);approved(consent);guardCheck(guard);validate(state,owner);
+    const stage=tickets.get(ticket);
+    if(!stage||stage.owner!==owner||!same(state,stage.before))throw Error("Stale or foreign companion transfer review");
+    const active=()=>tickets.get(ticket)===stage&&stage.guard()===true&&guard()===true;
+    guardCheck(active);
+    const result=await archive.verifyCompanionPresence(store,owner,reviewed,stage.selected.map(e=>e.row),true,active);
+    guardCheck(active);
+    if(result.status!=="present")throw Error(result.status==="stale"?"Archive changed; review transfer again":"Companion transfer is not durably present");
+    if(result.matched!==stage.selected.length||result.releaseAllowed!==false)throw Error("Invalid companion presence result");
+    return markedCandidate(stage,owner,result.review);
+  }
+  return Object.freeze({create,capture,prepare,confirm,confirmAtomic,cancel,MAX_ROWS,MAX_BYTES});
 })(
  typeof module!=="undefined"&&module.exports?require("./log-records.js"):tornLogRecords,
  typeof module!=="undefined"&&module.exports?require("./log-archive.js"):tornLogArchive,

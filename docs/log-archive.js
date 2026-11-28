@@ -64,6 +64,9 @@ const tornLogArchive=(()=>{
       req.onsuccess=()=>{if(rejected){req.result.close();return;}resolve(connection(req.result,IDBKeyRange));};
     });
   }
+  // Only connections opened by this module can supply the direct presence path.
+  // This is an in-process binding, not a defense against compromised page code.
+  const presenceReaders=new WeakMap();
   function connection(db,range){
     const pending=new Set();let closed=false;
     const abortPending=()=>{for(const tx of pending){try{tx.abort();}catch{}}};
@@ -220,6 +223,45 @@ const tornLogArchive=(()=>{
         });
       });
     }
+    // Narrow observation, not an acknowledgment or release grant. Read both
+    // source states and only the selected companion keys in one transaction.
+    // A trusted caller must not use this result as durable authority after
+    // another transaction, an account change or a producer-side write.
+    function verifyCompanionPresence(playerId,reviewed,selected,approved,guard){
+      const player=records.owner(playerId);
+      if(approved!==true||!authorized(guard)||!exact(reviewed,["api","companion"])||!Array.isArray(selected)||selected.length<1||selected.length>records.MAX_COMPANION_PACKET)throw Error("Explicit bounded companion presence review required");
+      const before=JSON.parse(JSON.stringify(reviewed));
+      checked(before.api,player);checkedCompanion(before.companion,player);
+      const incoming=JSON.parse(JSON.stringify(selected)),ids=new Set();
+      for(const row of incoming){
+        if(!records.validCompanion(row,player)||ids.has(row.sourceId))throw Error("Invalid companion presence identity");
+        ids.add(row.sourceId);
+      }
+      return run(["sync","records"],"readonly",guard,(tx,on,done)=>{
+        const sync=tx.objectStore("sync"),rows=tx.objectStore("records");
+        on(sync.get(key(player)),v=>{
+          const api=checked(v,player);
+          on(sync.get([player,COMPANION]),v=>{
+            const companion=checkedCompanion(v,player),review={api,companion};
+            if(!same(review,before)){done({status:"stale"});return;}
+            if(incoming.length>companion.count){done({status:"missing"});return;}
+            let left=incoming.length,missing=false,conflict=false,matchedBytes=0;
+            for(const row of incoming)on(rows.get([player,COMPANION,row.sourceId]),existing=>{
+              if(existing===undefined)missing=true;
+              else{
+                if(!records.validCompanion(existing,player)||records.identity(existing)!==records.identity(row))throw Error("Invalid stored companion record");
+                if(records.classifyCompanion(existing,row)!=="duplicate")conflict=true;
+                else matchedBytes+=cost(existing);
+              }
+              if(--left===0){
+                if(matchedBytes>companion.bytes)throw Error("Invalid companion byte counters");
+                done(conflict?{status:"conflict"}:missing?{status:"missing"}:{status:"present",review,matched:incoming.length,releaseAllowed:false});
+              }
+            });
+          });
+        });
+      });
+    }
     function readSourcePage(playerId,guard,source,{limit=50,after=null}={}){
       const player=records.owner(playerId);
       if(!int(limit,1,MAX_READ)||after!==null&&(!exact(after,["at","id"])||!time(after.at)||!id(after.id)))return Promise.reject(Error("Invalid archive page request"));
@@ -234,8 +276,15 @@ const tornLogArchive=(()=>{
         });
       });
     }
-    return Object.freeze({state,begin,commit,readPage:(p,g,o)=>readSourcePage(p,g,SOURCE,o),readCompanionPage:(p,g,o)=>readSourcePage(p,g,COMPANION,o),reviewSources,importCompanion,setConsent,invalidate:(p,g)=>invalidate(p,g),purge:(p,g)=>invalidate(p,g,true),abortPending,close});
+    const api=Object.freeze({state,begin,commit,readPage:(p,g,o)=>readSourcePage(p,g,SOURCE,o),readCompanionPage:(p,g,o)=>readSourcePage(p,g,COMPANION,o),reviewSources,importCompanion,setConsent,invalidate:(p,g)=>invalidate(p,g),purge:(p,g)=>invalidate(p,g,true),abortPending,close});
+    presenceReaders.set(api,verifyCompanionPresence);
+    return api;
   }
-  return Object.freeze({open,DB_NAME,VERSION,MAX_RECORDS,MAX_BYTES,MAX_READ,validCheckpoint});
+  function verifyCompanionPresence(connection,...args){
+    const read=presenceReaders.get(connection);
+    if(!read)throw Error("Direct archive connection required");
+    return read(...args);
+  }
+  return Object.freeze({open,DB_NAME,VERSION,MAX_RECORDS,MAX_BYTES,MAX_READ,validCheckpoint,verifyCompanionPresence});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=tornLogArchive;
