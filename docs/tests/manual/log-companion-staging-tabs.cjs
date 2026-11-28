@@ -28,7 +28,7 @@ const server = createServer(async (request, response) => {
   }
 });
 
-async function probe(context, origin) {
+async function openFixture(context, origin) {
   const tabs = await Promise.all([context.newPage(), context.newPage()]);
   const name = "torn-companion-staging-test:" + randomUUID(), at = Date.now();
   await Promise.all(tabs.map(async tab => {
@@ -44,22 +44,29 @@ async function probe(context, origin) {
       const unicode = { at, text: "Unicode \u03a9 observation" };
       const capture = (state, rows) => staging.capture(state, owner, packet(rows), true, yes, at);
       window.fixture = {
-        staging, archive, owner, yes, review, packet, capture, at, repeat, unicode,
+        name, staging, archive, owner, yes, review, packet, capture, at, repeat, unicode,
         state: staging.create(owner),
         import: (before, packet) => archive.importCompanion(owner, before, packet, true, yes, { now: at }),
-        rawWrite: row => new Promise((resolve, reject) => {
+        rawWrite: (row, remove = false) => new Promise((resolve, reject) => {
           const open = indexedDB.open(name);
           open.onerror = () => reject(open.error);
           open.onsuccess = () => {
             const db = open.result, tx = db.transaction("records", "readwrite");
             tx.oncomplete = () => { db.close(); resolve(); };
             tx.onabort = () => { db.close(); reject(tx.error); };
-            tx.objectStore("records").put(row);
+            const records = tx.objectStore("records");
+            if (remove) records.delete([row.playerId, row.source, row.sourceId]);
+            else records.put(row);
           };
         })
       };
     }, { name, at });
   }));
+  return { tabs, at };
+}
+
+async function probe(context, origin) {
+  const { tabs, at } = await openFixture(context, origin);
   const [source, reader] = tabs;
   const first = await source.evaluate(async () => {
     const f = fixture;
@@ -271,7 +278,293 @@ async function probe(context, origin) {
   await Promise.all(tabs.map(tab => tab.evaluate(() => fixture.archive.close())));
 }
 
+async function probePresence(context, origin) {
+  const { tabs } = await openFixture(context, origin);
+  const [source, reader] = tabs;
+  await source.evaluate(async () => {
+    const f = fixture;
+    f.prepare = async () => {
+      const batch = await f.staging.prepare(f.state, f.owner, true, f.yes, f.at);
+      f.ticket = batch.ticket;
+      return { packet: batch.packet, pending: batch.pending, count: batch.count };
+    };
+    f.confirm = (review, guard = f.yes) =>
+      f.staging.confirmAtomic(f.ticket, f.state, f.archive, f.owner, review, true, guard);
+    f.state = (await f.capture(f.state, [f.repeat, f.repeat])).state;
+  });
+  const importBatch = packet => reader.evaluate(async packet => fixture.import(await fixture.review(), packet), packet);
+  const first = await source.evaluate(() => fixture.prepare());
+  assert.equal((await importBatch(first.packet)).status, "committed");
+  await source.evaluate(async () => {
+    const f = fixture;
+    const confirmed = await f.confirm(await f.review());
+    if (confirmed.marked !== 2 || confirmed.releaseAllowed !== false) throw Error("Initial prefix was not confirmed");
+    f.state = (await f.capture(confirmed.state, Array(2000).fill(f.repeat))).state;
+  });
+  const transfer = await source.evaluate(() => fixture.prepare());
+  assert.equal(transfer.count, 2000);
+  assert.equal(transfer.pending, 1998);
+  assert.equal((await importBatch(transfer.packet)).status, "committed");
+  const reviewed = await reader.evaluate(async () => {
+    const f = fixture;
+    const ticket = await f.archive.begin(f.owner, f.yes, f.at);
+    const api = await f.archive.commit(ticket, {
+      log: [{
+        id: "unrelated-api-row", timestamp: Math.floor(f.at / 1000),
+        details: { id: 1, category: "Fixture", title: "Unrelated API row" }, data: {}, params: {}
+      }],
+      _metadata: { links: { prev: null, next: null } }
+    }, f.yes, f.at);
+    if (api.status !== "committed") throw Error("Unrelated API row was refused");
+    for (let i = 0; i < 9; i++) {
+      const amount = i === 8 ? 1900 : 2000;
+      const rows = Array(amount).fill({ at: f.at, text: "Unrelated companion group " + i });
+      const result = await f.import(await f.review(), f.packet(rows));
+      if (result.status !== "committed" || result.inserted !== amount) throw Error("Unrelated companion batch was refused");
+    }
+    return f.review();
+  });
+  assert.equal(reviewed.api.count, 1);
+  assert.equal(reviewed.companion.count, 19900);
+
+  const original = await source.evaluate(() => fixture.state);
+  const evidence = await source.evaluate(async reviewed => {
+    const f = fixture;
+    const transaction = IDBDatabase.prototype.transaction, get = IDBObjectStore.prototype.get;
+    const cursor = IDBIndex.prototype.openCursor;
+    const transactions = [], reads = [];
+    let completed = 0, cursors = 0;
+    IDBDatabase.prototype.transaction = function (...args) {
+      const tx = transaction.apply(this, args);
+      transactions.push({ mode: tx.mode, stores: Array.from(tx.objectStoreNames) });
+      tx.addEventListener("complete", () => completed++, { once: true });
+      return tx;
+    };
+    IDBObjectStore.prototype.get = function (key) {
+      reads.push([this.name, key]);
+      return get.call(this, key);
+    };
+    IDBIndex.prototype.openCursor = function (...args) {
+      cursors++;
+      return cursor.apply(this, args);
+    };
+    try {
+      const result = await f.confirm(reviewed);
+      return { result, transactions, reads, completed, cursors };
+    } finally {
+      IDBDatabase.prototype.transaction = transaction;
+      IDBObjectStore.prototype.get = get;
+      IDBIndex.prototype.openCursor = cursor;
+    }
+  }, reviewed);
+  assert.deepEqual(evidence.transactions, [{ mode: "readonly", stores: ["records", "sync"] }]);
+  assert.equal(evidence.completed, 1);
+  assert.equal(evidence.cursors, 0);
+  assert.deepEqual(evidence.reads, [
+    ["sync", ["1", "api-log"]], ["sync", ["1", "companion-log"]],
+    ...original.entries.map(entry => ["records", ["1", "companion-log", entry.row.sourceId]])
+  ]);
+  assert.equal(evidence.result.marked, 1998);
+  assert.equal(evidence.result.releaseAllowed, false);
+  assert.deepEqual(evidence.result.state.entries, original.entries.map(entry => ({ ...entry, transferred: true })));
+  assert.deepEqual(await source.evaluate(() => fixture.state), original);
+  console.log("PASS one completed native readonly transaction, two source-state reads, 2,000 selected keys and zero cursors");
+
+  const rowsBefore = await reader.evaluate(async reviewed => {
+    const f = fixture;
+    return (await tornLogExportPreview.prepareUnified(f.archive, f.owner, reviewed, true, f.yes)).chunks;
+  }, reviewed);
+  const samples = await source.evaluate(async reviewed => {
+    const f = fixture, direct = () => f.confirm(reviewed);
+    const reference = () => f.staging.confirm(f.ticket, f.state, f.archive, f.owner, reviewed, true, f.yes);
+    const expected = JSON.stringify(await reference());
+    const time = async verify => {
+      const start = performance.now(), result = await verify(), duration = performance.now() - start;
+      if (JSON.stringify(result) !== expected) throw Error("Direct/reference candidate mismatch");
+      return Math.round(duration * 10) / 10;
+    };
+    await time(direct);
+    const samples = [];
+    for (let i = 0; i < 5; i++) {
+      const order = i % 2 ? [["reference", reference], ["direct", direct]] : [["direct", direct], ["reference", reference]];
+      const sample = {};
+      for (const [name, verify] of order) sample[name] = await time(verify);
+      samples.push(sample);
+    }
+    return samples;
+  }, reviewed);
+  console.log("Chrome confirmation timings in ms for 2,000 selected / 19,901 total records", JSON.stringify(samples));
+
+  const selected = original.entries[0].row;
+  try {
+    await reader.evaluate(row => fixture.rawWrite(row, true), selected);
+    await assert.rejects(() => source.evaluate(review => fixture.confirm(review), reviewed), /not durably present/);
+    const conflict = { ...selected, text: selected.text.replace("observation", "Observation") };
+    await reader.evaluate(row => fixture.rawWrite(row), conflict);
+    await assert.rejects(() => source.evaluate(review => fixture.confirm(review), reviewed), /not durably present/);
+  } finally { await reader.evaluate(row => fixture.rawWrite(row), selected); }
+  await assert.rejects(() => source.evaluate(({ reviewed, row }) => {
+    const f = fixture;
+    return tornLogArchive.verifyCompanionPresence(f.archive, f.owner, reviewed, [{ ...row, playerId: "2" }], true, f.yes);
+  }, { reviewed, row: selected }), /identity/);
+  await assert.rejects(() => source.evaluate(reviewed => {
+    const f = fixture;
+    return f.staging.confirmAtomic(f.ticket, f.state, { ...f.archive }, f.owner, reviewed, true, f.yes);
+  }, reviewed), /Direct archive/);
+  await assert.rejects(() => source.evaluate(reviewed => {
+    reviewed.api.generation++;
+    return fixture.confirm(reviewed);
+  }, reviewed), /Archive changed/);
+  await assert.rejects(() => source.evaluate(reviewed => {
+    reviewed.companion.bytes++;
+    return fixture.confirm(reviewed);
+  }, reviewed), /Archive changed/);
+
+  for (const [boundary, action, reason] of [
+    ["request", "epoch", /authorization/], ["complete", "epoch", /authorization/],
+    ["request", "cancel", /authorization/], ["complete", "cancel", /authorization/],
+    ["request", "abort", /aborted/i], ["request", "close", /closed|aborted|authorization/i]
+  ]) {
+    await source.evaluate(() => fixture.prepare());
+    await assert.rejects(() => source.evaluate(async ({ reviewed, boundary, action }) => {
+      const f = fixture, transaction = IDBDatabase.prototype.transaction, get = IDBObjectStore.prototype.get;
+      let authorized = true, fired = false;
+      const interrupt = () => {
+        if (fired) return;
+        fired = true;
+        if (action === "epoch") authorized = false;
+        else if (action === "cancel") f.staging.cancel(f.ticket);
+        else if (action === "abort") f.archive.abortPending();
+        else f.archive.close();
+      };
+      if (boundary === "complete") IDBDatabase.prototype.transaction = function (...args) {
+        const tx = transaction.apply(this, args);
+        tx.addEventListener("complete", interrupt, { once: true });
+        return tx;
+      };
+      else IDBObjectStore.prototype.get = function (...args) {
+        const request = get.apply(this, args);
+        if (this.name === "records") request.addEventListener("success", interrupt, { once: true });
+        return request;
+      };
+      try { return await f.confirm(reviewed, () => authorized); }
+      finally {
+        IDBDatabase.prototype.transaction = transaction;
+        IDBObjectStore.prototype.get = get;
+        if (!fired) throw Error("Expected native interruption did not fire");
+      }
+    }, { reviewed, boundary, action }), reason);
+    if (action === "close") {
+      await assert.rejects(() => source.evaluate(reviewed => fixture.confirm(reviewed), reviewed), /closed/);
+      await source.evaluate(async () => { fixture.archive = await tornLogArchive.open({ name: fixture.name }); });
+    }
+  }
+  console.log("PASS missing, conflicting, foreign and stale proof refusal plus request/completion epoch, cancellation, abort and close");
+
+  await proofUnderQuota(context, source, reader, origin, reviewed);
+  assert.deepEqual(await source.evaluate(() => fixture.state), original);
+  const rowsAfter = await reader.evaluate(async reviewed => {
+    const f = fixture;
+    return (await tornLogExportPreview.prepareUnified(f.archive, f.owner, reviewed, true, f.yes)).chunks;
+  }, reviewed);
+  assert.deepEqual(rowsAfter, rowsBefore);
+  console.log("PASS proof and failure paths preserved both complete archive sources and the staged state");
+
+  await proveWriterOrdering(source, reader);
+  await reader.evaluate(() => new Promise((resolve, reject) => {
+    const request = indexedDB.open(fixture.name, tornLogArchive.VERSION + 1);
+    request.onblocked = () => reject(Error("Upgrade blocked by an old connection"));
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => { request.result.close(); resolve(); };
+  }));
+  await assert.rejects(() => source.evaluate(async () => fixture.confirm(window.lastPresenceReview)), /closed/);
+  await assert.rejects(() => reader.evaluate(() => fixture.review()), /closed/);
+  console.log("PASS real version upgrade closed both old connections and blocked their proofs");
+}
+
+async function proofUnderQuota(context, source, reader, origin, reviewed) {
+  const session = await context.newCDPSession(reader), securityOrigin = new URL(origin).origin;
+  try {
+    await session.send("Storage.overrideQuotaForOrigin", { origin: securityOrigin, quotaSize: 1 });
+    const usage = await session.send("Storage.getUsageAndQuota", { origin: securityOrigin });
+    assert.equal(usage.overrideActive, true);
+    assert.equal(usage.quota, 1);
+    // Give Chromium's earlier IndexedDB quota calculation time to expire.
+    await delay(31000);
+    await assert.rejects(() => reader.evaluate(reviewed => {
+      const f = fixture, rows = Array.from({ length: 90 }, (_, i) => ({ at: f.at, text: ("Quota write " + i + " ").padEnd(1200, "x") }));
+      return f.import(reviewed, f.packet(rows));
+    }, reviewed), /QuotaExceededError/i);
+    assert.deepEqual(await reader.evaluate(() => fixture.review()), reviewed);
+    const result = await source.evaluate(async reviewed => {
+      await fixture.prepare();
+      return fixture.confirm(reviewed);
+    }, reviewed);
+    assert.equal(result.status, "verified-candidate");
+    assert.equal(result.releaseAllowed, false);
+  } finally {
+    try { await session.send("Storage.overrideQuotaForOrigin", { origin: securityOrigin }); }
+    finally { await session.detach(); }
+  }
+  console.log("PASS native quota-rejected competing import preserved both states and readonly confirmation still succeeded");
+}
+
+async function proveWriterOrdering(source, reader) {
+  await source.evaluate(() => fixture.prepare());
+  for (const writerFirst of [true, false]) {
+    const before = await reader.evaluate(() => fixture.review());
+    // Hold an unrelated-ordering transaction over both stores while the
+    // actual writer and unmodified proof queue in the chosen order.
+    await reader.evaluate(() => new Promise((resolve, reject) => {
+      const opening = indexedDB.open(fixture.name);
+      opening.onerror = () => reject(opening.error);
+      opening.onsuccess = () => {
+        const db = opening.result, tx = db.transaction(["sync", "records"], "readwrite");
+        const store = tx.objectStore("sync");
+        let released = false;
+        window.releasePresenceQueue = () => { released = true; };
+        tx.oncomplete = () => db.close();
+        tx.onabort = () => db.close();
+        const keepAlive = () => {
+          if (!released) store.get([fixture.owner, "api-log"]).onsuccess = keepAlive;
+        };
+        keepAlive();
+        resolve();
+      };
+    }));
+    const queueWriter = () => reader.evaluate(writerFirst => {
+      const f = fixture;
+      window.presenceWriter = writerFirst ? f.archive.invalidate(f.owner, f.yes) : f.archive.purge(f.owner, f.yes);
+      window.presenceWriter.catch(() => {});
+    }, writerFirst);
+    const queueProof = () => source.evaluate(before => {
+      window.presenceProof = fixture.confirm(before);
+      window.presenceProof.catch(() => {});
+    }, before);
+    try {
+      if (writerFirst) { await queueWriter(); await queueProof(); }
+      else { await queueProof(); await queueWriter(); }
+    } finally { await reader.evaluate(() => window.releasePresenceQueue()); }
+    if (writerFirst) await assert.rejects(() => source.evaluate(() => window.presenceProof), /Archive changed/);
+    else {
+      const proof = await source.evaluate(() => window.presenceProof);
+      assert.deepEqual(proof.archiveReview, before);
+      assert.equal(proof.releaseAllowed, false);
+    }
+    await reader.evaluate(() => window.presenceWriter);
+    const after = await reader.evaluate(() => fixture.review());
+    assert.equal(after.api.generation, before.api.generation + 1);
+    assert.equal(after.api.count, writerFirst ? before.api.count : 0);
+    assert.deepEqual(after.companion, before.companion);
+    await assert.rejects(() => source.evaluate(reviewed => fixture.confirm(reviewed), before), /Archive changed/);
+    await source.evaluate(reviewed => { window.lastPresenceReview = reviewed; }, after);
+  }
+  console.log("PASS native transaction queue: earlier writer made review stale, later purge left only the historical proof");
+}
+
 async function main() {
+  const mode = process.argv[2];
+  if (mode !== undefined && mode !== "--presence") throw Error("Use --presence or omit the mode");
   let browser;
   try {
     await new Promise((resolve, reject) => server.listen(0, "127.0.0.1", resolve).once("error", reject));
@@ -279,7 +572,7 @@ async function main() {
     browser = await chromium.launch({ channel: "chrome", ignoreDefaultArgs: ["--no-sandbox"] });
     console.log("Chrome", browser.version(), "runner PID", process.pid, "port", server.address().port);
     const context = await browser.newContext();
-    try { await probe(context, origin); }
+    try { await (mode === "--presence" ? probePresence : probe)(context, origin); }
     finally { await context.close(); }
   } finally {
     try { await browser?.close(); }

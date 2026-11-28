@@ -5,7 +5,7 @@ Updated 2026-11-27. Canonical repo: https://github.com/vagabond1215/TORN ; branc
 ## Start here
 
 1. Read root AGENTS.md, then this handoff, [development-roadmap.md](development-roadmap.md), and [log-archive-implementation-plan.md](log-archive-implementation-plan.md). Read the relevant existing detailed plans and source/tests before editing.
-2. The dedicated Chrome probe verified isolated companion staging across two tabs, including all 2,002 canonical rows, the full occurrence prefix, authorization refusal, quota rollback and both staging limits. Producer release, protected writers and durable Log collection remain disabled. Authenticated own-account acceptance remains open. [Latest native results](native-validation-2026-11-27.md#isolated-companion-staging-native-acceptance)
+2. The direct companion presence stage is covered by a two-tab Chrome probe that checks readonly transaction scope, writer ordering, interruption and parity with paginated confirmation. Producer release, protected writers and durable Log collection remain disabled. Authenticated own-account acceptance remains open. [Latest native results](native-validation-2026-11-27.md#narrow-transactional-companion-presence)
 3. Continue bounded validated segments sequentially; prefer commit to main, no force, preserve concurrent work. Use actual source as truth. If unable to check native browser/Node/API, report that limitation and do not fake results. Update handoff and relevant plan with actual tests, commit and next exact task.
 
 ## Current implementation checkpoints
