@@ -259,3 +259,7 @@ User requested visible completed/uncompleted job chips. Shared merit-guide rende
 
 ### Nice sidebar retains all four battle stats (2026-11-29)
 User screenshot showed SPD omitted on a partial route. `niceNotice` had explicitly filtered unmatched zero-train rows; now every planned stat remains visible. Matched zero-train stats retain HOLD, unmatched zero-train stats show No training, active rows retain gym/train/candy timing. No solver, API or persistence changes. Sidebar and main-pane markup agree. Adapted existing pane and rail fixtures passed with a new restricted-gym partial-route assertion for four rows and neutral SPD. Cache tags updated. Native browser verification pending.
+
+
+### Nice zero-train label consolidation (2026-11-29)
+User requested HOLD for both matched and unmatched stats with zero selected trains. Main table and sidebar now use HOLD for all such rows, with tooltip still distinguishing existing match preservation from no selected training. All four rows remain visible; solver and API unchanged. Adapted pane and rail regression suites passed, including partial-route four-row fixture. Cache tags refreshed; native browser verification pending.

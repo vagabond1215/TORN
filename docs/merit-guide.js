@@ -218,7 +218,7 @@ const tornMeritGuide=(()=>{
    const rows=plan.rows.flatMap(r=>{
      const before=current.rows.find(x=>x.stat===r.stat),stat=abbreviations[r.stat];
      if(!r.trains){
-       if(!before?.matches.total)return [{stat,hold:false,trains:0,gym:null,detail:niceLabel[r.stat]+" · No training selected in the recommended route."}];
+       if(!before?.matches.total)return [{stat,hold:true,trains:0,gym:null,detail:niceLabel[r.stat]+" · HOLD "+niceNum(before.value)+" · No training selected in the recommended route."}];
        return [{stat,hold:true,trains:0,detail:niceLabel[r.stat]+" · HOLD "+niceNum(before.value)+" · "+patternText(before)+" · Preserve existing matches; no beneficial upgrade selected in the recommended route."}];
      }
      spent+=r.energy;
@@ -326,7 +326,7 @@ const tornMeritGuide=(()=>{
    const results=plan?.rows??null;
    const table='<div class="crime-table-scroll"><table class="crime-table nice-merit-table"><thead><tr><th scope="col">Stat</th><th scope="col">Current</th><th scope="col">69 / 420 now</th><th scope="col">Gym</th><th scope="col">Trains</th><th scope="col">Energy</th><th scope="col">Predicted stop</th><th scope="col">69 / 420 at stop</th></tr></thead><tbody>'+current.rows.map((r,i)=>{
      const next=results?.[i],m=next?.matches??r.matches;
-     return '<tr><th scope="row">'+niceLabel[r.stat]+'</th><td>'+niceNum(r.value)+'</td><td>'+r.matches.n69+' / '+r.matches.n420+'</td><td>'+(next?.trains?safe(next.gymName)+(next.candy?' <small> · '+safe(candyText(next))+'</small>':"")+(next.reference?' <small>(reference)</small>':""):next||current.met?r.matches.total?"HOLD":"No training":"–")+'</td><td>'+ (next?next.trains:current.met?0:"–")+'</td><td>'+(next?next.energy:current.met?0:"–")+'</td><td>'+(next?niceNum(next.after):current.met?niceNum(r.value):"–")+'</td><td>'+(next||current.met?m.n69+" / "+m.n420:"–")+'</td></tr>';
+     return '<tr><th scope="row">'+niceLabel[r.stat]+'</th><td>'+niceNum(r.value)+'</td><td>'+r.matches.n69+' / '+r.matches.n420+'</td><td>'+(next?.trains?safe(next.gymName)+(next.candy?' <small> · '+safe(candyText(next))+'</small>':"")+(next.reference?' <small>(reference)</small>':""):next||current.met?"HOLD":"–")+'</td><td>'+ (next?next.trains:current.met?0:"–")+'</td><td>'+(next?next.energy:current.met?0:"–")+'</td><td>'+(next?niceNum(next.after):current.met?niceNum(r.value):"–")+'</td><td>'+(next||current.met?m.n69+" / "+m.n420:"–")+'</td></tr>';
    }).join("")+'</tbody></table></div>';
    let summary='<p><strong>Current: '+current.total+' / 5 occurrences</strong> · 69: '+current.n69+' · 420: '+current.n420+'</p>';
    if(current.met)summary+='<p><strong>Digit requirement met.</strong> Check Torn for the honor; the Guide cannot confirm the award without award data.</p>';
