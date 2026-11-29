@@ -94,28 +94,68 @@ const tornMeritGuide=(()=>{
   ["education","Education","Random interview prompt required. Correctly answer the opening question, then look for the bullying scenario. Finish the ordinary interview, leave and retry if necessary; promote first if the branch is missing.",["Request a job and agree to the interview.","Answer the opening knowledge question correctly.","For the bullying scenario, select the deliberately absurd baseball-bat response.","Question why it is wrong.","Agree impatiently, then protest the dismissal."],"Interviewer warns the pupils away from you."]
  ];
  const affrontedOpen=new Map();
+ // Manual device-local marks; not API evidence or backup records.
+ function owner(){try{const api=tornGuideApi,id=String(api.state.identity?.id??"");return api.isConnected()&&/^[1-9]\d{0,14}$/.test(id)?id:"";}catch{return "";}}
+ function status(player,id,now=Date.now()){
+ if(!player||!affronted.some(x=>x[0]===id))return "unchecked";
+ try{const raw=globalThis.localStorage.getItem("torn-city-guide:affronted:v1:"+player+":"+id),at=Number(raw);
+ return !raw||!Number.isSafeInteger(at)||at<=0||at>now?"unchecked":now-at>=72*60*60*1000?"review":"complete";}catch{return "unchecked";}
+}
+ function mark(player,id,value,now=Date.now()){
+ if(!player||player!==owner()||!affronted.some(x=>x[0]===id)||typeof value!=="boolean"||!Number.isSafeInteger(now)||now<=0)return false;
+ try{const st=globalThis.localStorage,k="torn-city-guide:affronted:v1:"+player+":"+id;if(value)st.setItem(k,String(now));else st.removeItem(k);return st.getItem(k)===(value?String(now):null);}catch{return false;}
+}
+ function statusLabel(v){return v==="complete"?"Marked complete":v==="review"?"Recheck older completion":"Not marked complete";}
+ function icon(v){return v==="complete"?"✓ ":v==="review"?"! ":"";}
  function affrontedDetails(name,scope="catalog"){
-   if(key(name)!=="theaffronted")return "";
-   const selected=typeof tornDisclosureState!=="undefined"?tornDisclosureState.get("affronted:"+scope,affrontedOpen.get(scope)??""):affrontedOpen.get(scope)??"";
-   return '<div class="affronted-details" data-affronted-scope="'+safe(scope)+'"><div class="affronted-chips" role="group" aria-label="City job interview answers">'+affronted.map(([id,label])=>'<button type="button" data-affronted-job="'+id+'" aria-expanded="'+(id===selected)+'">'+safe(label)+'</button>').join("")+'</div><div class="affronted-answer" '+(selected?"":"hidden")+'>'+affrontedAnswer(selected)+'</div></div>';
+ if(key(name)!=="theaffronted")return "";
+ const selected=typeof tornDisclosureState!=="undefined"?tornDisclosureState.get("affronted:"+scope,affrontedOpen.get(scope)??""):affrontedOpen.get(scope)??"",player=owner();
+ return `<div class="affronted-details" data-affronted-scope="${safe(scope)}" data-affronted-owner="${safe(player)}"><div class="affronted-chips" role="group" aria-label="City job interview answers">${affronted.map(([id,label])=>{const v=status(player,id);return `<button type="button" data-affronted-job="${id}" data-affronted-status="${v}" aria-expanded="${id===selected}" aria-label="${safe(label+": "+statusLabel(v))}"><span aria-hidden="true" data-affronted-icon>${icon(v)}</span>${safe(label)}</button>`;}).join("")}</div><div class="affronted-answer" ${selected?"":"hidden"}>${affrontedAnswer(selected,player)}</div></div>`;
+}
+ function progress(id,player,v){
+ if(!player)return "<small>Connect your account to track interview completion.</small>";
+ return `<button type="button" class="button secondary" data-affronted-mark="${id}" data-affronted-value="${v!=="complete"}">${v==="complete"?"Undo completion":v==="review"?"Confirm again":"Mark complete"}</button>${v==="review"?`<button type="button" class="button secondary" data-affronted-mark="${id}" data-affronted-value="false">Clear mark</button>`:""}<small>${v==="review"?"Marked at least 72 hours ago; verify the refusal still applies.":"Manual tracking on this device; not verified by Torn."}</small><small data-affronted-feedback role="status"></small>`;
+}
+ function affrontedAnswer(id,player=owner()){
+ const row=affronted.find(x=>x[0]===id);if(!row)return "";
+ const [,label,requirement,steps,success]=row,v=status(player,id);
+ return `<strong>${safe(label)} · interview route</strong><small>${safe(requirement)}</small><ol>${steps.map(step=>`<li>${safe(step)}</li>`).join("")}</ol><small>Confirmation: ${safe(success)}</small><div class="affronted-progress" data-affronted-progress="${id}" data-affronted-status="${v}">${progress(id,player,v)}</div><small>Complete all six while their refusal periods overlap (community reports roughly 3–4 days). Plan around your current employment. These are in-game dialogue cues, not real-world advice or automatic completion.</small><div class="affronted-links"><a href="https://www.torn.com/job.php" target="_blank" rel="noopener noreferrer">Open City jobs</a><a href="https://www.torn.com/forums.php?f=61&amp;p=threads&amp;t=15928011" target="_blank" rel="noopener noreferrer">Exact dialogue &amp; quiz answers</a><a href="https://www.torn.com/forums.php?f=61&amp;p=threads&amp;t=15925001" target="_blank" rel="noopener noreferrer">Prerequisite guide</a></div>`;
+}
+ function syncAffronted(now=Date.now(),doc=globalThis.document){
+ if(!doc?.querySelectorAll)return;
+ const player=owner();
+ for(const root of doc.querySelectorAll("[data-affronted-scope]")){
+  if(root.dataset.affrontedOwner!==player)continue;
+  for(const b of root.querySelectorAll("[data-affronted-job]")){
+   const id=b.dataset.affrontedJob,v=status(player,id,now);
+   if(b.dataset.affrontedStatus===v)continue;
+   const label=affronted.find(x=>x[0]===id)?.[1];if(!label)continue;
+   b.dataset.affrontedStatus=v;b.setAttribute("aria-label",label+": "+statusLabel(v));
+   const glyph=b.querySelector("[data-affronted-icon]");if(glyph)glyph.textContent=icon(v);
+  }
+  const p=root.querySelector("[data-affronted-progress]");
+  if(p){const id=p.dataset.affrontedProgress,v=status(player,id,now);if(p.dataset.affrontedStatus!==v){
+   const focused=p.contains(doc.activeElement);p.dataset.affrontedStatus=v;p.innerHTML=progress(id,player,v);if(focused)p.querySelector("button")?.focus();
+  }}
  }
- function affrontedAnswer(id){
-   const row=affronted.find(x=>x[0]===id);if(!row)return "";
-   const [,label,requirement,steps,success]=row;
-   return '<strong>'+safe(label)+' · interview route</strong><small>'+safe(requirement)+'</small><ol>'+steps.map(step=>'<li>'+safe(step)+'</li>').join("")+'</ol><small>Confirmation: '+safe(success)+'</small><small>Complete all six while their refusal periods overlap (community reports roughly 3–4 days). Plan around your current employment. These are in-game dialogue cues, not real-world advice or automatic completion.</small><div class="affronted-links"><a href="https://www.torn.com/job.php" target="_blank" rel="noopener noreferrer">Open City jobs</a><a href="https://www.torn.com/forums.php?f=61&amp;p=threads&amp;t=15928011" target="_blank" rel="noopener noreferrer">Exact dialogue &amp; quiz answers</a><a href="https://www.torn.com/forums.php?f=61&amp;p=threads&amp;t=15925001" target="_blank" rel="noopener noreferrer">Prerequisite guide</a></div>';
- }
+}
  function wireAffronted(view){
-   if(view.dataset.affrontedBound==="1")return;view.dataset.affrontedBound="1";
-   view.addEventListener("click",e=>{
-     const button=e.target.closest("[data-affronted-job]"),root=button?.closest("[data-affronted-scope]");if(!root)return;
-     const id=button.dataset.affrontedJob;if(!affronted.some(x=>x[0]===id))return;
-     const scope=root.dataset.affrontedScope,next=button.getAttribute("aria-expanded")==="true"?"":id;
-     if(typeof tornDisclosureState!=="undefined")tornDisclosureState.set("affronted:"+scope,next);
-     affrontedOpen.set(scope,next);
-     for(const b of root.querySelectorAll("[data-affronted-job]"))b.setAttribute("aria-expanded",String(b.dataset.affrontedJob===next));
-     const panel=root.querySelector(".affronted-answer");panel.hidden=!next;panel.innerHTML=affrontedAnswer(next);
-   });
- }
+ if(view.dataset.affrontedBound==="1")return;view.dataset.affrontedBound="1";
+ view.addEventListener("click",e=>{
+  const action=e.target.closest("[data-affronted-mark]");
+  if(action){const root=action.closest("[data-affronted-scope]");if(!root)return;
+   if(mark(root.dataset.affrontedOwner,action.dataset.affrontedMark,action.dataset.affrontedValue==="true"))syncAffronted();
+   else{const feedback=root.querySelector("[data-affronted-feedback]");if(feedback)feedback.textContent="Could not save this mark. Check your account connection and browser storage.";}return;
+  }
+  const button=e.target.closest("[data-affronted-job]"),root=button?.closest("[data-affronted-scope]");if(!root)return;
+  const id=button.dataset.affrontedJob;if(!affronted.some(x=>x[0]===id))return;
+  const scope=root.dataset.affrontedScope,next=button.getAttribute("aria-expanded")==="true"?"":id;
+  if(typeof tornDisclosureState!=="undefined")tornDisclosureState.set("affronted:"+scope,next);
+  affrontedOpen.set(scope,next);
+  for(const b of root.querySelectorAll("[data-affronted-job]"))b.setAttribute("aria-expanded",String(b.dataset.affrontedJob===next));
+  const panel=root.querySelector(".affronted-answer");panel.hidden=!next;panel.innerHTML=affrontedAnswer(next,root.dataset.affrontedOwner===owner()?owner():"");
+ });
+}
  let filter="all",query="",niceManual=null,niceCache=null,opportunityCache=null;
  const niceLabel={strength:"Strength",defense:"Defense",speed:"Speed",dexterity:"Dexterity"};
  const niceNum=v=>Number.isFinite(v)?Math.floor(v).toLocaleString("en-US"):"Unavailable";
@@ -228,8 +268,10 @@ const tornMeritGuide=(()=>{
    const message=niceRefreshOwner===model.owner?niceRefreshMessage:"";
    return '<div class="panel-heading nice-merit-heading"><h2>Nice honor planner</h2><small class="nice-honor-status">'+(done===true?"Earned":done===false?"Not earned":"Award status unverified")+'</small><div class="nice-header-bars"><span class="nice-header-energy">Energy <strong data-nice-energy>'+safe(model.energy)+'</strong></span><span class="nice-header-happy">Happiness <strong data-nice-happy>'+safe(model.happy)+'</strong></span><span class="nice-header-timer" data-nice-timer title="'+safe(model.tip??"")+'"><span data-nice-timer-label>'+safe(model.label)+'</span> <strong data-nice-countdown>'+safe(model.countdown)+'</strong></span></div><button type="button" class="nice-refresh-button" data-nice-refresh aria-label="Refresh and recalculate Nice honor planner" title="Refresh and recalculate Nice honor planner" aria-busy="'+model.busy+'" '+(!model.connected||model.busy?"disabled":"")+'><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5M20 12a8 8 0 1 0-2 6"/></svg></button></div><p class="nice-refresh-status fine-print" data-nice-refresh-status role="status" '+(message?"":"hidden")+'>'+safe(message)+'</p>';
  }
+ let lastAffrontedMinute=-1;
  function tick(now=Date.now()){
    if(typeof document==="undefined")return;
+   const minute=Math.floor(now/60000);if(minute!==lastAffrontedMinute){lastAffrontedMinute=minute;syncAffronted(now);}
    const head=location.hash==="#merits"?document.querySelector(".nice-merit-heading"):null;
    const rail=typeof tornRightRail!=="undefined"&&tornRightRail.niceVisible();
    if(!head&&!rail)return;

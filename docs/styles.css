@@ -2639,3 +2639,15 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
 @media(prefers-reduced-motion:reduce){#topic-view .nice-refresh-button[aria-busy="true"] svg{animation:none}}
 
 .rail-nice-row .rail-nice-hold{color:var(--accent-strong);font-size:.72rem}
+
+/* Affronted manual completion: neutral pending, green checked, amber review. */
+.affronted-chips button[data-affronted-status="unchecked"]{color:var(--text)}
+.affronted-chips button[data-affronted-status="complete"]{background:#234834;color:#c4f5cc;border-color:#72b782}
+.affronted-chips button[data-affronted-status="review"]{background:#4a3a24;color:#ffe1a1;border-color:#c59a58}
+:root[data-theme="light"] .affronted-chips button[data-affronted-status="complete"]{background:#def1df;color:#19592c;border-color:#579363}
+:root[data-theme="light"] .affronted-chips button[data-affronted-status="review"]{background:#fff0cf;color:#714a13;border-color:#ac8547}
+.affronted-chips button[aria-expanded="true"]{box-shadow:inset 0 -2px var(--accent)}
+.affronted-progress{display:flex;flex-wrap:wrap;align-items:center;gap:.3rem}
+.affronted-progress .button{font-size:inherit;min-height:32px;padding:.25rem .45rem}
+.affronted-progress small{flex-basis:100%}
+.affronted-progress [data-affronted-feedback]:empty{display:none}
