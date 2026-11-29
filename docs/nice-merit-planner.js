@@ -255,14 +255,12 @@ const tornNiceMerit=(()=>{
   function closerCheckpoint(input,plan,report,gain){
     const {stats,happy,gyms,multipliers,candyLimit=0}=input,current=inspect(stats);
     if(!current||current.met||!valid(happy)||!Array.isArray(gyms)||!plan?.result||!plan.rows||!Number.isSafeInteger(candyLimit)||candyLimit<0||candyLimit>257)return plan;
-    const first=plan.rows.find(r=>r.trains>0),ceiling=first?.energy??Infinity;
-    // A complete alternative competes with the full baseline cost.
-    // Partial checkpoints must still cost less than the first block.
-    const searchCeiling=plan.result.met?Math.max(ceiling,plan.energy-1):ceiling;
+    // Entire merit coverage takes precedence over a cheap first block.
+    const searchCeiling=plan.result.met?plan.energy:Infinity;
     const maxTrains=Math.min(16,input.maxTrains??limit),limits=swapLimits(report);
     const zero=current.rows.map(r=>({...r,after:r.value,trains:0,energy:0,gymId:null,gymName:null}));
     const types=r=>Number(r.n69>0)+Number(r.n420>0);
-    const compare=(a,b)=>Number(b.result.met)-Number(a.result.met)||a.energy-b.energy||Math.min(5,b.result.total)-Math.min(5,a.result.total)||types(b.result)-types(a.result)||a.candy-b.candy||a.trains-b.trains||a.candyAfter-b.candyAfter;
+    const compare=(a,b)=>Number(b.result.met)-Number(a.result.met)||(a.result.met&&b.result.met?0:Math.min(5,b.result.total)-Math.min(5,a.result.total)||types(b.result)-types(a.result))||a.energy-b.energy||(a.candy??0)-(b.candy??0)||a.trains-b.trains||(a.candyAfter??0)-(b.candyAfter??0);
     let best=null;
     const consider=(i,gym,value,n,energy,candy,afterTrains,finalHappy)=>{
       const stat=order[i],before=zero[i].matches,matches=count(value);
@@ -270,7 +268,7 @@ const tornNiceMerit=(()=>{
       const n69=current.n69-before.n69+matches.n69,n420=current.n420-before.n420+matches.n420,total=n69+n420,met=total>=5&&n69>0&&n420>0;
       if(!met&&total<=current.total&&!(current.n69===0&&n69>0)&&!(current.n420===0&&n420>0))return;
       if(current.n69&&!n69||current.n420&&!n420)return;
-      if(!(energy<ceiling||met&&(!plan.result.met||energy<plan.energy)))return;
+      if(energy>searchCeiling)return;
       const score={result:{n69,n420,total,met},energy,candy,trains:n,candyAfter:afterTrains};
       if(best&&compare(score,best)>=0)return;
       const row={...zero[i],after:value,trains:n,energy,matches,gymId:String(gym.id??gym.name),gymName:String(gym.name??gym.id),reference:!!gym.offline,active:!!gym.active,candy,candyAfter:afterTrains};
@@ -308,7 +306,29 @@ const tornNiceMerit=(()=>{
         }
       }
     }
-    return best?{...best,fullRouteEnergy:plan.energy,fullRouteComplete:plan.result.met}:plan;
+    // One bounded continuation from the best candy checkpoint when
+    // neither search completed the merit. Preserve fixed stat order and
+    // one block per stat; do not sum independently projected endpoints.
+    let combined=null;
+    const budget=Math.min(limit,input.maxTrains??plan.maxTrains??limit);
+    if(!plan.result.met&&best&&!best.result.met&&best.candy>0&&best.trains<budget){
+      const i=best.rows.findIndex(r=>r.trains>0);
+      if(i>=0&&i<order.length-1){
+        const projected=Object.fromEntries(best.rows.map(r=>[r.stat,r.after]));
+        const remainingGyms=gyms.map(g=>({...g,...Object.fromEntries(order.slice(0,i+1).map(stat=>[stat,0]))}));
+        const continuation=solveAcrossGyms({stats:projected,happy:best.finalHappy,gyms:remainingGyms,multipliers,maxTrains:budget-best.trains},gain);
+        if(continuation?.rows&&continuation.trains){
+          const rows=best.rows.map((r,j)=>j<=i?r:continuation.rows[j]);
+          const result=inspect(Object.fromEntries(rows.map(r=>[r.stat,r.after])));
+          if(result&&(!current.n69||result.n69)&&(!current.n420||result.n420)){
+            combined={...best,status:result.met?"plan":"partial",rows,result,trains:best.trains+continuation.trains,energy:best.energy+continuation.energy,finalHappy:continuation.finalHappy,maxTrains:budget,checkpoint:false,adaptiveContinuation:true};
+          }
+        }
+      }
+    }
+    let selected=plan;
+    for(const candidate of [best,combined])if(candidate&&compare(candidate,selected)<0)selected=candidate;
+    return selected===plan?plan:{...selected,fullRouteEnergy:plan.energy,fullRouteComplete:plan.result.met};
   }
   return Object.freeze({order,limit,count,inspect,solve,solveAcrossGyms,opportunities,preferRoute,usefulEndpoint,closerCheckpoint});
 })();

@@ -78,3 +78,6 @@ console.log("Nice rail: actual progress badge, four compact stat/gym/train rows,
  assert.ok(html.includes('<strong>STR</strong><span><strong class="rail-nice-hold">HOLD</strong></span><small>0 trains</small>'));
  assert.ok(m.niceRoute(m.niceSnapshot()).includes('<th scope="row">Speed</th><td>1</td><td>0 / 0</td><td>HOLD</td><td>0</td>'));
  console.log("Partial Nice route retains all four rows, uses HOLD for every zero-train stat, and agrees with main pane.");
+
+ assert.ok(html.includes("Predicted 3/5")&&html.includes("2 more occurrences needed"));
+ assert.ok(m.niceRoute(m.niceSnapshot()).includes("No complete route found in the bounded search."));

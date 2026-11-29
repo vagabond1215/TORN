@@ -207,6 +207,11 @@ const tornMeritGuide=(()=>{
    const fingerprint=JSON.stringify([done,scope,stats,live.happy,live.energy,live.reason,live.gyms??live.gym,live.multipliers,live.cached,live.unlockListKnown,live.candy??null,!!niceManual]);
    return {awards,honor,done,live,stats,current,fingerprint};
  }
+ function niceRemaining(result){
+   if(result.met)return "Requirement met";
+   const missing=Math.max(0,5-result.total),patterns=[!result.n69?"69":"",!result.n420?"420":""].filter(Boolean);
+   return [missing?missing+" more occurrence"+(missing===1?"":"s")+" needed":"",patterns.length?"Missing required "+patterns.join(" and "):""].filter(Boolean).join(" · ");
+ }
  function niceNotice(snapshot=niceSnapshot()){
    const {awards,honor,done,live,stats,current}=snapshot;
    if(done===true){niceCache=null;opportunityCache=null;return null;}
@@ -227,8 +232,8 @@ const tornMeritGuide=(()=>{
      return [{stat,gym:r.gymName,trains:r.trains,detail,hold:false,candy:r.candy??0,candyAfter:r.candyAfter??0}];
    });
    if(!rows.length)return null;
-   const tag="NICE "+current.total+"/5",detail=(plan.status==="met"?"Digit requirement met; hold matched stats.":(plan.status==="plan"?"Predicted completion":plan.status==="partial"?"Partial route":"Preserve existing matches")+" · "+trainCount(plan.trains)+" · "+plan.energy+" E · "+plan.result.total+" matches predicted.")+(plan.checkpoint?" Nearby checkpoint; recompute after each action.":"")+" Train individually in listed order and refresh after each train.";
-   return {tag,detail,rows,ready:Number.isFinite(live.energy)&&plan.energy<=live.energy,met:plan.result.met,improved:plan.status==="plan"||plan.status==="partial",verified:honor?.done===false};
+   const tag="NICE "+current.total+"/5",detail=(plan.status==="met"?"Digit requirement met; hold matched stats.":(plan.status==="plan"?"Predicted completion":plan.status==="partial"?"Partial route":"Preserve existing matches")+" · "+trainCount(plan.trains)+" · "+plan.energy+" E · "+plan.result.total+" matches predicted. "+niceRemaining(plan.result)+".")+(plan.checkpoint?" Nearby checkpoint; recompute after each action.":"")+" Train individually in listed order and refresh after each train.";
+   return {tag,detail,rows,projection:"Predicted "+plan.result.total+"/5 · "+niceRemaining(plan.result),ready:Number.isFinite(live.energy)&&plan.energy<=live.energy,met:plan.result.met,improved:plan.status==="plan"||plan.status==="partial",verified:honor?.done===false};
  }
  let niceRefreshing=false,niceRefreshMessage="",niceRefreshOwner=null;
  // Read-only live header. Keep this separate from the expensive route
@@ -333,11 +338,12 @@ const tornMeritGuide=(()=>{
    else if(live.reason)summary+='<p class="fine-print">'+safe(live.reason)+'</p>';
    else if(plan?.status==="plan"||plan?.status==="partial"){
      const remaining=Number.isFinite(live.energy)?Math.max(0,plan.energy-live.energy):null;
-     summary+='<p><strong>'+(plan.checkpoint?"Closer checkpoint: ":plan.status==="partial"?"Suggested partial route: ":"Suggested route: ")+trainCount(plan.trains)+' · '+plan.energy.toLocaleString("en-US")+' Energy</strong> · Predicted '+plan.result.total+' / 5 (69: '+plan.result.n69+', 420: '+plan.result.n420+')'+(plan.status==="partial"?" · More matches needed": " · Requirement met")+(plan.independent?" · Single-stat alternative":"")+(plan.checkpoint?" · Recompute from actual gains before continuing":"")+'</p><p class="fine-print">'+(remaining===null?"Current Energy unknown.":remaining>0?"Needs "+remaining.toLocaleString("en-US")+" more Energy. Recalculate after each individual train.":"Within current Energy.")+'</p>';
+     summary+='<p><strong>'+(plan.checkpoint?"Closer checkpoint: ":plan.status==="partial"?"Suggested partial route: ":"Suggested route: ")+trainCount(plan.trains)+' · '+plan.energy.toLocaleString("en-US")+' Energy</strong> · Predicted '+plan.result.total+' / 5 (69: '+plan.result.n69+', 420: '+plan.result.n420+')'+(" · "+safe(niceRemaining(plan.result)))+(plan.independent?" · Single-stat alternative":"")+(plan.adaptiveContinuation?" · Candy-assisted combined route":"")+(plan.checkpoint?" · Recompute from actual gains before continuing":"")+'</p><p class="fine-print">'+(remaining===null?"Current Energy unknown.":remaining>0?"Needs "+remaining.toLocaleString("en-US")+" more Energy. Recalculate after each individual train.":"Within current Energy.")+'</p>';
    }else if(plan?.status==="not-found")summary+='<p>No progress-making combined route found within '+plan.maxTrains+' total trains across the searched gyms. Existing stat matches are preserved. Refresh after training or when Happiness changes.</p>';
    else if(plan?.reason)summary+='<p class="fine-print">'+safe(plan.reason)+'</p>';
+   if(plan?.result&&!plan.result.met&&!live.reason)summary+='<p class="fine-print">No complete route found in the bounded search. HOLD rows may still need training in a later recalculation; the predicted endpoint is not the completed merit.</p>';
    const assumptions=plan?.gyms&&!live.reason?'<p class="fine-print">'+plan.gyms+' gym'+(plan.gyms===1?"":"s")+' checked · Happiness '+niceNum(live.happy)+(live.unlockListKnown===true?"":" · Unlocked list unavailable; active gym only")+(live.cached?" · Cached inputs":"")+(niceManual?" · Precise stat overrides":"")+'. Train in table order; estimates include Happiness loss. Search limited to '+plan.maxTrains+' trains, not exhaustive. Check actual gains and refresh after each train.</p>':"";
-   const candyNote=!current.met&&!live.reason?'<p class="fine-print">'+(live.candy?'25H candy: '+live.candy.limit+' usable now ('+live.candy.held+' held; '+live.candy.cap+'h booster cap).':'25H candy search unavailable until fresh Candy inventory and booster cooldown are loaded.')+' Train one at a time and refresh after each action. Nearby search tests a candy batch before or after the first four trains, up to 16 trains; estimates assume no intervening regeneration/reset. Actual Happiness loss varies. Do not consume candy or bulk train blindly.</p>':"";
+   const candyNote=!current.met&&!live.reason?'<p class="fine-print">'+(live.candy?'25H candy: '+live.candy.limit+' usable now ('+live.candy.held+' held; '+live.candy.cap+'h booster cap).':'25H candy search unavailable until fresh Candy inventory and booster cooldown are loaded.')+' Train one at a time and refresh after each action. Candy search tests one batch before or after the first four trains, up to 16 trains in the first block; one bounded continuation can extend an incomplete route. Complete routes take priority; estimates assume no intervening regeneration/reset. Actual Happiness loss varies. Do not consume candy or bulk train blindly.</p>':"";
    return rule+summary+table+assumptions+candyNote;
  }
  function niceExactForm(snapshot){

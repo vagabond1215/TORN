@@ -236,3 +236,31 @@ console.log("Nice unlocked gym availability, individual independent stat hits, a
  assert.equal(cheaper.result.met,true);
  assert.equal(cheaper.energy,10);
  assert.equal(cheaper.rows[1].after,69420);
+
+ // A cheap partial checkpoint must never replace a complete route.
+ const wholeInput={stats:stats(69,60,419,69),happy:100,gyms:[{...candyGym,strength:0,defense:1,speed:1}],multipliers,candyLimit:1,maxTrains:40};
+ const wholeGain=(s,h,d,c,m,stat)=>stat==="defense"?(s===60&&h>=125?9:1):stat==="speed"?42069-419:0;
+ const wholeReport=nice.opportunities(wholeInput,wholeGain),wholeBase=nice.preferRoute(nice.solveAcrossGyms(wholeInput,wholeGain),wholeReport,100);
+ assert.equal(wholeBase.result.met,true);
+ const whole=nice.closerCheckpoint(wholeInput,wholeBase,wholeReport,wholeGain);
+ assert.equal(whole.result.met,true);
+ assert.ok(whole.result.total>=5&&whole.result.n420>0&&whole.result.n69>0);
+ // Only the carried Happiness after DEF's candy-assisted train makes
+ // SPD's endpoint reachable. Direct candy on SPD is not sufficient.
+ const chainGain=(s,h,d,c,m,stat)=>stat==="defense"&&s===60&&h>=125?9:stat==="speed"&&s===419&&h===122.5?42069-419:0;
+ const chainReport=nice.opportunities(wholeInput,chainGain),chainBase=nice.preferRoute(nice.solveAcrossGyms(wholeInput,chainGain),chainReport,100);
+ assert.equal(chainBase.result.met,false);
+ const chain=nice.closerCheckpoint(wholeInput,chainBase,chainReport,chainGain);
+ assert.equal(chain.result.met,true);assert.equal(chain.adaptiveContinuation,true);
+ assert.equal(chain.trains,2);assert.equal(chain.energy,10);assert.equal(chain.result.total,5);
+ let chainHappy=wholeInput.happy;
+ for(const row of chain.rows){
+   let v=row.value;
+   for(let n=0;n<row.trains;n++){
+     if(n===row.candyAfter)chainHappy=Math.min(99999,chainHappy+(row.candy??0)*25);
+     v+=chainGain(v,chainHappy,1,5,1,row.stat);chainHappy=Math.max(0,chainHappy-2.5);
+   }
+   assert.equal(v,row.after);
+ }
+ assert.equal(chainHappy,chain.finalHappy);
+ console.log("Nice full goal: complete route outranks cheap partial checkpoint; candy continuation exactly replays five occurrences and both types.");
