@@ -64,3 +64,17 @@ console.log("Nice rail: actual progress badge, four compact stat/gym/train rows,
  assert.ok(!report.rows.some(r=>r.stat==="STR"&&r.trains>0));
  html=rail.merits();assert.ok(html.includes('<strong>STR</strong><span><strong class="rail-nice-hold">HOLD</strong></span><small>0 trains</small>'));
  console.log("Screenshot stat values with synthetic gains: existing STR 69 preserved in rail.");
+
+ // A partial route can leave a stat with no match and no scheduled train.
+ // Keep the row visible without labeling it HOLD or inventing a gym.
+ input={...live,stats:{strength:69,defense:419,speed:1,dexterity:420},gym:{...gym,strength:0,speed:0,dexterity:0},gyms:[{...gym,strength:0,speed:0,dexterity:0}]};
+ const partial=m.niceNotice();
+ assert.deepEqual(partial.rows.map(r=>r.stat),["STR","DEF","SPD","DEX"]);
+ assert.equal(partial.rows.find(r=>r.stat==="SPD").trains,0);
+ assert.equal(partial.rows.find(r=>r.stat==="SPD").hold,false);
+ html=rail.merits();
+ assert.equal((html.match(/class="rail-nice-row"/g)||[]).length,4);
+ assert.ok(html.includes('<strong>SPD</strong><span>No training</span><small>0 trains</small>'));
+ assert.ok(html.includes('<strong>STR</strong><span><strong class="rail-nice-hold">HOLD</strong></span><small>0 trains</small>'));
+ assert.ok(m.niceRoute(m.niceSnapshot()).includes('<th scope="row">Speed</th><td>1</td><td>0 / 0</td><td>No training</td><td>0</td>'));
+ console.log("Partial Nice route retains all four rows, distinguishes HOLD from no training, and agrees with main pane.");

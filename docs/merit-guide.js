@@ -218,7 +218,7 @@ const tornMeritGuide=(()=>{
    const rows=plan.rows.flatMap(r=>{
      const before=current.rows.find(x=>x.stat===r.stat),stat=abbreviations[r.stat];
      if(!r.trains){
-       if(!before?.matches.total)return [];
+       if(!before?.matches.total)return [{stat,hold:false,trains:0,gym:null,detail:niceLabel[r.stat]+" · No training selected in the recommended route."}];
        return [{stat,hold:true,trains:0,detail:niceLabel[r.stat]+" · HOLD "+niceNum(before.value)+" · "+patternText(before)+" · Preserve existing matches; no beneficial upgrade selected in the recommended route."}];
      }
      spent+=r.energy;
