@@ -15,7 +15,7 @@ assert.ok(layout.laneCount>=4);
 assert.ok(layout.bars.some(x=>x.event.id==="timeline-drug-x"));
 assert.ok(!layout.pins.some(x=>x.event.id==="education-long"));
 const html=sc.renderRailSchedule(rows,now);
-assert.ok(html.includes("rail-time-bar")&&html.includes("rail-time-marker")&&html.includes("&lt;planned&gt;")&&!html.includes("<planned>"));
+assert.ok(html.includes("rail-time-bar")&&html.includes("rail-event-tree")&&html.includes("&lt;planned&gt;")&&!html.includes("<planned>"));
 assert.ok(html.includes("data-activity-timeline-popup")&&!html.includes("Beyond visible"));
 assert.ok(sc.renderRailSchedule(rows,now,"timeline",12).includes("--height:480px"));
 assert.ok(sc.renderRailSchedule(rows,now,"timeline",24).includes("--height:480px"));
@@ -31,7 +31,7 @@ const actions=[
 ];
 const rr=sc.railEvents([actions[2],actions[0],actions[1],...actions.slice(3)],now,timers.filter(x=>x.id!=="virus"));
 const markup=sc.renderRailSchedule(rr,now);
-assert.ok(markup.includes("Training Cycle")&&markup.includes("Use 49 Candy")&&markup.includes("Refill Energy with Points")&&markup.includes("Train · 150 E"));
+assert.ok(!markup.includes("Training Cycle · TCT")&&markup.includes("Use 49 Candy")&&markup.includes("Refill Energy with Points")&&markup.includes("Train · 150 E"));
 assert.ok(markup.indexOf("Use 49 Candy")<markup.indexOf("Refill Energy with Points")&&markup.indexOf("Refill Energy with Points")<markup.indexOf("Train · 150 E"));
 assert.ok(markup.includes("Drug CD")&&markup.includes("Booster CD")&&markup.includes("Medical CD"));
 const flight=rr.find(e=>e.id==="rehab-proposal-out");
@@ -41,3 +41,10 @@ assert.ok(!sc.renderRailSchedule(rr,now,"agenda",24).includes("Later event"));
 assert.ok(sc.renderRailSchedule(rr,now,"agenda",24,2).includes("Later event"));
 assert.ok(!sc.render(rr,{now,full:true,view:"timeline"}).includes('data-activity-view="timeline"'));
 console.log("Fixed zoom, compact ordered actions, flight arrival and independent Agenda range passed.");
+
+assert.ok(markup.includes("Fly to 🇨🇭")&&markup.includes("Fly to Switzerland"));
+assert.equal((markup.match(/class="rail-tree-action activity-training"/g)||[]).length,3);
+assert.ok(!markup.includes("3 events"));
+const nearby=sc.railEvents([{id:"a",kind:"personal",title:"First",start:now+H,end:now+H},{id:"b",kind:"personal",title:"Second",start:now+H+60000,end:now+H+60000}],now);
+assert.equal((sc.renderRailSchedule(nearby,now).match(/class="rail-event-tree"/g)||[]).length,2);
+console.log("Separate exact-time trees, individual action controls and Swiss flag with full destination details passed.");

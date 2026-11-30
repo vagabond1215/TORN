@@ -599,7 +599,19 @@ const tornActivityScheduler=(()=>{
     for(const e of rows.filter(e=>!e.railBar&&e.railAt>=now&&e.railAt<end))pins.push({event:e,top:(e.railAt-now)/(end-now)*100});
     return {bars,pins,laneCount:Math.max(1,lanes.length),end};
   }
+  // Recognize only known Torn destinations, never infer a country from
+  // arbitrary event text. Full country names remain in accessible details.
+  const railFlags={"switzerland":"🇨🇭","united kingdom":"🇬🇧","uk":"🇬🇧","great britain":"🇬🇧","japan":"🇯🇵","china":"🇨🇳","mexico":"🇲🇽","canada":"🇨🇦","argentina":"🇦🇷","south africa":"🇿🇦","uae":"🇦🇪","united arab emirates":"🇦🇪","cayman islands":"🇰🇾","hawaii":"🇺🇸"};
+  function railTravelLabel(e){
+    if(e.kind!=="travel")return null;
+    const match=e.title.match(/^(Fly to|Arrive in|Travel to) (.+)$/i);
+    if(!match)return null;
+    const flag=railFlags[match[2].trim().toLowerCase()];
+    // Torn is fictional; retain its name, not an invented national flag.
+    return flag?match[1]+" "+flag:null;
+  }
   function railAction(e){
+    const travel=railTravelLabel(e);if(travel)return travel;
     const cooldown={drug:"Drug CD",booster:"Booster CD",medical:"Medical CD"};
     if(cooldown[e.railColor])return cooldown[e.railColor];
     const qty=Number.isFinite(e.quantity)&&e.quantity>0?e.quantity:null;
@@ -618,7 +630,7 @@ const tornActivityScheduler=(()=>{
     return events.length===1?railAction(events[0]):events.every(e=>e.kind==="training"&&["Active training cycle","Optimal Budget forecast"].includes(e.source))?"Training Cycle":events.length+" events";
   }
   function railPopup(events){
-    if(events.length===1)return timelineDetail(events[0]);
+    if(events.length===1){const e=events[0];if(e.railBar)return timelineDetail(e);return '<div class="rail-popup-date">'+esc(dateLabel(e.railAt??e.start))+' · TCT</div><div class="rail-popup-action activity-'+esc(e.kind)+'"><time>'+shortTime(e.railAt??e.start)+'</time><span>'+esc(railAction(e))+'</span></div>'+(e.stale||e.recoveryReview?'<small>Verify before acting</small>':/forecast|proposal|tentative|projected|estimated/i.test(e.source??"")?'<small>Estimate · not confirmed</small>':"");}
     const ordered=events.map((e,i)=>({e,i})).sort((a,b)=>(a.e.railAt??a.e.start)-(b.e.railAt??b.e.start)||(a.e.kind==="training"&&b.e.kind==="training"&&Number.isInteger(a.e.sequence)&&Number.isInteger(b.e.sequence)?a.e.sequence-b.e.sequence:a.i-b.i)).map(x=>x.e);
     let date="";
     return '<div class="rail-popup-heading">'+esc(railClusterLabel(ordered))+' · TCT</div>'+ordered.map(e=>{
@@ -645,10 +657,33 @@ const tornActivityScheduler=(()=>{
       // exact time geometry; extra concurrency scrolls horizontally.
       const laneCount=layout.laneCount,barWidth=100/(1+.75*(laneCount-1));
       const bars=layout.bars.map(b=>button([b.event],railAction(b.event)+" · "+shortTime(b.event.end)+(b.clipped?" ↓":""),"rail-time-bar activity-"+b.event.kind+" rail-color-"+(b.event.railColor??"event")+(b.event.stale||b.event.recoveryReview?" is-review":""),"--top:"+b.top+"%;--duration:"+b.height+"%;--left:"+(b.lane*.75*barWidth)+"%;--bar-width:"+barWidth+"%")).join("");
-      const groups=[];
-      for(const pin of layout.pins.sort((a,b)=>a.top-b.top)){const group=groups.at(-1);if(group&&(pin.top-group[0].top)*canvasHeight/100<26)group.push(pin);else groups.push([pin]);}
-      const pins=groups.map(group=>group.map(p=>'<i class="rail-time-anchor" style="--top:'+p.top+'%" aria-hidden="true"></i>').join("")+button(group.map(p=>p.event),railClusterLabel(group.map(p=>p.event)),"rail-time-marker","--top:"+group[0].top+"%")).join("");
-      body='<div class="rail-time-scroll" data-hours="'+hours+'" tabindex="0" role="region" aria-label="Vertical timeline, '+hours+' hours"><div class="rail-time-canvas" style="--height:'+canvasHeight+'px"><div class="rail-time-ruler">'+ticks.join("")+'<div class="rail-time-now">NOW</div></div><div class="rail-time-plot"><div class="rail-time-bars" style="--min-bars:'+Math.max(0,Math.ceil((1+.75*(laneCount-1))*23))+'px">'+bars+'</div><div class="rail-time-markers">'+pins+'</div></div></div></div>';
+      layout.pins.sort((a,b)=>a.top-b.top);
+      // Keep every real timestamp anchor. Allocate label space separately
+      // from the time axis, using a connected tree for simultaneous actions.
+      const trees=[];
+      for(const p of layout.pins){
+        const previous=trees.at(-1);
+        if(previous&&previous.at===p.event.railAt)previous.items.push(p);
+        else trees.push({at:p.event.railAt,top:p.top,items:[p]});
+      }
+      const rowHeight=19,treeGap=4,usableHeight=canvasHeight;
+      let cursor=0;
+      for(const tree of trees){
+        tree.items.sort((a,b)=>Number.isInteger(a.event.sequence)&&Number.isInteger(b.event.sequence)?a.event.sequence-b.event.sequence:0);
+        tree.y=Math.max(cursor,tree.top*canvasHeight/100);tree.height=tree.items.length*rowHeight;cursor=tree.y+tree.height+treeGap;
+      }
+      // Back-pack near the bottom rather than clipping the final branches.
+      let bottom=usableHeight;
+      for(let i=trees.length-1;i>=0;i--){const tree=trees[i];tree.y=Math.min(tree.y,bottom-tree.height);bottom=tree.y-treeGap;}
+      // If the label column is too dense, reserve a scrollable label area
+      // without changing duration geometry or merging distinct timestamps.
+      const shift=Math.max(0,-(trees[0]?.y??0));
+      const labelHeight=Math.max(canvasHeight,...trees.map(t=>t.y+shift+t.height));
+      const pins=trees.map(tree=>{
+        const anchor=tree.top*canvasHeight/100,y=tree.y+shift;
+        return '<div class="rail-event-tree" style="--tree-y:'+y+'px;--anchor-y:'+anchor+'px"><span class="rail-tree-spine" style="--spine-top:'+Math.min(anchor-y,0)+'px;--spine-height:'+(Math.max(anchor-y,tree.height-rowHeight/2)-Math.min(anchor-y,0))+'px" aria-hidden="true"></span>'+tree.items.map((p,i)=>'<div class="rail-tree-branch">'+button([p.event],railAction(p.event),"rail-tree-action activity-"+p.event.kind,"")+'</div>').join("")+'</div><i class="rail-time-anchor" style="--top:'+tree.top+'%" aria-hidden="true"></i>';
+      }).join("");
+      body='<div class="rail-time-scroll" data-hours="'+hours+'" data-dense="'+(labelHeight>canvasHeight)+'" tabindex="0" role="region" aria-label="Vertical timeline, '+hours+' hours"><div class="rail-time-canvas" style="--height:'+canvasHeight+'px;--label-extra:'+Math.max(0,labelHeight-canvasHeight)+'px"><div class="rail-time-ruler">'+ticks.join("")+'<div class="rail-time-now">NOW</div></div><div class="rail-time-plot"><div class="rail-time-bars" style="--min-bars:'+Math.max(0,Math.ceil((1+.75*(laneCount-1))*23))+'px">'+bars+'</div><div class="rail-time-markers" style="--label-height:'+labelHeight+'px">'+pins+'</div></div></div></div>';
       if(!layout.bars.length&&!layout.pins.length)body+='<p class="rail-snapshot-note">No scheduled activities in this window.</p>';
     }else{
       const start=Math.floor(now/D)*D,finishRange=now+([1,2,3,7].includes(agendaDays)?agendaDays*D:hours*H);
