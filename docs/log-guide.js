@@ -85,6 +85,24 @@ const tornLogGuide=(()=>{
      ...companion.map((x,i)=>({...x,source:"companion",possibleOverlap:apiKeys.has(key(x)),order:i}))
    ].sort((a,b)=>b.at-a.at||(a.source===b.source?0:a.source==="api"?-1:1)||a.order-b.order).map(({order,...row})=>row);
  }
+ function rehabHistory(now=Date.now()){
+   const id=owner();
+   if(!id||id!==priorOwner||packet?.playerId!==id)return [];
+   return rehabPayments(packet.rows,now);
+ }
+ function rehabPayments(rows,now){
+   const seen=new Set(),result=[];
+   for(const row of rows){
+     if(!Number.isSafeInteger(row.at)||row.at>now||row.at<now-90*86400000||typeof row.text!=="string")continue;
+     const match=row.text.trim().match(/^You rehabilitated ([1-9]\d{0,5}) times? for a fee of \$([\d,]+) gaining [\d,]+ happiness and reducing your drug addiction by (\d+(?:\.\d+)?)%\.?$/i);
+     if(!match)continue;
+     const count=Number(match[1]),cost=Number(match[2].replace(/,/g,"")),reduction=Number(match[3]);
+     if(!Number.isSafeInteger(cost)||cost<=0||cost>count*250000||reduction<0||reduction>100)continue;
+     const key=JSON.stringify([row.at,count,cost,reduction]);if(seen.has(key))continue;seen.add(key);
+     result.push({at:row.at,count,cost,reduction});
+   }
+   return result.sort((a,b)=>b.at-a.at).slice(0,5);
+ }
  function filterRows(rows,q="",d=""){
    const search=q.trim().toLowerCase();return rows.filter(x=>(!search||x.text.toLowerCase().includes(search))&&(!d||new Date(x.at).toISOString().slice(0,10)===d));
  }
@@ -139,5 +157,5 @@ const tornLogGuide=(()=>{
  window.addEventListener("focus",request);
  document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")request();});
  window.addEventListener("load",()=>{if(location.hash==="#log")setTimeout(request,1500);},{once:true});
- return {render,wire,request,validate,unifiedRows,filterRows,tick,decodeApiPage,mergeApiRows,newArchive,nextApiTask,applyApiPage};
+ return {render,wire,request,validate,rehabHistory,rehabPayments,unifiedRows,filterRows,tick,decodeApiPage,mergeApiRows,newArchive,nextApiTask,applyApiPage};
 })();
