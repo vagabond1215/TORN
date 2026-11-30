@@ -829,8 +829,15 @@ const tornActivityScheduler=(()=>{
     let body="";
     if(view==="timeline"){
       const layout=railLayout(rows,now,hours),ticks=[];
-      const step=(hours===12?2:hours===48?6:3)*H;
-      for(let at=Math.ceil(now/step)*step;at<layout.end;at+=step)ticks.push('<div class="rail-time-tick" style="--top:'+((at-now)/(layout.end-now)*100)+'%"><span>'+esc((at%D===0?dateLabel(at).slice(5)+" ":"")+shortTime(at))+'</span></div>');
+      // TCT-aligned quarter-hour ticks, identical on both edge rulers.
+      // Keep the first hour tick even when its text would collide with NOW.
+      const step=H/4;
+      for(let at=Math.ceil(now/step)*step;at<=layout.end;at+=step){
+        const top=(at-now)/(layout.end-now)*100,kind=at%H===0?"hour":at%(H/2)===0?"half":"quarter";
+        const label=kind==="hour"&&top*canvasHeight/100>=12?'<span>'+esc(shortTime(at))+(at%D===0?'<small>'+esc(dateLabel(at).slice(5))+'</small>':"")+'</span>':"";
+        ticks.push('<div class="rail-time-tick is-'+kind+'" data-tick-at="'+at+'" style="--top:'+top+'%">'+label+'</div>');
+      }
+      const ruler=side=>'<div class="rail-time-ruler is-'+side+'" aria-hidden="true">'+ticks.join("")+'<div class="rail-time-now">NOW</div></div>';
       const packed=railDescriptorLayout(layout,now,canvasHeight),{trees,rowHeight,labelHeight,centerWidth,laneOffset}=packed;
       const colorClass=e=>"activity-"+e.kind+" rail-color-"+(e.railColor??"event");
       const bars=layout.bars.map(b=>{
@@ -840,14 +847,23 @@ const tornActivityScheduler=(()=>{
         return button([b.event],label.text,"rail-time-bar "+colorClass(b.event)+(b.event.stale||b.event.recoveryReview?" is-review":"")+(b.clipped?" is-clipped":"")+(label.text?"":" is-short")+(fill!==null?" is-cumulative"+(b.event.cooldownCap.estimated?" is-cap-estimate":""):hard?" is-hard":""),
           "--top:"+b.top+"%;--duration:"+b.height+"%;--lane-offset:"+laneOffset(b.lane)+"px"+(fill!==null?";--cap-fill:"+fill.toFixed(5)+"%":""),"duration");
       }).join("");
+      // Each exact-time group has independent left/right edge anchors.
+      // Multiple colors at the same instant share a segmented hash rather
+      // than offsetting their actual timestamp or drawing across the bars.
       const pins=trees.map(tree=>{
-        const anchor=tree.anchor,centers=tree.items.map(item=>item.y+item.height/2),first=Math.min(anchor,...centers),last=Math.max(anchor,...centers);
-        return '<div class="rail-event-tree" data-rail-at="'+tree.at+'"><span class="rail-tree-spine" style="--spine-top:'+first+'px;--spine-height:'+(last-first)+'px" aria-hidden="true"></span><i class="rail-time-anchor" style="--anchor-y:'+anchor+'px" aria-hidden="true"></i>'+tree.items.map(item=>{
+        const sides=["left","right"].map(side=>{
+          const items=tree.items.filter(item=>item.side===side);if(!items.length)return "";
+          const anchor=tree.anchor,centers=items.map(item=>item.y+item.height/2),first=Math.min(anchor,...centers),last=Math.max(anchor,...centers);
+          const hash='<span class="rail-edge-hash is-'+side+'" style="--anchor-y:'+anchor+'px" aria-hidden="true">'+items.map(item=>'<i class="'+colorClass(item.event)+'"></i>').join("")+'</span>';
+          return '<div class="rail-event-side is-'+side+'">'+hash+'<span class="rail-edge-leader" style="--spine-top:'+first+'px;--spine-height:'+(last-first)+'px" aria-hidden="true"></span></div>';
+        }).join("");
+        const branches=tree.items.map(item=>{
           const e=item.event;
           return '<div class="rail-tree-branch is-'+item.side+(Array.isArray(e.railSteps)?" is-cycle":"")+'" data-rail-role="point" style="--row-y:'+item.y+'px;--row-height:'+item.height+'px">'+button([e],railCompactAction(e),"rail-tree-action "+colorClass(e)+(Array.isArray(e.railSteps)||e.rehabCash?" rail-cycle-label":""),"","point")+'</div>';
-        }).join("")+'</div>';
+        }).join("");
+        return '<div class="rail-event-tree" data-rail-at="'+tree.at+'">'+sides+branches+'</div>';
       }).join("");
-      body='<div class="rail-time-scroll" data-hours="'+hours+'" data-dense="'+(labelHeight>canvasHeight)+'" tabindex="0" role="region" aria-label="Vertical timeline, '+hours+' hours"><div class="rail-time-canvas" style="--height:'+canvasHeight+'px;--label-extra:'+Math.max(0,labelHeight-canvasHeight)+'px;--center-width:'+centerWidth+'px"><div class="rail-time-ruler">'+ticks.join("")+'<div class="rail-time-now">NOW</div></div><div class="rail-time-plot"><div class="rail-time-bars">'+bars+'</div><div class="rail-time-markers">'+pins+'</div></div></div></div>';
+      body='<div class="rail-time-scroll" data-hours="'+hours+'" data-dense="'+(labelHeight>canvasHeight)+'" tabindex="0" role="region" aria-label="Vertical timeline, '+hours+' hours"><div class="rail-time-canvas" style="--height:'+canvasHeight+'px;--label-extra:'+Math.max(0,labelHeight-canvasHeight)+'px;--center-width:'+centerWidth+'px">'+ruler("left")+ruler("right")+'<div class="rail-time-plot"><div class="rail-time-bars">'+bars+'</div><div class="rail-time-markers">'+pins+'</div></div></div></div>';
       if(!layout.bars.length&&!layout.pins.length)body+='<p class="rail-snapshot-note">No scheduled activities in this window.</p>';
     }else{
       const start=Math.floor(now/D)*D,finishRange=now+([1,2,3,7].includes(agendaDays)?agendaDays*D:hours*H);

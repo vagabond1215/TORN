@@ -156,3 +156,21 @@ for(const side of ["left","right"]){
   for(let i=1;i<col.length;i++)assert.ok(col[i].y>=col[i-1].y+col[i-1].height);
 }
 console.log("Compact virus/addiction labels and collision-safe two-line cycle marker passed.");
+
+const edgeNow=now+7*60000,edgeHtml=sc.renderRailSchedule(sc.railEvents([
+  {id:"p1",kind:"personal",title:"Left",start:edgeNow+H,end:edgeNow+H},
+  {id:"p2",kind:"health",title:"Right",start:edgeNow+H,end:edgeNow+H},
+  {id:"p3",kind:"training",title:"Third",start:edgeNow+H,end:edgeNow+H}
+],edgeNow),edgeNow,"timeline",12);
+assert.equal((edgeHtml.match(/class="rail-time-ruler is-(left|right)"/g)||[]).length,2);
+assert.equal((edgeHtml.match(/class="rail-time-tick is-hour"/g)||[]).length,24);
+assert.equal((edgeHtml.match(/class="rail-time-tick is-half"/g)||[]).length,24);
+assert.equal((edgeHtml.match(/class="rail-time-tick is-quarter"/g)||[]).length,48);
+assert.ok(edgeHtml.includes('data-tick-at="'+(now+H/4)+'"'));
+assert.equal((edgeHtml.match(/class="rail-edge-hash is-left"/g)||[]).length,1);
+assert.equal((edgeHtml.match(/class="rail-edge-hash is-right"/g)||[]).length,1);
+assert.ok(edgeHtml.includes('style="--anchor-y:40px"'));
+assert.ok(!edgeHtml.includes('class="rail-time-anchor"')&&!edgeHtml.includes('class="rail-tree-spine"'));
+assert.ok(edgeHtml.indexOf(">Left</button>")<edgeHtml.indexOf(">Right</button>")&&edgeHtml.indexOf(">Right</button>")<edgeHtml.indexOf(">Third</button>"));
+assert.equal((sc.renderRailSchedule([],edgeNow,"timeline",48).match(/class="rail-time-tick is-hour"/g)||[]).length,96);
+console.log("Dual quarter-hour edge rulers, exact colored same-side hashes and chronological controls passed.");
