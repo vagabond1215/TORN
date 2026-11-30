@@ -2755,3 +2755,8 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
 .rail-time-bar.is-cumulative.is-cap-estimate{border-style:dashed}
 .rail-cooldown-detail{display:grid;gap:.2rem;padding:.35rem .45rem;font-size:.72rem}
 .rail-cooldown-detail small{color:var(--muted)}
+
+/* Two-line cycle label uses its own measured packing height. */
+.rail-tree-branch{height:var(--row-height,18px)}
+.rail-tree-action.rail-cycle-label{height:26px;white-space:normal;line-height:12px;text-overflow:clip}
+.rail-cycle-line{display:block;white-space:nowrap}

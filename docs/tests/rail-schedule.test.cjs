@@ -92,7 +92,7 @@ assert.equal(cycle.event.programLabel,"Max E");
 assert.equal(packedCycles.filter(x=>x.role==="point").length,4);
 assert.equal(grouped.length,6);
 const cycleHtml=sc.renderRailSchedule(grouped,now);
-assert.equal((cycleHtml.match(/>Training Cycle<\/button>/g)||[]).length,1);
+assert.equal((cycleHtml.match(/class="rail-tree-action activity-training rail-color-event rail-cycle-label"/g)||[]).length,1);
 assert.ok(cycleHtml.includes('<strong class="rail-cycle-program">Max E</strong>'));
 assert.ok(cycleHtml.includes("Refill Energy with Points")&&cycleHtml.includes("Other event"));
 assert.ok(!cycleHtml.includes(">Refill Energy</button>"));
@@ -139,3 +139,20 @@ assert.ok(capHtml.includes("is-cumulative is-cap-estimate")&&capHtml.includes("-
 assert.ok(capHtml.includes(">DRUG</span>")&&capHtml.includes(">JAIL</span>")&&capHtml.includes("Cooldown cap: 24h (estimated)")&&capHtml.includes("Full cooldown ends"));
 assert.equal(sc.railDescriptorLayout(capLayout,now,480).trees.length,0);
 console.log("Account cap detection, strict boundary, filled/outlined clipping, hard restrictions and cap details passed.");
+
+const compactRows=sc.railEvents([...tagged,
+  {id:"virus-point",kind:"collection",title:"Virus processing",start:now+H+1000,end:now+H+1000},
+  {id:"decay-point",kind:"health",title:"Natural addiction decay",start:now+H+2000,end:now+H+2000},
+  {id:"virus-done",kind:"collection",title:"Current virus completes",start:now+H+3000,end:now+H+3000}
+],now);
+const compactHtml=sc.renderRailSchedule(compactRows,now);
+assert.ok(compactHtml.includes('>VIRUS</button>')&&compactHtml.includes('>Addiction ↓</button>'));
+assert.ok(compactHtml.includes('<span class="rail-cycle-line">Training</span><span class="rail-cycle-line">Cycle</span>'));
+assert.ok(compactHtml.includes("Natural addiction decay")&&compactHtml.includes("Virus processing"));
+const compactPack=sc.railDescriptorLayout(sc.railLayout(compactRows,now),now,480).trees.flatMap(t=>t.items);
+assert.equal(compactPack.find(x=>x.event.railSteps).height,28);
+for(const side of ["left","right"]){
+  const col=compactPack.filter(x=>x.side===side);
+  for(let i=1;i<col.length;i++)assert.ok(col[i].y>=col[i-1].y+col[i-1].height);
+}
+console.log("Compact virus/addiction labels and collision-safe two-line cycle marker passed.");
