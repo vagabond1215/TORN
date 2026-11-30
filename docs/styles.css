@@ -2683,3 +2683,15 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
 .rail-schedule-content{padding:.35rem!important}
 
 .rail-schedule-actions{display:flex;justify-content:flex-end;gap:.5rem;padding:.2rem .45rem}.rail-schedule-actions button{background:none;border:0;color:var(--accent-strong);font:inherit;font-size:.66rem;cursor:pointer;padding:.2rem}.rail-schedule-actions button:disabled{opacity:.5;cursor:default}
+
+/* Timeline zoom and concise action popups. */
+.rail-schedule-views .rail-timer-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}
+.rail-time-scroll[data-hours="12"],.rail-time-scroll[data-hours="24"]{max-height:none;overflow-y:hidden}
+.rail-time-bar{overflow-wrap:normal;word-break:normal;line-height:1.15}
+.rail-time-bar.rail-color-flight,.rail-time-bar.activity-travel{--activity-color:#74c0fc}
+:root[data-theme="light"] .rail-time-bar.rail-color-flight,:root[data-theme="light"] .rail-time-bar.activity-travel{--activity-color:#2274ad}
+.rail-time-marker{overflow-wrap:normal;word-break:normal;line-height:1.1}
+.rail-popup-heading{font-size:.8rem;font-weight:700;color:var(--accent-strong)}
+.rail-popup-date{font-size:.69rem;color:var(--muted);margin-top:.25rem}
+.rail-popup-action{display:grid;grid-template-columns:3.2em minmax(0,1fr);gap:.35rem;align-items:baseline;border-left:3px solid var(--activity-color,var(--accent));padding:.22rem .35rem;font-size:.75rem}
+.rail-popup-action time{font-variant-numeric:tabular-nums;color:var(--muted)}

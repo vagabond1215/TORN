@@ -21,7 +21,7 @@ assert.equal((week.match(/class="activity-day-package"/g)||[]).length,7);
 assert.ok(week.includes("Daily total value")&&week.includes("Unknown")&&week.includes("&lt;script&gt;")&&!week.includes("<script>"));
 assert.ok(week.includes("Projected replacement value")&&!week.includes('data-activity-view="timeline"'));
 assert.equal((sc.render([],{now,homeTile:true,view:"week"}).match(/class="activity-day-package"/g)||[]).length,7);
-assert.ok(sc.render(rows,{now,full:true,view:"week"}).includes('data-activity-view="timeline"'));
+assert.ok(!sc.render(rows,{now,full:true,view:"week"}).includes('data-activity-view="timeline"'));
 assert.ok(!sc.render(rows,{now,homeTile:true,view:"timeline"}).includes("activity-time-track"));
 assert.ok(sc.renderTimeline(rows,now,7,null,null,false).includes("activity-time-track"));
 assert.ok(!sc.renderTimeline(rows,now,7,null,null,false).includes("activity-timeline-agenda"));

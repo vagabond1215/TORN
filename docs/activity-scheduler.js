@@ -218,9 +218,13 @@ const tornActivityScheduler=(()=>{
       }
       if(war.source!=="Manual Calendar war")list.push({id:"war-start",kind:"war",title:war.stale?"Last known ranked war schedule":war.phase==="active"?"Ranked war active":"Ranked war begins",start:war.start,end:war.end>now?war.end:war.start,source:war.source??"Faction API"});
     }
-    if(rehab)list.push({id:"rehab-proposal",kind:"rehab",title:"Suggested Switzerland rehabilitation",start:rehab.start,end:rehab.end,source:"Proposal · not booked",detail:"Estimated $"+rehab.cost.toLocaleString("en-US")});
+    if(rehab){
+      const flightMinutes=travelTimes[rehab.type],roundTrip=Number.isFinite(flightMinutes)?Math.ceil(2*flightMinutes*1.03):null;
+      const arrival=roundTrip!==null?rehab.start+Math.ceil(roundTrip/2)*60000:null,returnStart=roundTrip!==null?rehab.end-Math.floor(roundTrip/2)*60000:null;
+      list.push({id:"rehab-proposal",kind:"rehab",title:"Switzerland rehab",start:rehab.start,end:rehab.end,arrival,returnStart,source:"Proposal · not booked",detail:"Estimated $"+rehab.cost.toLocaleString("en-US")});
+    }
     for(const x of training)if(x.start>=now-60000&&(limit==null||x.start<limit))list.push(x);
-    return list.sort((a,b)=>a.start-b.start||a.title.localeCompare(b.title));
+    return list.sort((a,b)=>a.start-b.start||(a.kind==="training"&&b.kind==="training"&&Number.isInteger(a.sequence)&&Number.isInteger(b.sequence)?a.sequence-b.sequence:0));
   }
   const dateLabel=at=>new Date(at).toISOString().slice(0,10);
   function renderAgenda(list){
@@ -544,7 +548,7 @@ const tornActivityScheduler=(()=>{
     return week?'<div class="activity-week" data-activity-timeline>'+grid+'<div class="activity-timeline-inspector activity-week-inspector" data-activity-timeline-inspector aria-live="polite"><small>Hover or select a package icon for the day’s projected item value.</small></div><div class="activity-timeline-tooltip" data-activity-timeline-tooltip hidden aria-hidden="true"></div>'+templates.join("")+'</div>':grid;
   }
   function render(list,{full=false,homeTile=false,now=Date.now(),view=settings().view,war=null,liveDrugSeconds=null,timelineScope=null}={}){
-    const modes=full?["agenda","timeline","week","month"]:homeTile?["agenda","week"]:["agenda","timeline","week"];
+    const modes=full?["agenda","week","month"]:homeTile?["agenda","week"]:["agenda","timeline","week"];
     if(!modes.includes(view))view="agenda";
     const visible=list.filter(e=>e.start<now+(view==="month"?30:7)*D&&e.end>=now);
     return '<div class="activity-calendar"><div class="activity-tabs">'+modes.map(m=>'<button type="button" data-activity-view="'+m+'" aria-pressed="'+(view===m)+'">'+m[0].toUpperCase()+m.slice(1)+'</button>').join("")+'</div>'+
@@ -557,6 +561,14 @@ const tornActivityScheduler=(()=>{
   function railEvents(list,now,timers=[],status=null,war=null){
     const ids=new Set(timers.map(t=>"api-"+t.id));
     const rows=list.filter(e=>e&&!ids.has(e.id)&&Object.hasOwn(kinds,e.kind)&&typeof e.title==="string"&&Number.isFinite(e.start)&&Number.isFinite(e.end)&&e.end>=e.start&&e.end>=now).map(e=>({...e}));
+    const proposal=rows.findIndex(e=>e.id==="rehab-proposal"&&Number.isFinite(e.arrival)&&Number.isFinite(e.returnStart)&&e.start<e.arrival&&e.arrival<=e.returnStart&&e.returnStart<e.end);
+    if(proposal>=0){
+      const e=rows[proposal];
+      rows.splice(proposal,1,
+        {...e,id:e.id+"-out",kind:"travel",title:"Fly to Switzerland",end:e.arrival,railBar:true,railColor:"flight",detail:"Estimated arrival "+time(e.arrival)+" · "+e.detail},
+        {...e,id:e.id+"-rehab",title:"Rehab",start:e.arrival,end:e.returnStart,railBar:e.returnStart>e.arrival,detail:"Estimated rehab / return allowance · "+e.detail},
+        {...e,id:e.id+"-back",kind:"travel",title:"Fly to Torn",start:e.returnStart,railBar:true,railColor:"flight",detail:"Estimated return · "+e.detail});
+    }
     const liveBars=new Set(["drug","booster","medical","flight"]);
     const long=new Set(["education","collection"]);
     for(const t of timers){
@@ -574,7 +586,7 @@ const tornActivityScheduler=(()=>{
       // and short actionable activities retain their true time intervals.
       const duration=e.end>e.start,bar=e.railBar??(duration&&(e.blocking===true||["travel","rehab","war","chain","racing","health"].includes(e.kind)||e.end-e.start<=12*H&&!long.has(e.kind))&&e.detail!=="End not supplied"&&e.detail!=="War end not supplied");
       return {...e,railBar:!!bar,railAt:duration&&!bar?e.end:e.start};
-    }).sort((a,b)=>a.railAt-b.railAt||a.title.localeCompare(b.title));
+    }).sort((a,b)=>a.railAt-b.railAt||(a.kind==="training"&&b.kind==="training"&&Number.isInteger(a.sequence)&&Number.isInteger(b.sequence)?a.sequence-b.sequence:0));
   }
   function railLayout(rows,now,hours=24){
     const end=now+hours*H,lanes=[],bars=[],pins=[];
@@ -587,12 +599,41 @@ const tornActivityScheduler=(()=>{
     for(const e of rows.filter(e=>!e.railBar&&e.railAt>=now&&e.railAt<end))pins.push({event:e,top:(e.railAt-now)/(end-now)*100});
     return {bars,pins,laneCount:Math.max(1,lanes.length),end};
   }
-  function renderRailSchedule(rows,now,view="timeline",hours=24){
+  function railAction(e){
+    const cooldown={drug:"Drug CD",booster:"Booster CD",medical:"Medical CD"};
+    if(cooldown[e.railColor])return cooldown[e.railColor];
+    const qty=Number.isFinite(e.quantity)&&e.quantity>0?e.quantity:null;
+    switch(e.action){
+      case "xanax":return "Take Xanax";
+      case "ecstasy":return "Take Ecstasy";
+      case "candy":return qty!==null?"Use "+qty.toLocaleString("en-US")+" Candy":e.title;
+      case "dvd":return qty!==null?"Use "+qty.toLocaleString("en-US")+" Erotic DVD"+(qty===1?"":"s"):e.title;
+      case "refill":return "Refill Energy with Points";
+      case "train":return Number.isInteger(e.trainCount)&&e.trainCount>0?"Train "+e.trainCount+" time"+(e.trainCount===1?"":"s")+(Number.isFinite(e.energy)?" · "+e.energy+" E":""):Number.isFinite(e.energy)?"Train · "+e.energy+" E":e.title;
+      case "externalHappy":return "Coordinate Happiness boost";
+      default:return e.title.replace(/^Suggested Switzerland rehabilitation$/i,"Switzerland rehab");
+    }
+  }
+  function railClusterLabel(events){
+    return events.length===1?railAction(events[0]):events.every(e=>e.kind==="training"&&["Active training cycle","Optimal Budget forecast"].includes(e.source))?"Training Cycle":events.length+" events";
+  }
+  function railPopup(events){
+    if(events.length===1)return timelineDetail(events[0]);
+    const ordered=events.map((e,i)=>({e,i})).sort((a,b)=>(a.e.railAt??a.e.start)-(b.e.railAt??b.e.start)||(a.e.kind==="training"&&b.e.kind==="training"&&Number.isInteger(a.e.sequence)&&Number.isInteger(b.e.sequence)?a.e.sequence-b.e.sequence:a.i-b.i)).map(x=>x.e);
+    let date="";
+    return '<div class="rail-popup-heading">'+esc(railClusterLabel(ordered))+' · TCT</div>'+ordered.map(e=>{
+      const at=e.railAt??e.start,day=dateLabel(at),heading=day!==date?'<div class="rail-popup-date">'+esc(day)+'</div>':"";date=day;
+      const qualifier=timelineStatus(e)==="Tentative / calculated"?" · estimate":e.stale||e.recoveryReview?" · verify":"";
+      return heading+'<div class="rail-popup-action activity-'+esc(e.kind)+'"><time>'+shortTime(at)+'</time><span>'+esc(railAction(e)+qualifier)+'</span></div>';
+    }).join("");
+  }
+  function renderRailSchedule(rows,now,view="timeline",hours=24,agendaDays=null){
     const allowed=[12,24,36,48];if(!allowed.includes(hours))hours=24;
+    const canvasHeight=Math.max(480,hours*20);
     let seq=0;const templates=[];
     const button=(events,label,cls,style="")=>{
       const id="rail-"+seq++,e=events[0],key=JSON.stringify(events.map(x=>[x.id,x.start,x.end]));
-      templates.push('<template data-activity-timeline-content="'+id+'">'+events.map(timelineDetail).join("")+'</template>');
+      templates.push('<template data-activity-timeline-content="'+id+'">'+railPopup(events)+'</template>');
       return '<button type="button" class="'+cls+'" style="'+style+'" data-activity-timeline-item="'+id+'" data-activity-event-key="'+esc(key)+'" aria-haspopup="dialog" aria-pressed="false" title="'+esc(events.map(x=>x.title+" · "+time(x.railAt??x.start)).join("\n"))+'" aria-label="'+esc(events.map(x=>x.title+" · "+time(x.start)+(x.end>x.start?" to "+time(x.end):"")).join("; "))+'">'+esc(label)+'</button>';
     };
     let body="";
@@ -603,23 +644,23 @@ const tornActivityScheduler=(()=>{
       // 25% overlap: lane pitch = 0.75 * width. All duration bars retain
       // exact time geometry; extra concurrency scrolls horizontally.
       const laneCount=layout.laneCount,barWidth=100/(1+.75*(laneCount-1));
-      const bars=layout.bars.map(b=>button([b.event],b.event.title+" · "+shortTime(b.event.end)+(b.clipped?" ↓":""),"rail-time-bar activity-"+b.event.kind+" rail-color-"+(b.event.railColor??"event")+(b.event.stale||b.event.recoveryReview?" is-review":""),"--top:"+b.top+"%;--duration:"+b.height+"%;--left:"+(b.lane*.75*barWidth)+"%;--bar-width:"+barWidth+"%")).join("");
+      const bars=layout.bars.map(b=>button([b.event],railAction(b.event)+" · "+shortTime(b.event.end)+(b.clipped?" ↓":""),"rail-time-bar activity-"+b.event.kind+" rail-color-"+(b.event.railColor??"event")+(b.event.stale||b.event.recoveryReview?" is-review":""),"--top:"+b.top+"%;--duration:"+b.height+"%;--left:"+(b.lane*.75*barWidth)+"%;--bar-width:"+barWidth+"%")).join("");
       const groups=[];
-      for(const pin of layout.pins.sort((a,b)=>a.top-b.top)){const group=groups.at(-1);if(group&&(pin.top-group[0].top)*hours*20/100<26)group.push(pin);else groups.push([pin]);}
-      const pins=groups.map(group=>group.map(p=>'<i class="rail-time-anchor" style="--top:'+p.top+'%" aria-hidden="true"></i>').join("")+button(group.map(p=>p.event),group.length===1?group[0].event.title:group.length+" events","rail-time-marker","--top:"+group[0].top+"%")).join("");
-      body='<div class="rail-time-scroll" tabindex="0" role="region" aria-label="Vertical timeline, '+hours+' hours"><div class="rail-time-canvas" style="--height:'+hours*20+'px"><div class="rail-time-ruler">'+ticks.join("")+'<div class="rail-time-now">NOW</div></div><div class="rail-time-plot"><div class="rail-time-bars" style="--min-bars:'+Math.max(0,Math.ceil((1+.75*(laneCount-1))*23))+'px">'+bars+'</div><div class="rail-time-markers">'+pins+'</div></div></div></div>';
+      for(const pin of layout.pins.sort((a,b)=>a.top-b.top)){const group=groups.at(-1);if(group&&(pin.top-group[0].top)*canvasHeight/100<26)group.push(pin);else groups.push([pin]);}
+      const pins=groups.map(group=>group.map(p=>'<i class="rail-time-anchor" style="--top:'+p.top+'%" aria-hidden="true"></i>').join("")+button(group.map(p=>p.event),railClusterLabel(group.map(p=>p.event)),"rail-time-marker","--top:"+group[0].top+"%")).join("");
+      body='<div class="rail-time-scroll" data-hours="'+hours+'" tabindex="0" role="region" aria-label="Vertical timeline, '+hours+' hours"><div class="rail-time-canvas" style="--height:'+canvasHeight+'px"><div class="rail-time-ruler">'+ticks.join("")+'<div class="rail-time-now">NOW</div></div><div class="rail-time-plot"><div class="rail-time-bars" style="--min-bars:'+Math.max(0,Math.ceil((1+.75*(laneCount-1))*23))+'px">'+bars+'</div><div class="rail-time-markers">'+pins+'</div></div></div></div>';
       if(!layout.bars.length&&!layout.pins.length)body+='<p class="rail-snapshot-note">No scheduled activities in this window.</p>';
     }else{
-      const start=Math.floor(now/D)*D;
-      body='<div class="rail-schedule-days">'+Array.from({length:7},(_,i)=>{
-        const day=start+i*D,finish=day+D;
-        const entries=rows.filter(e=>e.railBar?e.start<finish&&e.end>Math.max(now,day):e.railAt>=Math.max(now,day)&&e.railAt<finish);
-        if(view==="agenda"&&!entries.length)return "";
-        const summary=dailyItemValues(rows,day);
-        const lines=entries.map(e=>button([e],(e.railBar?shortTime(Math.max(day,e.start))+"–"+(e.end>=finish?"24:00":shortTime(e.end)):shortTime(e.railAt))+" · "+e.title,"rail-schedule-event activity-"+e.kind)).join("");
-        return '<section class="rail-schedule-day"><h4>'+esc(dateLabel(day))+' · TCT</h4>'+(lines||'<small>No scheduled activities</small>')+(view==="multi"?'<details><summary>Planned item value · '+esc(summary.total===null?"Incomplete":itemMoney(summary.total))+'</summary>'+dayItemDetail(summary,day)+'</details>':"")+'</section>';
+      const start=Math.floor(now/D)*D,finishRange=now+([1,2,3,7].includes(agendaDays)?agendaDays*D:hours*H);
+      const dayCount=Math.ceil((finishRange-start)/D);
+      body='<div class="rail-schedule-days">'+Array.from({length:dayCount},(_,i)=>{
+        const day=start+i*D,finish=Math.min(day+D,finishRange),from=Math.max(now,day);
+        const entries=rows.filter(e=>e.railBar?e.start<finish&&e.end>from:e.railAt>=from&&e.railAt<finish).sort((a,b)=>Math.max(from,a.railAt)-Math.max(from,b.railAt));
+        if(!entries.length)return "";
+        const lines=entries.map(e=>button([e],(e.railBar?shortTime(Math.max(from,e.start))+"–"+(e.end>=day+D?"24:00":shortTime(Math.min(e.end,finish))):shortTime(e.railAt))+" · "+railAction(e),"rail-schedule-event activity-"+e.kind)).join("");
+        return '<section class="rail-schedule-day"><h4>'+esc(dateLabel(day))+' · TCT</h4>'+lines+'</section>';
       }).join("")+'</div>';
-      if(view==="agenda"&&!rows.some(e=>e.railBar?e.start<start+7*D&&e.end>now:e.railAt>=now&&e.railAt<start+7*D))body+='<p class="rail-snapshot-note">No scheduled activities in the next seven days.</p>';
+      if(!rows.some(e=>e.railBar?e.start<finishRange&&e.end>now:e.railAt>=now&&e.railAt<finishRange))body+='<p class="rail-snapshot-note">No scheduled activities in this window.</p>';
     }
     return '<div data-activity-timeline class="rail-schedule-chart">'+body+'<div class="activity-timeline-tooltip activity-event-popup" data-activity-timeline-popup role="dialog" aria-label="Activity details" hidden></div>'+templates.join("")+'</div>';
   }

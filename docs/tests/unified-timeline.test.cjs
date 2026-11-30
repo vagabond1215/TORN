@@ -22,7 +22,7 @@ const active=scheduler.timelineLayout([event("war-start",-4,-4,{kind:"war"})],no
 assert.equal(active.spans.length,0);assert.equal(active.annotations[0].items[0].event.originalStart,now-4*H);assert.equal(active.annotations[0].items[0].x,0);
 const race=scheduler.timelineLayout([event("race-1",-2,0,{kind:"racing",detail:"End not supplied"})],now);
 assert.equal(race.spans.length,0);assert.equal(race.annotations[0].items[0].event.originalStart,now-2*H);
-const html=scheduler.render([...events.slice(0,8),event("evil",10,10,{title:'<img src=x onerror=alert(1)>',source:"<script>",detail:"& dangerous",recoveryReview:true})],{now,full:true,view:"timeline",war});
+const html=scheduler.render([...events.slice(0,8),event("evil",10,10,{title:'<img src=x onerror=alert(1)>',source:"<script>",detail:"& dangerous",recoveryReview:true})],{now,view:"timeline",war});
 assert.ok(html.includes("activity-time-track")&&!html.includes("activity-lane"));assert.ok(html.includes('data-activity-timeline-item')&&html.includes('aria-pressed="false"'));
 assert.ok(html.includes("Review required")&&html.includes("Training reservation"));assert.ok(html.includes("&lt;img")&&!html.includes("<img src=x"));
 assert.ok(html.includes("data-activity-remove")&&html.includes("Agenda · all scheduled activities"));
@@ -60,7 +60,7 @@ console.log("Edge-post flags, collision bounds, planned drug windows and observe
 const home=sc=>sc.render([],{now,homeTile:true,view:"timeline"});
 assert.ok(!home(scheduler).includes('data-activity-view="timeline"'));
 assert.ok(home(scheduler).includes('data-activity-view="week"'));
-assert.ok(scheduler.render([],{now,full:true,view:"timeline"}).includes('data-activity-view="timeline"'));
+assert.ok(!scheduler.render([],{now,full:true,view:"timeline"}).includes('data-activity-view="timeline"'));
 assert.ok(scheduler.renderTimeline([],now,7,null,null,false).includes("activity-time-track"));
 assert.ok(!scheduler.renderTimeline([],now,7,null,null,false).includes("activity-timeline-agenda"));
 console.log("Standalone timeline and Home-only view restriction passed.");

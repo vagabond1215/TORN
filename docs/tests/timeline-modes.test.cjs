@@ -40,7 +40,7 @@ assert.ok(get(clean,"dose")&&get(clean,"timeline-drug-dose"));
 assert.ok(!html.includes("activity-timeline-agenda"));
 assert.ok(sc.renderModeTimeline(rows,now,null,null,"calendar",now).includes("activity-timeline-agenda"));
 assert.ok(read("guide.js").includes("tornActivityScheduler.tickTimeline()"));
-assert.ok(read("crime-guide.js").includes('tornActivityScheduler.renderModeTimeline(events,training.now'));
+assert.ok(read("crime-guide.js").includes('tornRightRail.setSchedule(trainingRecommendation.calendarRows,trainingRecommendation.activity.war,"home")'));
 console.log("TCT mode boundaries, minute roll, event clipping, stable cooldown end, controls and scope passed.");
 for(const hours of [12,24,36,48]){
   const fixed=sc.timelineWindow(now,hours,false),moving=sc.timelineWindow(now,hours,true);

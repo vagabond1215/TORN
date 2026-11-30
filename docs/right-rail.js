@@ -7,10 +7,10 @@ const tornRightRail=(()=>{
   // Keep cooldowns excluded from the left timer list: they live in the global sub-bar.
   const order=[...cooldowns,...timers.filter(([id])=>id!=="point")];
   const tabs=[["timers","Timers"],["stocks","Stocks"]];
-  const views=[["timeline","Timeline"],["agenda","Agenda"],["multi","Multi-day"]];
+  const views=[["timeline","Timeline"],["agenda","Agenda"]];
   let scheduleSnapshot=null,lastScheduleMinute=null,countdownsOpen=true;
   const railPrefsKey=()=>"torn-city-guide:rail-schedule-view:"+String(tornGuideApi.state.identity?.id??"guest");
-  function schedulePrefs(){try{const p=JSON.parse(localStorage.getItem(railPrefsKey())||"null");return {view:views.some(([id])=>id===p?.view)?p.view:"timeline",hours:[12,24,36,48].includes(p?.hours)?p.hours:24};}catch{return {view:"timeline",hours:24};}}
+  function schedulePrefs(){try{const p=JSON.parse(localStorage.getItem(railPrefsKey())||"null");return {view:p?.view==="multi"?"agenda":views.some(([id])=>id===p?.view)?p.view:"timeline",hours:[12,24,36,48].includes(p?.hours)?p.hours:24,agendaDays:[1,2,3,7].includes(p?.agendaDays)?p.agendaDays:null};}catch{return {view:"timeline",hours:24,agendaDays:null};}}
   const tabKey="torn-city-guide:right-rail:countdown-tab";
   let busy=false,initialized=false,activeTab="timers",refreshStatus="";
   try{const saved=localStorage.getItem(tabKey);if(tabs.some(([id])=>id===saved))activeTab=saved;}catch{}
@@ -89,7 +89,7 @@ const tornRightRail=(()=>{
   function scheduleMarkup(now=Date.now()){
     const prefs=schedulePrefs();
     const shared=scheduleSnapshot?.owner===String(tornGuideApi.state.identity?.id??"guest")&&scheduleSnapshot.route===tornGuideApi.routeName();
-    return tornActivityScheduler.renderRailSchedule(scheduleRows(now),now,prefs.view,prefs.hours)+(!shared?'<p class="rail-snapshot-note">Account timers and commitments. Open Calendar for training and war forecasts.</p>':"");
+    return tornActivityScheduler.renderRailSchedule(scheduleRows(now),now,prefs.view,prefs.hours,prefs.agendaDays)+(!shared?'<p class="rail-snapshot-note">Account timers and commitments. Open Calendar for training and war forecasts.</p>':"");
   }
   function updateSchedule(force=false){
     const root=host()?.querySelector("[data-rail-schedule]");if(!root||host().hidden)return;
@@ -112,9 +112,9 @@ const tornRightRail=(()=>{
       return '<div class="rail-timer-row" title="'+safe(id==="virus"?virusTooltip():entry?.note||"Not loaded")+'">'+
         '<dt data-rail-timer-label="'+id+'">'+safe(["rw","raid"].includes(id)?entry?.title??label:label)+'</dt><dd data-rail-timer="'+id+'">'+safe(status(entry))+'</dd></div>';
     }).join("");
-    return '<section class="panel rail-timers"><div class="panel-heading"><h2>Timeline</h2><a href="#calendar">Calendar</a></div>'+
+    return '<section class="panel rail-timers"><div class="panel-heading"><h2>Timeline</h2></div>'+
       '<div class="rail-timer-header rail-schedule-views"><div class="rail-timer-tabs" role="group" aria-label="Schedule views">'+views.map(([id,label])=>'<button type="button" data-rail-view="'+id+'" aria-pressed="'+(schedulePrefs().view===id)+'">'+label+'</button>').join("")+'</div></div>'+
-      (schedulePrefs().view==="timeline"?'<div class="rail-schedule-range" role="group" aria-label="Timeline duration">'+[12,24,36,48].map(h=>'<button type="button" data-rail-hours="'+h+'" aria-pressed="'+(schedulePrefs().hours===h)+'">'+h+'h</button>').join("")+'</div>':"")+
+      (schedulePrefs().view==="timeline"?'<div class="rail-schedule-range" role="group" aria-label="Timeline duration">'+[12,24,36,48].map(h=>'<button type="button" data-rail-hours="'+h+'" aria-pressed="'+(schedulePrefs().hours===h)+'">'+h+'h</button>').join("")+'</div>':'<div class="rail-schedule-range" role="group" aria-label="Agenda range">'+[null,1,2,3,7].map(d=>'<button type="button" data-rail-days="'+(d??"match")+'" aria-pressed="'+(schedulePrefs().agendaDays===d)+'">'+(d===null?schedulePrefs().hours+'h':d+'d')+'</button>').join("")+'</div>')+
       '<div class="rail-schedule-actions"><button type="button" data-rail-schedule-settings>Settings</button><button type="button" data-rail-schedule-refresh>Refresh</button></div>'+
       '<div class="panel-content rail-schedule-content" data-rail-schedule>'+scheduleMarkup()+'</div><details class="rail-countdowns" '+(countdownsOpen?"open":"")+'><summary>Countdowns</summary><div class="rail-timer-header">'+
       '<div class="rail-timer-tabs" role="group" aria-label="Countdown views">'+tabs.map(([id,label])=>
@@ -266,8 +266,8 @@ const tornRightRail=(()=>{
       const gear=event.target.closest("[data-rail-schedule-settings]"),refresh=event.target.closest("[data-rail-schedule-refresh]");
       if(gear){tornActivityScheduler.settingsDialog(()=>{if(typeof renderRoute==="function")renderRoute();},gear);return;}
       if(refresh){if(busy||!tornGuideApi.isConnected())return;busy=true;refresh.disabled=true;refreshStatus="Updating schedule";try{await tornGuideApi.loadPage("calendar",true);refreshStatus="Schedule updated";}catch(error){refreshStatus=String(error.message||error);}finally{busy=false;if(typeof renderRoute==="function")renderRoute();else render();}return;}
-      const view=event.target.closest("[data-rail-view],[data-rail-hours]");
-      if(view){const prefs=schedulePrefs();if(view.dataset.railView)prefs.view=view.dataset.railView;else prefs.hours=Number(view.dataset.railHours);try{localStorage.setItem(railPrefsKey(),JSON.stringify(prefs));}catch{return;}const selector=view.dataset.railView?'[data-rail-view="'+prefs.view+'"]':'[data-rail-hours="'+prefs.hours+'"]';render();host()?.querySelector(selector)?.focus({preventScroll:true});return;}
+      const view=event.target.closest("[data-rail-view],[data-rail-hours],[data-rail-days]");
+      if(view){const prefs=schedulePrefs();if(view.dataset.railView)prefs.view=view.dataset.railView;else if(view.dataset.railDays)prefs.agendaDays=view.dataset.railDays==="match"?null:Number(view.dataset.railDays);else prefs.hours=Number(view.dataset.railHours);try{localStorage.setItem(railPrefsKey(),JSON.stringify(prefs));}catch{return;}const selector=view.dataset.railView?'[data-rail-view="'+prefs.view+'"]':view.dataset.railDays?'[data-rail-days="'+(prefs.agendaDays??"match")+'"]':'[data-rail-hours="'+prefs.hours+'"]';render();host()?.querySelector(selector)?.focus({preventScroll:true});return;}
       const tab=event.target.closest("[data-rail-tab]");
       if(tab){
         activeTab=tab.dataset.railTab;

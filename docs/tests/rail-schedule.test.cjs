@@ -17,7 +17,27 @@ assert.ok(!layout.pins.some(x=>x.event.id==="education-long"));
 const html=sc.renderRailSchedule(rows,now);
 assert.ok(html.includes("rail-time-bar")&&html.includes("rail-time-marker")&&html.includes("&lt;planned&gt;")&&!html.includes("<planned>"));
 assert.ok(html.includes("data-activity-timeline-popup")&&!html.includes("Beyond visible"));
-assert.equal((sc.renderRailSchedule(rows,now,"multi").match(/class="rail-schedule-day"/g)||[]).length,7);
-assert.ok(sc.renderRailSchedule(rows,now,"multi").includes("Planned item value"));
+assert.ok(sc.renderRailSchedule(rows,now,"timeline",12).includes("--height:480px"));
+assert.ok(sc.renderRailSchedule(rows,now,"timeline",24).includes("--height:480px"));
 assert.ok(sc.renderRailSchedule(rows,now,"agenda").includes("Virus completes"));
-console.log("Rail schedule: duration/end classification, concurrent lanes, projected drug, exact time geometry, escaped details, stacked seven-day view passed.");
+console.log("Rail schedule: duration/end classification, concurrent lanes, projected drug, exact time geometry, escaped details, range views passed.");
+
+const actions=[
+{id:"c",kind:"training",title:"Candy × 49",action:"candy",quantity:49,sequence:0,start:now+H,end:now+H,source:"Active training cycle"},
+{id:"r",kind:"training",title:"Energy refill",action:"refill",sequence:1,start:now+H,end:now+H,source:"Active training cycle"},
+{id:"t",kind:"training",title:"Gym training · 150 E",action:"train",energy:150,sequence:2,start:now+H,end:now+H,source:"Active training cycle"},
+{id:"later",kind:"collection",title:"Later event",start:now+30*H,end:now+30*H},
+{id:"rehab-proposal",kind:"rehab",title:"Switzerland rehab",start:now+4*H,end:now+10*H,arrival:now+6*H,returnStart:now+8*H,source:"Proposal · not booked"}
+];
+const rr=sc.railEvents([actions[2],actions[0],actions[1],...actions.slice(3)],now,timers.filter(x=>x.id!=="virus"));
+const markup=sc.renderRailSchedule(rr,now);
+assert.ok(markup.includes("Training Cycle")&&markup.includes("Use 49 Candy")&&markup.includes("Refill Energy with Points")&&markup.includes("Train · 150 E"));
+assert.ok(markup.indexOf("Use 49 Candy")<markup.indexOf("Refill Energy with Points")&&markup.indexOf("Refill Energy with Points")<markup.indexOf("Train · 150 E"));
+assert.ok(markup.includes("Drug CD")&&markup.includes("Booster CD")&&markup.includes("Medical CD"));
+const flight=rr.find(e=>e.id==="rehab-proposal-out");
+assert.equal(flight.title,"Fly to Switzerland");assert.equal(flight.end,now+6*H);assert.equal(flight.railColor,"flight");
+assert.equal(rr.find(e=>e.id==="rehab-proposal-rehab").start,flight.end);
+assert.ok(!sc.renderRailSchedule(rr,now,"agenda",24).includes("Later event"));
+assert.ok(sc.renderRailSchedule(rr,now,"agenda",24,2).includes("Later event"));
+assert.ok(!sc.render(rr,{now,full:true,view:"timeline"}).includes('data-activity-view="timeline"'));
+console.log("Fixed zoom, compact ordered actions, flight arrival and independent Agenda range passed.");
