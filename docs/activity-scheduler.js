@@ -602,6 +602,17 @@ const tornActivityScheduler=(()=>{
   // Recognize only known Torn destinations, never infer a country from
   // arbitrary event text. Full country names remain in accessible details.
   const railFlags={"switzerland":"🇨🇭","united kingdom":"🇬🇧","uk":"🇬🇧","great britain":"🇬🇧","japan":"🇯🇵","china":"🇨🇳","mexico":"🇲🇽","canada":"🇨🇦","argentina":"🇦🇷","south africa":"🇿🇦","uae":"🇦🇪","united arab emirates":"🇦🇪","cayman islands":"🇰🇾","hawaii":"🇺🇸"};
+  const railFlagAssets={"🇨🇭":"ch","🇬🇧":"gb","🇯🇵":"jp","🇨🇳":"cn","🇲🇽":"mx","🇨🇦":"ca","🇦🇷":"ar","🇿🇦":"za","🇦🇪":"ae","🇰🇾":"ky","🇺🇸":"us"};
+  function railLabelHtml(label,event){
+    // Only substitute a known destination's token in a recognized travel
+    // label. The full original title remains in the control and popup.
+    const travel=railTravelLabel(event);
+    if(!travel)return esc(label);
+    const token=Object.keys(railFlagAssets).find(flag=>travel.endsWith(flag));
+    if(!token||!label.includes(token))return esc(label);
+    const code=railFlagAssets[token],country=event.title.replace(/^(Fly to|Arrive in|Travel to) /i,"");
+    return label.split(token).map(esc).join('<img class="rail-destination-flag" src="assets/flags/'+code+'.svg" alt="'+esc(country)+'" width="14" height="11" draggable="false">');
+  }
   function railTravelLabel(e){
     if(e.kind!=="travel")return null;
     const match=e.title.match(/^(Fly to|Arrive in|Travel to) (.+)$/i);
@@ -674,9 +685,10 @@ const tornActivityScheduler=(()=>{
   }
   function railDurationLabel(bar,canvasHeight){
     const e=bar.event,full=railAction(e),short={medical:"Med CD",booster:"Boost CD",drug:"Drug CD"};
-    const compact=short[e.railColor]??full,length=bar.height*canvasHeight/100;
+    const flag=railTravelLabel(e)&&Object.keys(railFlagAssets).find(token=>full.endsWith(token));
+    const compact=flag?flag:short[e.railColor]??full,length=bar.height*canvasHeight/100;
     const complete=full+" · "+shortTime(e.end)+(bar.clipped?" ↓":"");
-    const fit=text=>Array.from(text).length*5.6+6<=length;
+    const fit=text=>text===flag?17<=length:Array.from(text).length*5.6+6<=length;
     return {text:fit(complete)?complete:fit(full)?full:fit(compact)?compact:"",full};
   }
   function railCompactAction(e){
@@ -693,7 +705,7 @@ const tornActivityScheduler=(()=>{
       const steps=e.railSteps.map(step=>'<div class="rail-popup-action activity-training"><time>'+shortTime(step.railAt)+'</time><span>'+esc(railAction(step))+'</span></div>').join("");
       return '<div class="rail-popup-heading">Training Cycle</div><strong class="rail-cycle-program">'+esc(e.programLabel)+'</strong><div class="rail-popup-date">'+esc(dateLabel(e.railAt))+' · TCT</div>'+steps+(e.source==="Active training cycle"?"":'<small>Forecast · not confirmed</small>');
     }
-    if(events.length===1){const e=events[0];if(e.railBar)return timelineDetail(e);return '<div class="rail-popup-date">'+esc(dateLabel(e.railAt??e.start))+' · TCT</div><div class="rail-popup-action activity-'+esc(e.kind)+'"><time>'+shortTime(e.railAt??e.start)+'</time><span>'+esc(railAction(e))+'</span></div>'+(e.stale||e.recoveryReview?'<small>Verify before acting</small>':/forecast|proposal|tentative|projected|estimated/i.test(e.source??"")?'<small>Estimate · not confirmed</small>':"");}
+    if(events.length===1){const e=events[0];if(e.railBar)return timelineDetail(e);return '<div class="rail-popup-date">'+esc(dateLabel(e.railAt??e.start))+' · TCT</div><div class="rail-popup-action activity-'+esc(e.kind)+'"><time>'+shortTime(e.railAt??e.start)+'</time><span>'+railLabelHtml(railAction(e),e)+'</span></div>'+(e.stale||e.recoveryReview?'<small>Verify before acting</small>':/forecast|proposal|tentative|projected|estimated/i.test(e.source??"")?'<small>Estimate · not confirmed</small>':"");}
     const ordered=events.map((e,i)=>({e,i})).sort((a,b)=>(a.e.railAt??a.e.start)-(b.e.railAt??b.e.start)||(a.e.kind==="training"&&b.e.kind==="training"&&Number.isInteger(a.e.sequence)&&Number.isInteger(b.e.sequence)?a.e.sequence-b.e.sequence:a.i-b.i)).map(x=>x.e);
     let date="";
     return '<div class="rail-popup-heading">'+esc(railClusterLabel(ordered))+' · TCT</div>'+ordered.map(e=>{
@@ -709,7 +721,7 @@ const tornActivityScheduler=(()=>{
     const button=(events,label,cls,style="",role="")=>{
       const id="rail-"+seq++,e=events[0],key=JSON.stringify([role,events.map(x=>[x.id,x.start,x.end])]);
       templates.push('<template data-activity-timeline-content="'+id+'">'+railPopup(events)+'</template>');
-      return '<button type="button" class="'+cls+'" style="'+style+'" data-activity-timeline-item="'+id+'" data-activity-event-key="'+esc(key)+'" aria-haspopup="dialog" aria-pressed="false" title="'+esc(events.map(x=>x.title+(x.railSteps?" · "+x.programLabel:"")+" · "+time(x.railAt??x.start)+(x.railBar&&x.end>x.start?" to "+time(x.end):"")).join("\n"))+'" aria-label="'+esc(events.map(x=>x.title+(x.railSteps?" · "+x.programLabel:"")+" · "+time(x.start)+(x.end>x.start?" to "+time(x.end):"")).join("; "))+'">'+(role==="duration"?'<span class="rail-duration-label">'+esc(label)+'</span>':esc(label))+'</button>';
+      return '<button type="button" class="'+cls+'" style="'+style+'" data-activity-timeline-item="'+id+'" data-activity-event-key="'+esc(key)+'" aria-haspopup="dialog" aria-pressed="false" title="'+esc(events.map(x=>x.title+(x.railSteps?" · "+x.programLabel:"")+" · "+time(x.railAt??x.start)+(x.railBar&&x.end>x.start?" to "+time(x.end):"")).join("\n"))+'" aria-label="'+esc(events.map(x=>x.title+(x.railSteps?" · "+x.programLabel:"")+" · "+time(x.start)+(x.end>x.start?" to "+time(x.end):"")).join("; "))+'">'+(role==="duration"?'<span class="rail-duration-label">'+railLabelHtml(label,e)+'</span>':railLabelHtml(label,e))+'</button>';
     };
     let body="";
     if(view==="timeline"){

@@ -100,3 +100,19 @@ assert.ok(sc.renderRailSchedule(grouped,now,"agenda").includes("Refill Energy wi
 const escaped=sc.renderRailSchedule(sc.railEvents(tagged.map(e=>({...e,programLabel:"<unsafe>"})),now),now);
 assert.ok(escaped.includes("&lt;unsafe&gt;")&&!escaped.includes("<unsafe>"));
 console.log("Same-cycle same-time grouping, program name, ordered popup, independent cycles/times and Agenda details passed.");
+
+const flagRows=sc.railEvents([
+  {id:"swiss-point",kind:"travel",title:"Fly to Switzerland",start:now+H,end:now+H},
+  {id:"japan-point",kind:"travel",title:"Fly to Japan",start:now+2*H,end:now+2*H},
+  {id:"unknown-point",kind:"travel",title:"Fly to Torn",start:now+3*H,end:now+3*H}
+],now);
+const flagHtml=sc.renderRailSchedule(flagRows,now);
+assert.ok(flagHtml.includes('src="assets/flags/ch.svg" alt="Switzerland"'));
+assert.ok(flagHtml.includes('src="assets/flags/jp.svg" alt="Japan"'));
+assert.ok(flagHtml.includes("Fly to Torn"));
+assert.ok(!flagHtml.includes("🇨🇭")&&!flagHtml.includes("🇯🇵"));
+const flightHtml=sc.renderRailSchedule(rr,now);
+assert.ok(flightHtml.includes('src="assets/flags/ch.svg"'));
+assert.ok(flightHtml.includes("Fly to Switzerland"));
+assert.ok(sc.renderRailSchedule(flagRows,now,"agenda").includes('src="assets/flags/ch.svg"'));
+console.log("Local flag assets in point, duration and Agenda controls; full names retained.");
