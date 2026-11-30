@@ -626,6 +626,20 @@ const tornTrainSequence=(()=>{
   function trainingExecution(log){
     return log.filter(x=>x.type!=="happyReset").map(x=>({type:x.type,at:x.start.time,end:x.end.time,quantity:x.quantity??1,energy:x.type==="train"?Math.max(0,x.start.energy-x.end.energy):null,before:{energy:x.start.energy,happy:x.start.happy,drug:x.start.drug,booster:x.start.booster,stat:x.start.stat},after:{energy:x.end.energy,happy:x.end.happy,drug:x.end.drug,booster:x.end.booster,stat:x.end.stat},reason:x.reason??null,midnightRefill:x.midnightRefill||undefined}));
   }
+  // Keep cycle membership aligned to the actual log indices, including
+  // adjacent cycles at identical times and the optional partial segment.
+  function calendarCycleMetadata(log,segments,partialSegment){
+    const boundaries=[...segments,...(partialSegment?[partialSegment]:[])];
+    let index=-1;
+    return log.flatMap((entry,i)=>{
+      while(index+1<boundaries.length&&boundaries[index+1].logStart<=i)index++;
+      if(entry.type==="happyReset")return [];
+      const cycle=boundaries[index],template=cycle&&templates.find(x=>x[0]===cycle.id);
+      // A tail action outside a completed cycle must not inherit its label.
+      if(!cycle||!template||!Number.isFinite(cycle.at)||entry.end.time>cycle.at)return [null];
+      return [{key:"forecast-"+index,label:template[0]==="maxenergy"?"Max E":template[2]}];
+    });
+  }
   function weeklyPrograms(context,budget,risk,options={}){
     const previous=ctx,old={...p};
     try{
@@ -662,6 +676,7 @@ const tornTrainSequence=(()=>{
       const selected={id,label,source:options.naturalOnly?"natural":"optimal-budget",sequence,gain:data.gain,money:data.money,cashCost:cashCost(data),excludeOwned,used:data.used,costs:data.costs,cycles:data.segments.length,drugRisk:firstData.costs.xanax+firstData.costs.ecstasy>0,startEnergy:"current",generatedAt:now.getTime(),horizonSeconds:end,deadline:bounded?deadline:null,execution,cycleExecution,cycleSpend:cashCost(firstData),timing:{xanaxCD:Math.round(p.xanaxCDMin*60),ecstasyCD:Math.round(p.ecstasyCDMin*60),boosterCap:p.boosterCapH*3600,candyCD:Math.round(1800*p.candyCDMultiplier),dvdCD:Math.round(21600*p.dvdCDMultiplier)}};
       // Transient calendar metadata, outside the persisted action schema.
       selected.calendarCandy=data.log.filter(x=>x.type!=="happyReset").map(x=>x.calendarCandy??null);
+      selected.calendarCycles=calendarCycleMetadata(data.log,data.segments,data.partialSegment);
       const forecastDays=options.restockForecastDays;
       const horizons=[...new Set([1,7,28,...(Number.isInteger(forecastDays)&&forecastDays>=1&&forecastDays<=28?[forecastDays]:[])])];
       const periodFor=days=>{

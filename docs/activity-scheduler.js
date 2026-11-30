@@ -611,6 +611,7 @@ const tornActivityScheduler=(()=>{
     return flag?match[1]+" "+flag:null;
   }
   function railAction(e){
+    if(Array.isArray(e.railSteps))return "Training Cycle";
     const travel=railTravelLabel(e);if(travel)return travel;
     const cooldown={drug:"Drug CD",booster:"Booster CD",medical:"Medical CD"};
     if(cooldown[e.railColor])return cooldown[e.railColor];
@@ -627,10 +628,30 @@ const tornActivityScheduler=(()=>{
     }
   }
   // Independently pack label rows without moving their time anchors.
+  // Presentation only: collapse a verified cycle's simultaneous steps,
+  // never unrelated activities, different cycles or future action times.
+  function railTrainingPins(pins){
+    const groups=new Map(),result=[];
+    for(const pin of pins){
+      const e=pin.event;
+      if(e.kind!=="training"||typeof e.cycleKey!=="string"||!e.cycleKey||typeof e.programLabel!=="string"||!e.programLabel){result.push(pin);continue;}
+      const key=JSON.stringify([e.source,e.cycleKey,e.programLabel,e.railAt]);
+      let group=groups.get(key);
+      if(!group){group={pins:[],index:result.length};groups.set(key,group);result.push(pin);}
+      group.pins.push(pin);
+    }
+    for(const group of groups.values()){
+      if(group.pins.length<2)continue;
+      const steps=group.pins.map(p=>p.event).sort((a,b)=>(a.sequence??0)-(b.sequence??0));
+      const first=steps[0];
+      result[group.index]={...group.pins[0],event:{...first,id:"rail-cycle:"+first.cycleKey+":"+first.railAt,title:"Training Cycle",action:null,railSteps:steps}};
+    }
+    return result;
+  }
   function railDescriptorLayout(layout,now,canvasHeight){
     const laneOffset=lane=>(lane%2===0?-1:1)*(7+Math.floor(lane/2)*8);
     const centerWidth=2*(Math.ceil(layout.laneCount/2)*8+4),entries=[];
-    for(const p of layout.pins)entries.push({event:p.event,at:p.event.railAt,role:"point"});
+    for(const p of railTrainingPins(layout.pins))entries.push({event:p.event,at:p.event.railAt,role:"point"});
     for(const b of layout.bars){
       entries.push({event:b.event,at:Math.max(now,b.event.start),role:"start",lane:b.lane});
       entries.push({event:b.event,at:Math.min(layout.end,b.event.end),role:"end",lane:b.lane,clipped:b.clipped});
@@ -663,6 +684,11 @@ const tornActivityScheduler=(()=>{
     return events.length===1?railAction(events[0]):events.every(e=>e.kind==="training"&&["Active training cycle","Optimal Budget forecast"].includes(e.source))?"Training Cycle":events.length+" events";
   }
   function railPopup(events){
+    if(events.length===1&&Array.isArray(events[0].railSteps)){
+      const e=events[0];
+      const steps=e.railSteps.map(step=>'<div class="rail-popup-action activity-training"><time>'+shortTime(step.railAt)+'</time><span>'+esc(railAction(step))+'</span></div>').join("");
+      return '<div class="rail-popup-heading">Training Cycle</div><strong class="rail-cycle-program">'+esc(e.programLabel)+'</strong><div class="rail-popup-date">'+esc(dateLabel(e.railAt))+' · TCT</div>'+steps+(e.source==="Active training cycle"?"":'<small>Forecast · not confirmed</small>');
+    }
     if(events.length===1){const e=events[0];if(e.railBar)return timelineDetail(e);return '<div class="rail-popup-date">'+esc(dateLabel(e.railAt??e.start))+' · TCT</div><div class="rail-popup-action activity-'+esc(e.kind)+'"><time>'+shortTime(e.railAt??e.start)+'</time><span>'+esc(railAction(e))+'</span></div>'+(e.stale||e.recoveryReview?'<small>Verify before acting</small>':/forecast|proposal|tentative|projected|estimated/i.test(e.source??"")?'<small>Estimate · not confirmed</small>':"");}
     const ordered=events.map((e,i)=>({e,i})).sort((a,b)=>(a.e.railAt??a.e.start)-(b.e.railAt??b.e.start)||(a.e.kind==="training"&&b.e.kind==="training"&&Number.isInteger(a.e.sequence)&&Number.isInteger(b.e.sequence)?a.e.sequence-b.e.sequence:a.i-b.i)).map(x=>x.e);
     let date="";
@@ -679,7 +705,7 @@ const tornActivityScheduler=(()=>{
     const button=(events,label,cls,style="",role="")=>{
       const id="rail-"+seq++,e=events[0],key=JSON.stringify([role,events.map(x=>[x.id,x.start,x.end])]);
       templates.push('<template data-activity-timeline-content="'+id+'">'+railPopup(events)+'</template>');
-      return '<button type="button" class="'+cls+'" style="'+style+'" data-activity-timeline-item="'+id+'" data-activity-event-key="'+esc(key)+'" aria-haspopup="dialog" aria-pressed="false" title="'+esc(events.map(x=>x.title+" · "+time(x.railAt??x.start)).join("\n"))+'" aria-label="'+esc(events.map(x=>x.title+" · "+time(x.start)+(x.end>x.start?" to "+time(x.end):"")).join("; "))+'">'+esc(label)+'</button>';
+      return '<button type="button" class="'+cls+'" style="'+style+'" data-activity-timeline-item="'+id+'" data-activity-event-key="'+esc(key)+'" aria-haspopup="dialog" aria-pressed="false" title="'+esc(events.map(x=>x.title+(x.railSteps?" · "+x.programLabel:"")+" · "+time(x.railAt??x.start)).join("\n"))+'" aria-label="'+esc(events.map(x=>x.title+(x.railSteps?" · "+x.programLabel:"")+" · "+time(x.start)+(x.end>x.start?" to "+time(x.end):"")).join("; "))+'">'+esc(label)+'</button>';
     };
     let body="";
     if(view==="timeline"){

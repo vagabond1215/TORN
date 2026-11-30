@@ -543,14 +543,14 @@ const tornCrimeGuide = (() => {
   function activityEventsForTraining(session,program,now=Date.now(),inputs=null){
     const valueItems=tornTrainSequence.calendarValuation(inputs);
     const labels={xanax:"Xanax",ecstasy:"Ecstasy",train:"Gym training",candy:"Candy",dvd:"Erotic DVD",refill:"Energy refill",externalHappy:"Coordinated happiness boost"};
-    const rows=session?sessionSchedule(session,now).filter(x=>!x.done).map(x=>({step:x.step,at:x.due,source:"Active training cycle"})):
-      (program?.execution??[]).map((step,i)=>({step,at:program.generatedAt+step.at*1000,source:"Optimal Budget forecast",candy:program.calendarCandy?.[i]})).filter(x=>actionable(x.step));
-    return rows.filter(x=>Number.isFinite(x.at)&&labels[x.step.type]).map(({step,at,source,candy},i)=>{
+    const rows=session?sessionSchedule(session,now).filter(x=>!x.done).map(x=>({step:x.step,at:x.due,source:"Active training cycle",cycle:{key:"active-"+session.started,label:session.label==="Maximum Energy"?"Max E":session.label}})):
+      (program?.execution??[]).map((step,i)=>({step,at:program.generatedAt+step.at*1000,source:"Optimal Budget forecast",candy:program.calendarCandy?.[i],cycle:program.calendarCycles?.[i]})).filter(x=>actionable(x.step));
+    return rows.filter(x=>Number.isFinite(x.at)&&labels[x.step.type]).map(({step,at,source,candy,cycle},i)=>{
       // Match sessionSchedule for locked sessions; the simulator's post-action
       // drug balance is the duration for a new forecast. No extra gameplay logic.
       const drugCooldownSeconds=step.type==="xanax"||step.type==="ecstasy"?
         session?(step.type==="xanax"?session.timing?.xanaxCD??25200:session.timing?.ecstasyCD??12900):step.after?.drug:null;
-      return {id:"training-"+i,kind:"training",sequence:i,action:step.type,quantity:step.quantity,energy:step.energy,trainCount:step.trainCount,title:labels[step.type]+(step.type==="train"?" · "+number(step.energy)+" E":["candy","dvd"].includes(step.type)?" × "+number(step.quantity):""),start:at,end:at,source,drugCooldownSeconds,items:valueItems(step,candy)};
+      return {id:"training-"+i,kind:"training",sequence:i,cycleKey:cycle?.key,programLabel:cycle?.label,action:step.type,quantity:step.quantity,energy:step.energy,trainCount:step.trainCount,title:labels[step.type]+(step.type==="train"?" · "+number(step.energy)+" E":["candy","dvd"].includes(step.type)?" × "+number(step.quantity):""),start:at,end:at,source,drugCooldownSeconds,items:valueItems(step,candy)};
     });
   }
   function calendarEvents(training,now=Date.now()){

@@ -2735,3 +2735,5 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
 .rail-tree-action:is(:hover,:focus-visible,[aria-pressed=true]),.rail-tree-endpoint:is(:hover,:focus-visible,[aria-pressed=true]){position:relative;z-index:6;background:var(--raised);outline:1px solid var(--accent-strong)}
 .rail-tree-endpoint.rail-color-flight,.rail-duration-connector.rail-color-flight{--activity-color:#74c0fc}
 :root[data-theme="light"] .rail-tree-endpoint.rail-color-flight,:root[data-theme="light"] .rail-duration-connector.rail-color-flight{--activity-color:#2274ad}
+
+.rail-cycle-program{display:block;font-size:.78rem;color:var(--text);margin:.1rem 0 .2rem}
