@@ -84,7 +84,7 @@ const tornRightRail=(()=>{
     const state=tornGuideApi.state,profile=payload("profile","profile"),kind=String(profile?.status?.state??"").toLowerCase(),raw=profile?.status?.until;
     const until=typeof raw==="number"&&Number.isFinite(raw)&&raw>0?(raw<1e12?raw*1000:raw):null;
     const restriction=!state.errors?.profile&&until>now?{kind,until}:null;
-    return tornActivityScheduler.railEvents(list,now,entries,restriction,shared?.war);
+    return tornActivityScheduler.railEvents(list,now,entries,restriction,shared?.war,tornActivityScheduler.railCooldownCaps(state));
   }
   function scheduleMarkup(now=Date.now()){
     const prefs=schedulePrefs();

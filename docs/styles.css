@@ -2748,3 +2748,10 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
 /* Local SVG flag artwork: no dependence on platform flag emoji fonts. */
 .rail-destination-flag{display:inline-block;width:14px;height:11px;object-fit:contain;vertical-align:-2px;flex:none;max-width:none}
 .rail-duration-label .rail-destination-flag{width:10px;height:8px;vertical-align:middle;margin:1px 0}
+
+/* Filled = at/above cap (or hard restriction); outline = below cap. */
+.rail-time-bar.is-hard,.rail-time-bar.is-cumulative{--rail-restricted-fill:color-mix(in srgb,var(--activity-color,var(--accent)) 57%,var(--surface));background:var(--rail-restricted-fill)}
+.rail-time-bar.is-cumulative{background:linear-gradient(to bottom,var(--rail-restricted-fill) 0 var(--cap-fill),transparent var(--cap-fill) 100%);background-origin:border-box}
+.rail-time-bar.is-cumulative.is-cap-estimate{border-style:dashed}
+.rail-cooldown-detail{display:grid;gap:.2rem;padding:.35rem .45rem;font-size:.72rem}
+.rail-cooldown-detail small{color:var(--muted)}

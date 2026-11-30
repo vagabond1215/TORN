@@ -558,7 +558,57 @@ const tornActivityScheduler=(()=>{
 
   // Read-only compact presentation of the shared scheduler. No new timers,
   // persisted events, game actions, or API requests originate here.
-  function railEvents(list,now,timers=[],status=null,war=null){
+  // Documented base/max caps: medical 6–9h, booster 24–48h.
+  // API values in seconds take precedence over account faction perk text.
+  // No guessed perk bonus: fallback is explicitly marked as an estimate.
+  function railCooldownCaps(state={}){
+    const raw=state.data??{},errors=state.errors??{};
+    const cd=errors.cooldowns?null:raw.cooldowns?.cooldowns??raw.cooldowns;
+    const perks=errors.perks?null:raw.perks?.perks??raw.perks;
+    const faction=Object.entries(perks||{}).filter(([k])=>/faction/i.test(k)).flatMap(([,v])=>Array.isArray(v)?v:[]);
+    return Object.fromEntries([["medical",6,9],["booster",24,48]].map(([kind,base,max])=>{
+      const valid=h=>Number.isFinite(h)&&h>=base&&h<=max;
+      for(const value of [cd?.[kind+"_max"],cd?.["max_"+kind],cd?.[kind+"_maximum"],cd?.["max_"+kind+"_cooldown"],cd?.[kind]?.maximum,cd?.[kind]?.max]){
+        if(value==null||value==="")continue;
+        const hours=Number(value)/3600;
+        if(valid(hours))return [kind,{seconds:hours*3600,source:"API maximum",estimated:false}];
+      }
+      const candidates=[];
+      for(const entry of faction){
+        const t=typeof entry==="string"?entry:[entry?.name,entry?.effect,entry?.description].filter(Boolean).join(" ");
+        if(!new RegExp(kind==="medical"?"\\bmed(?:ical)?\\b":"\\bbooster\\b","i").test(t)||!/cooldown/i.test(t)||!/maximum|max\b|capacity|limit|cap\b/i.test(t))continue;
+        const to=t.match(/(?:to|of|:)\s*(\d+(?:\.\d+)?)\s*(?:hours?|h\b)/i);
+        const add=t.match(/(?:adds?\s+|increas(?:e|es)\s+by\s+|\+\s*|by\s+)(\d+(?:\.\d+)?)\s*(?:hours?|h\b)/i);
+        const min=t.match(/(?:adds?\s+|\+\s*|by\s+)(\d+(?:\.\d+)?)\s*(?:minutes?|mins?\b)/i);
+        const percent=t.match(/(?:\+|by\s+)\s*(\d+(?:\.\d+)?)\s*%/i);
+        const h=to?Number(to[1]):add?base+Number(add[1]):min?base+Number(min[1])/60:percent?base*(1+Number(percent[1])/100):null;
+        if(valid(h))candidates.push(h);
+      }
+      // Contradictory perk descriptions are not a verified cap.
+      const unique=[...new Set(candidates)];
+      return [kind,unique.length===1?{seconds:unique[0]*3600,source:"Faction perk",estimated:false}:{seconds:base*3600,source:"Base cap estimate; account maximum not verified",estimated:true}];
+    }));
+  }
+  function railCooldownThreshold(event){
+    const cap=event.cooldownCap;
+    if(!cap||!Number.isFinite(cap.seconds)||cap.seconds<=0)return null;
+    // The cooldown must be strictly below the cap; timers are seconds.
+    const at=event.end-cap.seconds*1000+1000;
+    return {at,cap,alreadyBelow:at<=event.start};
+  }
+  function railCooldownFill(bar,now,windowEnd){
+    const threshold=railCooldownThreshold(bar.event);
+    if(!threshold)return null;
+    const start=Math.max(now,bar.event.start),end=Math.min(windowEnd,bar.event.end);
+    return end>start?Math.max(0,Math.min(100,(threshold.at-start)/(end-start)*100)):0;
+  }
+  function railCooldownDetail(e){
+    const t=railCooldownThreshold(e);
+    if(!t)return "";
+    const cap=Number((t.cap.seconds/3600).toFixed(3))+"h";
+    return '<div class="rail-cooldown-detail"><strong>Cooldown cap: '+esc(cap)+(t.cap.estimated?" (estimated)":"")+'</strong><small>'+esc(t.alreadyBelow?"Below cap at displayed snapshot":"Below cap at "+time(t.at))+'</small><small>'+esc("Full cooldown ends "+time(e.end))+'</small><small>'+esc(t.cap.source+". Below cap does not guarantee item eligibility.")+'</small></div>';
+  }
+  function railEvents(list,now,timers=[],status=null,war=null,caps=railCooldownCaps()){
     const ids=new Set(timers.map(t=>"api-"+t.id));
     const rows=list.filter(e=>e&&!ids.has(e.id)&&Object.hasOwn(kinds,e.kind)&&typeof e.title==="string"&&Number.isFinite(e.start)&&Number.isFinite(e.end)&&e.end>=e.start&&e.end>=now).map(e=>({...e}));
     const proposal=rows.findIndex(e=>e.id==="rehab-proposal"&&Number.isFinite(e.arrival)&&Number.isFinite(e.returnStart)&&e.start<e.arrival&&e.arrival<=e.returnStart&&e.returnStart<e.end);
@@ -574,7 +624,7 @@ const tornActivityScheduler=(()=>{
     for(const t of timers){
       if(!Number.isFinite(t.at)||t.at<=now)continue;
       const bar=liveBars.has(t.id),kind=t.id==="flight"?"travel":bar?"health":t.id==="education"?"education":t.id==="rw"||t.id==="raid"?"war":t.id==="oc"?"oc":"collection";
-      rows.push({id:"api-"+t.id,kind,title:t.title??t.label??t.id,start:bar?now:t.at,end:t.at,railBar:bar,railColor:t.id,source:t.note??"Timer estimate",detail:bar?"Remaining duration only; original start unknown. "+(t.note??""):t.note});
+      rows.push({id:"api-"+t.id,kind,title:t.title??t.label??t.id,start:bar?now:t.at,end:t.at,railBar:bar,railColor:t.id,cooldownCap:["medical","booster"].includes(t.id)?caps?.[t.id]:undefined,source:t.note??"Timer estimate",detail:bar?"Remaining duration only; original start unknown. "+(t.note??""):t.note});
     }
     if(status&&["hospital","jail"].includes(status.kind)&&Number.isFinite(status.until)&&status.until>now)
       rows.push({id:"rail-"+status.kind,kind:"health",title:status.kind==="hospital"?"Hospital":"Jail",start:now,end:status.until,railBar:true,railColor:status.kind,blocking:true,source:"Profile API snapshot",detail:"Remaining restriction; original start unknown."});
@@ -684,7 +734,11 @@ const tornActivityScheduler=(()=>{
     return {trees,rowHeight,labelHeight:Math.max(canvasHeight,...flat.map(item=>item.y+rowHeight)),centerWidth,laneOffset};
   }
   function railDurationLabel(bar,canvasHeight){
-    const e=bar.event,full=railAction(e),short={medical:"Med CD",booster:"Boost CD",drug:"Drug CD"};
+    const e=bar.event,names={drug:"DRUG",jail:"JAIL",hospital:"HOSPITAL",medical:"MED",booster:"BOOSTER"},full=names[e.railColor]??railAction(e),short={medical:"MED",booster:"BOOST"};
+    if(names[e.railColor]){
+      const length=bar.height*canvasHeight/100,compact=short[e.railColor]??full;
+      return {text:Array.from(full).length*5.6+6<=length?full:Array.from(compact).length*5.6+6<=length?compact:"",full};
+    }
     const flag=railTravelLabel(e)&&Object.keys(railFlagAssets).find(token=>full.endsWith(token));
     const compact=flag?flag:short[e.railColor]??full,length=bar.height*canvasHeight/100;
     const complete=full+" · "+shortTime(e.end)+(bar.clipped?" ↓":"");
@@ -705,7 +759,7 @@ const tornActivityScheduler=(()=>{
       const steps=e.railSteps.map(step=>'<div class="rail-popup-action activity-training"><time>'+shortTime(step.railAt)+'</time><span>'+esc(railAction(step))+'</span></div>').join("");
       return '<div class="rail-popup-heading">Training Cycle</div><strong class="rail-cycle-program">'+esc(e.programLabel)+'</strong><div class="rail-popup-date">'+esc(dateLabel(e.railAt))+' · TCT</div>'+steps+(e.source==="Active training cycle"?"":'<small>Forecast · not confirmed</small>');
     }
-    if(events.length===1){const e=events[0];if(e.railBar)return timelineDetail(e);return '<div class="rail-popup-date">'+esc(dateLabel(e.railAt??e.start))+' · TCT</div><div class="rail-popup-action activity-'+esc(e.kind)+'"><time>'+shortTime(e.railAt??e.start)+'</time><span>'+railLabelHtml(railAction(e),e)+'</span></div>'+(e.stale||e.recoveryReview?'<small>Verify before acting</small>':/forecast|proposal|tentative|projected|estimated/i.test(e.source??"")?'<small>Estimate · not confirmed</small>':"");}
+    if(events.length===1){const e=events[0];if(e.railBar)return timelineDetail(e)+railCooldownDetail(e);return '<div class="rail-popup-date">'+esc(dateLabel(e.railAt??e.start))+' · TCT</div><div class="rail-popup-action activity-'+esc(e.kind)+'"><time>'+shortTime(e.railAt??e.start)+'</time><span>'+railLabelHtml(railAction(e),e)+'</span></div>'+(e.stale||e.recoveryReview?'<small>Verify before acting</small>':/forecast|proposal|tentative|projected|estimated/i.test(e.source??"")?'<small>Estimate · not confirmed</small>':"");}
     const ordered=events.map((e,i)=>({e,i})).sort((a,b)=>(a.e.railAt??a.e.start)-(b.e.railAt??b.e.start)||(a.e.kind==="training"&&b.e.kind==="training"&&Number.isInteger(a.e.sequence)&&Number.isInteger(b.e.sequence)?a.e.sequence-b.e.sequence:a.i-b.i)).map(x=>x.e);
     let date="";
     return '<div class="rail-popup-heading">'+esc(railClusterLabel(ordered))+' · TCT</div>'+ordered.map(e=>{
@@ -732,7 +786,10 @@ const tornActivityScheduler=(()=>{
       const colorClass=e=>"activity-"+e.kind+" rail-color-"+(e.railColor??"event");
       const bars=layout.bars.map(b=>{
         const label=railDurationLabel(b,canvasHeight);
-        return button([b.event],label.text,"rail-time-bar "+colorClass(b.event)+(b.event.stale||b.event.recoveryReview?" is-review":"")+(b.clipped?" is-clipped":"")+(label.text?"":" is-short"),"--top:"+b.top+"%;--duration:"+b.height+"%;--lane-offset:"+laneOffset(b.lane)+"px","duration");
+        const fill=railCooldownFill(b,now,layout.end);
+        const hard=["drug","jail","hospital","flight"].includes(b.event.railColor)||b.event.kind==="travel";
+        return button([b.event],label.text,"rail-time-bar "+colorClass(b.event)+(b.event.stale||b.event.recoveryReview?" is-review":"")+(b.clipped?" is-clipped":"")+(label.text?"":" is-short")+(fill!==null?" is-cumulative"+(b.event.cooldownCap.estimated?" is-cap-estimate":""):hard?" is-hard":""),
+          "--top:"+b.top+"%;--duration:"+b.height+"%;--lane-offset:"+laneOffset(b.lane)+"px"+(fill!==null?";--cap-fill:"+fill.toFixed(5)+"%":""),"duration");
       }).join("");
       const pins=trees.map(tree=>{
         const anchor=tree.anchor,centers=tree.items.map(item=>item.y+rowHeight/2),first=Math.min(anchor,...centers),last=Math.max(anchor,...centers);
@@ -797,5 +854,5 @@ const tornActivityScheduler=(()=>{
       if(saveEvent({id:"manual-"+Date.now(),title:String(f.get("title")),kind:f.get("kind"),start,end,blocking:f.has("blocking")}))onChange();else e.target.querySelector('[role="status"]').textContent="Check the times and storage availability.";
     });
   }
-  return {settings,events,saveEvent,removeEvent,warWindow,warPreparation,addiction,addictionSnapshot,budget,rehabEstimate,rehabDuration,limits,conflicts,rehabWindow,rehabSnapshot,reconcileRehab,spendLedger,recordSpend,weeklySpend,activityFresh,externalEvents,warAttackSummary,schedule,timelineControlSettings,saveTimelineControls,timelineWindow,timelineLayout,renderTimeline,renderModeTimeline,tickTimeline,dailyItemValues,railEvents,railLayout,railDescriptorLayout,railDurationLabel,renderRailSchedule,timelineInteraction,render,settingsDialog,manualForm,expenseForm,wire,time,kinds};
+  return {settings,events,saveEvent,removeEvent,warWindow,warPreparation,addiction,addictionSnapshot,budget,rehabEstimate,rehabDuration,limits,conflicts,rehabWindow,rehabSnapshot,reconcileRehab,spendLedger,recordSpend,weeklySpend,activityFresh,externalEvents,warAttackSummary,schedule,timelineControlSettings,saveTimelineControls,timelineWindow,timelineLayout,renderTimeline,renderModeTimeline,tickTimeline,dailyItemValues,railCooldownCaps,railCooldownThreshold,railCooldownFill,railEvents,railLayout,railDescriptorLayout,railDurationLabel,renderRailSchedule,timelineInteraction,render,settingsDialog,manualForm,expenseForm,wire,time,kinds};
 })();
