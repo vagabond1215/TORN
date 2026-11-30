@@ -7,12 +7,16 @@ const tornRightRail=(()=>{
   // Keep cooldowns excluded from the left timer list: they live in the global sub-bar.
   const order=[...cooldowns,...timers.filter(([id])=>id!=="point")];
   const tabs=[["timers","Timers"],["stocks","Stocks"]];
+  const views=[["timeline","Timeline"],["agenda","Agenda"],["multi","Multi-day"]];
+  let scheduleSnapshot=null,lastScheduleMinute=null,countdownsOpen=true;
+  const railPrefsKey=()=>"torn-city-guide:rail-schedule-view:"+String(tornGuideApi.state.identity?.id??"guest");
+  function schedulePrefs(){try{const p=JSON.parse(localStorage.getItem(railPrefsKey())||"null");return {view:views.some(([id])=>id===p?.view)?p.view:"timeline",hours:[12,24,36,48].includes(p?.hours)?p.hours:24};}catch{return {view:"timeline",hours:24};}}
   const tabKey="torn-city-guide:right-rail:countdown-tab";
   let busy=false,initialized=false,activeTab="timers",refreshStatus="";
   try{const saved=localStorage.getItem(tabKey);if(tabs.some(([id])=>id===saved))activeTab=saved;}catch{}
   const collapsed=new Set();
   const sectionKey="torn-city-guide:right-rail:hidden:v1";
-  const sections=[["timers","Timers and stocks",'<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6M12 2v3"/>'],["networth","Net worth",'<path d="M3 3v18h18M6 15l5-5 4 3 6-8M16 5h5v5"/>'],["property","Property",'<path d="m3 10 9-7 9 7M5 9v12h14V9M10 21v-7h4v7"/>'],["merits","Merits",'<circle cx="12" cy="8" r="5"/><path d="m8 12-2 10 6-4 6 4-2-10"/>']];
+  const sections=[["timers","Timeline",'<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6M12 2v3"/>'],["networth","Net worth",'<path d="M3 3v18h18M6 15l5-5 4 3 6-8M16 5h5v5"/>'],["property","Property",'<path d="m3 10 9-7 9 7M5 9v12h14V9M10 21v-7h4v7"/>'],["merits","Merits",'<circle cx="12" cy="8" r="5"/><path d="m8 12-2 10 6-4 6 4-2-10"/>']];
   const hiddenSections=new Set();
   try{const saved=JSON.parse(localStorage.getItem(sectionKey)||"[]");if(Array.isArray(saved))for(const [id] of sections)if(saved.includes(id))hiddenSections.add(id);}catch{}
   function controls(){
@@ -72,18 +76,51 @@ const tornRightRail=(()=>{
         safe(stock.ticker)+'</a> · '+safe(stock.description)+'</dt><dd>'+remaining+'</dd></div>';
     }).join("")+'</dl>';
   }
+  function scheduleRows(now){
+    const route=tornGuideApi.routeName(),id=String(tornGuideApi.state.identity?.id??"guest");
+    const shared=scheduleSnapshot?.owner===id&&scheduleSnapshot.route===route?scheduleSnapshot:null;
+    const list=shared?.rows??tornActivityScheduler.schedule({now});
+    const entries=[...timerEntries().values()];
+    const state=tornGuideApi.state,profile=payload("profile","profile"),kind=String(profile?.status?.state??"").toLowerCase(),raw=profile?.status?.until;
+    const until=typeof raw==="number"&&Number.isFinite(raw)&&raw>0?(raw<1e12?raw*1000:raw):null;
+    const restriction=!state.errors?.profile&&until>now?{kind,until}:null;
+    return tornActivityScheduler.railEvents(list,now,entries,restriction,shared?.war);
+  }
+  function scheduleMarkup(now=Date.now()){
+    const prefs=schedulePrefs();
+    const shared=scheduleSnapshot?.owner===String(tornGuideApi.state.identity?.id??"guest")&&scheduleSnapshot.route===tornGuideApi.routeName();
+    return tornActivityScheduler.renderRailSchedule(scheduleRows(now),now,prefs.view,prefs.hours)+(!shared?'<p class="rail-snapshot-note">Account timers and commitments. Open Calendar for training and war forecasts.</p>':"");
+  }
+  function updateSchedule(force=false){
+    const root=host()?.querySelector("[data-rail-schedule]");if(!root||host().hidden)return;
+    const now=Date.now(),minute=Math.floor(now/60000);
+    if(!force&&(minute===lastScheduleMinute||!root.closest("details[data-rail-section]")?.open||root.contains(document.activeElement)||root.querySelector("[data-activity-timeline-popup]:not([hidden])")))return;
+    const prior=root.querySelector(".rail-time-scroll,.rail-schedule-days"),scrollTop=prior?.scrollTop??0,scrollLeft=prior?.scrollLeft??0;
+    const focusKey=root.contains(document.activeElement)?document.activeElement?.dataset?.activityEventKey:null;
+    root.innerHTML=scheduleMarkup(now);lastScheduleMinute=minute;
+    const next=root.querySelector(".rail-time-scroll,.rail-schedule-days");if(next){next.scrollTop=scrollTop;next.scrollLeft=scrollLeft;}
+    if(focusKey){const target=[...root.querySelectorAll("[data-activity-event-key]")].find(b=>b.dataset.activityEventKey===focusKey);(target??next)?.focus?.({preventScroll:true});}
+  }
+  function setSchedule(rows,war,route){
+    scheduleSnapshot={owner:String(tornGuideApi.state.identity?.id??"guest"),rows,war,route};
+    updateSchedule(true);
+  }
   function clocks(){
     const entries=timerEntries();
-    const rows=timers.map(([id,label])=>{
+    const rows=[...cooldowns,...timers].map(([id,label])=>{
       const entry=entries.get(id);
       return '<div class="rail-timer-row" title="'+safe(id==="virus"?virusTooltip():entry?.note||"Not loaded")+'">'+
         '<dt data-rail-timer-label="'+id+'">'+safe(["rw","raid"].includes(id)?entry?.title??label:label)+'</dt><dd data-rail-timer="'+id+'">'+safe(status(entry))+'</dd></div>';
     }).join("");
-    return '<section class="panel rail-timers"><div class="panel-heading"><h2>Timers &amp; stocks</h2></div><div class="rail-timer-header">'+
+    return '<section class="panel rail-timers"><div class="panel-heading"><h2>Timeline</h2><a href="#calendar">Calendar</a></div>'+
+      '<div class="rail-timer-header rail-schedule-views"><div class="rail-timer-tabs" role="group" aria-label="Schedule views">'+views.map(([id,label])=>'<button type="button" data-rail-view="'+id+'" aria-pressed="'+(schedulePrefs().view===id)+'">'+label+'</button>').join("")+'</div></div>'+
+      (schedulePrefs().view==="timeline"?'<div class="rail-schedule-range" role="group" aria-label="Timeline duration">'+[12,24,36,48].map(h=>'<button type="button" data-rail-hours="'+h+'" aria-pressed="'+(schedulePrefs().hours===h)+'">'+h+'h</button>').join("")+'</div>':"")+
+      '<div class="rail-schedule-actions"><button type="button" data-rail-schedule-settings>Settings</button><button type="button" data-rail-schedule-refresh>Refresh</button></div>'+
+      '<div class="panel-content rail-schedule-content" data-rail-schedule>'+scheduleMarkup()+'</div><details class="rail-countdowns" '+(countdownsOpen?"open":"")+'><summary>Countdowns</summary><div class="rail-timer-header">'+
       '<div class="rail-timer-tabs" role="group" aria-label="Countdown views">'+tabs.map(([id,label])=>
         '<button type="button" data-rail-tab="'+id+'" aria-controls="rail-timer-content" aria-pressed="'+(activeTab===id)+'">'+label+'</button>').join("")+'</div></div>'+
       '<div class="panel-content" id="rail-timer-content">'+(activeTab==="stocks"?stockTimers():'<dl class="rail-timer-list">'+rows+'</dl>')+
-      '<span id="rail-refresh-status" class="sr-only" role="status">'+safe(refreshStatus)+'</span></div></section>';
+      '<span id="rail-refresh-status" class="sr-only" role="status">'+safe(refreshStatus)+'</span></div></details></section>';
   }
   function niceRailMarkup(notice){
     const alert=notice?.rows?.length?'<section class="rail-merit-card rail-nice-card" aria-label="Nice"><div class="rail-merit-card-heading"><strong>Nice</strong><a href="#merits" aria-label="View Nice">View</a></div><small class="rail-merit-description">'+safe(notice.projection)+'</small><ul class="rail-merit-list rail-nice-list" aria-label="Recommended Nice training route">'+notice.rows.map(row=>'<li><a class="rail-nice-row" href="#merits" title="'+safe(row.detail)+'" aria-label="'+safe(row.detail)+'"><strong>'+safe(row.stat)+'</strong><span>'+(!row.trains?'<strong class="rail-nice-hold">HOLD</strong>':safe(row.gym))+'</span><small>'+(row.hold?"0 trains":row.trains+' train'+(row.trains===1?"":"s")+(row.candy?' · '+row.candy+' candy '+(row.candyAfter?'after '+row.candyAfter:'first'):""))+'</small></a></li>').join("")+'</ul></section>':"";
@@ -191,6 +228,7 @@ const tornRightRail=(()=>{
   }
   function tick(){
     const el=host();if(!el||el.hidden)return;
+    updateSchedule();
     const clocks=el.querySelectorAll("[data-rail-timer]");
     if(!clocks.length)return;
     const entries=timerEntries();
@@ -221,9 +259,15 @@ const tornRightRail=(()=>{
       if(id==="merits"&&!hiddenSections.has(id)&&tornGuideApi.isConnected())void tornGuideApi.refresh({route:tornGuideApi.routeName(),includeMerits:true}).catch(()=>{});
     });
     tornRoadmap.wireActivities(host());
+    if(host())tornActivityScheduler.timelineInteraction(host());
     if(host())tornMeritGuide.wireAffronted(host());
-    host()?.addEventListener("toggle",event=>{const section=event.target;if(!section.matches?.("details[data-rail-section]")||!section.isConnected)return; if(section.open)collapsed.delete(section.dataset.railSection);else collapsed.add(section.dataset.railSection);},true);
-    host()?.addEventListener("click",event=>{
+    host()?.addEventListener("toggle",event=>{const section=event.target;if(section.matches?.(".rail-countdowns")&&section.isConnected){countdownsOpen=section.open;return;}if(!section.matches?.("details[data-rail-section]")||!section.isConnected)return; if(section.open)collapsed.delete(section.dataset.railSection);else collapsed.add(section.dataset.railSection);},true);
+    host()?.addEventListener("click",async event=>{
+      const gear=event.target.closest("[data-rail-schedule-settings]"),refresh=event.target.closest("[data-rail-schedule-refresh]");
+      if(gear){tornActivityScheduler.settingsDialog(()=>{if(typeof renderRoute==="function")renderRoute();},gear);return;}
+      if(refresh){if(busy||!tornGuideApi.isConnected())return;busy=true;refresh.disabled=true;refreshStatus="Updating schedule";try{await tornGuideApi.loadPage("calendar",true);refreshStatus="Schedule updated";}catch(error){refreshStatus=String(error.message||error);}finally{busy=false;if(typeof renderRoute==="function")renderRoute();else render();}return;}
+      const view=event.target.closest("[data-rail-view],[data-rail-hours]");
+      if(view){const prefs=schedulePrefs();if(view.dataset.railView)prefs.view=view.dataset.railView;else prefs.hours=Number(view.dataset.railHours);try{localStorage.setItem(railPrefsKey(),JSON.stringify(prefs));}catch{return;}const selector=view.dataset.railView?'[data-rail-view="'+prefs.view+'"]':'[data-rail-hours="'+prefs.hours+'"]';render();host()?.querySelector(selector)?.focus({preventScroll:true});return;}
       const tab=event.target.closest("[data-rail-tab]");
       if(tab){
         activeTab=tab.dataset.railTab;
@@ -234,5 +278,5 @@ const tornRightRail=(()=>{
       }
     });
   }
-  return {init,render,tick,order,controls,propertyModel,niceVisible,tickNice,meritsVisible:()=>!hiddenSections.has("merits")};
+  return {init,render,tick,order,controls,propertyModel,setSchedule,niceVisible,tickNice,meritsVisible:()=>!hiddenSections.has("merits")};
 })();

@@ -551,6 +551,78 @@ const tornActivityScheduler=(()=>{
       (view==="timeline"?(timelineScope?renderModeTimeline(list,now,war,liveDrugSeconds,timelineScope):renderTimeline(list,now,7,war,liveDrugSeconds)):view==="week"?renderGrid(visible,now,7):!visible.length?'<p class="fine-print">No scheduled activities in this window.</p>':view==="agenda"?renderAgenda(visible):renderGrid(visible,now,30))+
       '<small>Forecasts are tentative. The Energy tile remains the action and confirmation interface.</small></div>';
   }
+
+  // Read-only compact presentation of the shared scheduler. No new timers,
+  // persisted events, game actions, or API requests originate here.
+  function railEvents(list,now,timers=[],status=null,war=null){
+    const ids=new Set(timers.map(t=>"api-"+t.id));
+    const rows=list.filter(e=>e&&!ids.has(e.id)&&Object.hasOwn(kinds,e.kind)&&typeof e.title==="string"&&Number.isFinite(e.start)&&Number.isFinite(e.end)&&e.end>=e.start&&e.end>=now).map(e=>({...e}));
+    const liveBars=new Set(["drug","booster","medical","flight"]);
+    const long=new Set(["education","collection"]);
+    for(const t of timers){
+      if(!Number.isFinite(t.at)||t.at<=now)continue;
+      const bar=liveBars.has(t.id),kind=t.id==="flight"?"travel":bar?"health":t.id==="education"?"education":t.id==="rw"||t.id==="raid"?"war":t.id==="oc"?"oc":"collection";
+      rows.push({id:"api-"+t.id,kind,title:t.title??t.label??t.id,start:bar?now:t.at,end:t.at,railBar:bar,railColor:t.id,source:t.note??"Timer estimate",detail:bar?"Remaining duration only; original start unknown. "+(t.note??""):t.note});
+    }
+    if(status&&["hospital","jail"].includes(status.kind)&&Number.isFinite(status.until)&&status.until>now)
+      rows.push({id:"rail-"+status.kind,kind:"health",title:status.kind==="hospital"?"Hospital":"Jail",start:now,end:status.until,railBar:true,railColor:status.kind,blocking:true,source:"Profile API snapshot",detail:"Remaining restriction; original start unknown."});
+    if(war&&Number.isFinite(war.cutoff)&&Number.isFinite(war.start)&&war.cutoff<war.start&&war.start>now)
+      rows.push({id:"rail-war-prep",kind:"war",title:war.stale?"Last known war preparation":"War preparation",start:war.cutoff,end:war.start,blocking:true,stale:!!war.stale,source:"Calculated training reservation"});
+    rows.push(...timelineDrugCooldowns(rows,now,null).map(e=>({...e,railBar:true,railColor:"drug"})));
+    return rows.map(e=>{
+      // Nonblocking long-duration items are endpoints; manual reservations
+      // and short actionable activities retain their true time intervals.
+      const duration=e.end>e.start,bar=e.railBar??(duration&&(e.blocking===true||["travel","rehab","war","chain","racing","health"].includes(e.kind)||e.end-e.start<=12*H&&!long.has(e.kind))&&e.detail!=="End not supplied"&&e.detail!=="War end not supplied");
+      return {...e,railBar:!!bar,railAt:duration&&!bar?e.end:e.start};
+    }).sort((a,b)=>a.railAt-b.railAt||a.title.localeCompare(b.title));
+  }
+  function railLayout(rows,now,hours=24){
+    const end=now+hours*H,lanes=[],bars=[],pins=[];
+    for(const e of rows.filter(e=>e.railBar&&e.end>now&&e.start<end).sort((a,b)=>a.start-b.start||b.end-a.end||String(a.id).localeCompare(String(b.id)))){
+      const start=Math.max(now,e.start),finish=Math.min(end,e.end);
+      let lane=lanes.findIndex(at=>at<=start);
+      if(lane<0){lane=lanes.length;lanes.push(finish);}else lanes[lane]=finish;
+      bars.push({event:e,lane,top:(start-now)/(end-now)*100,height:(finish-start)/(end-now)*100,clipped:e.end>end});
+    }
+    for(const e of rows.filter(e=>!e.railBar&&e.railAt>=now&&e.railAt<end))pins.push({event:e,top:(e.railAt-now)/(end-now)*100});
+    return {bars,pins,laneCount:Math.max(1,lanes.length),end};
+  }
+  function renderRailSchedule(rows,now,view="timeline",hours=24){
+    const allowed=[12,24,36,48];if(!allowed.includes(hours))hours=24;
+    let seq=0;const templates=[];
+    const button=(events,label,cls,style="")=>{
+      const id="rail-"+seq++,e=events[0],key=JSON.stringify(events.map(x=>[x.id,x.start,x.end]));
+      templates.push('<template data-activity-timeline-content="'+id+'">'+events.map(timelineDetail).join("")+'</template>');
+      return '<button type="button" class="'+cls+'" style="'+style+'" data-activity-timeline-item="'+id+'" data-activity-event-key="'+esc(key)+'" aria-haspopup="dialog" aria-pressed="false" title="'+esc(events.map(x=>x.title+" · "+time(x.railAt??x.start)).join("\n"))+'" aria-label="'+esc(events.map(x=>x.title+" · "+time(x.start)+(x.end>x.start?" to "+time(x.end):"")).join("; "))+'">'+esc(label)+'</button>';
+    };
+    let body="";
+    if(view==="timeline"){
+      const layout=railLayout(rows,now,hours),ticks=[];
+      const step=(hours===12?2:hours===48?6:3)*H;
+      for(let at=Math.ceil(now/step)*step;at<layout.end;at+=step)ticks.push('<div class="rail-time-tick" style="--top:'+((at-now)/(layout.end-now)*100)+'%"><span>'+esc((at%D===0?dateLabel(at).slice(5)+" ":"")+shortTime(at))+'</span></div>');
+      // 25% overlap: lane pitch = 0.75 * width. All duration bars retain
+      // exact time geometry; extra concurrency scrolls horizontally.
+      const laneCount=layout.laneCount,barWidth=100/(1+.75*(laneCount-1));
+      const bars=layout.bars.map(b=>button([b.event],b.event.title+" · "+shortTime(b.event.end)+(b.clipped?" ↓":""),"rail-time-bar activity-"+b.event.kind+" rail-color-"+(b.event.railColor??"event")+(b.event.stale||b.event.recoveryReview?" is-review":""),"--top:"+b.top+"%;--duration:"+b.height+"%;--left:"+(b.lane*.75*barWidth)+"%;--bar-width:"+barWidth+"%")).join("");
+      const groups=[];
+      for(const pin of layout.pins.sort((a,b)=>a.top-b.top)){const group=groups.at(-1);if(group&&(pin.top-group[0].top)*hours*20/100<26)group.push(pin);else groups.push([pin]);}
+      const pins=groups.map(group=>group.map(p=>'<i class="rail-time-anchor" style="--top:'+p.top+'%" aria-hidden="true"></i>').join("")+button(group.map(p=>p.event),group.length===1?group[0].event.title:group.length+" events","rail-time-marker","--top:"+group[0].top+"%")).join("");
+      body='<div class="rail-time-scroll" tabindex="0" role="region" aria-label="Vertical timeline, '+hours+' hours"><div class="rail-time-canvas" style="--height:'+hours*20+'px"><div class="rail-time-ruler">'+ticks.join("")+'<div class="rail-time-now">NOW</div></div><div class="rail-time-plot"><div class="rail-time-bars" style="--min-bars:'+Math.max(0,Math.ceil((1+.75*(laneCount-1))*23))+'px">'+bars+'</div><div class="rail-time-markers">'+pins+'</div></div></div></div>';
+      if(!layout.bars.length&&!layout.pins.length)body+='<p class="rail-snapshot-note">No scheduled activities in this window.</p>';
+    }else{
+      const start=Math.floor(now/D)*D;
+      body='<div class="rail-schedule-days">'+Array.from({length:7},(_,i)=>{
+        const day=start+i*D,finish=day+D;
+        const entries=rows.filter(e=>e.railBar?e.start<finish&&e.end>Math.max(now,day):e.railAt>=Math.max(now,day)&&e.railAt<finish);
+        if(view==="agenda"&&!entries.length)return "";
+        const summary=dailyItemValues(rows,day);
+        const lines=entries.map(e=>button([e],(e.railBar?shortTime(Math.max(day,e.start))+"–"+(e.end>=finish?"24:00":shortTime(e.end)):shortTime(e.railAt))+" · "+e.title,"rail-schedule-event activity-"+e.kind)).join("");
+        return '<section class="rail-schedule-day"><h4>'+esc(dateLabel(day))+' · TCT</h4>'+(lines||'<small>No scheduled activities</small>')+(view==="multi"?'<details><summary>Planned item value · '+esc(summary.total===null?"Incomplete":itemMoney(summary.total))+'</summary>'+dayItemDetail(summary,day)+'</details>':"")+'</section>';
+      }).join("")+'</div>';
+      if(view==="agenda"&&!rows.some(e=>e.railBar?e.start<start+7*D&&e.end>now:e.railAt>=now&&e.railAt<start+7*D))body+='<p class="rail-snapshot-note">No scheduled activities in the next seven days.</p>';
+    }
+    return '<div data-activity-timeline class="rail-schedule-chart">'+body+'<div class="activity-timeline-tooltip activity-event-popup" data-activity-timeline-popup role="dialog" aria-label="Activity details" hidden></div>'+templates.join("")+'</div>';
+  }
   function settingsDialog(onChange,button){
     if(document.querySelector(".activity-settings-dialog[open]"))return;
     const s=settings(),id=owner(),d=document.createElement("dialog");
@@ -591,5 +663,5 @@ const tornActivityScheduler=(()=>{
       if(saveEvent({id:"manual-"+Date.now(),title:String(f.get("title")),kind:f.get("kind"),start,end,blocking:f.has("blocking")}))onChange();else e.target.querySelector('[role="status"]').textContent="Check the times and storage availability.";
     });
   }
-  return {settings,events,saveEvent,removeEvent,warWindow,warPreparation,addiction,addictionSnapshot,budget,rehabEstimate,rehabDuration,limits,conflicts,rehabWindow,rehabSnapshot,reconcileRehab,spendLedger,recordSpend,weeklySpend,activityFresh,externalEvents,warAttackSummary,schedule,timelineControlSettings,saveTimelineControls,timelineWindow,timelineLayout,renderTimeline,renderModeTimeline,tickTimeline,dailyItemValues,render,settingsDialog,manualForm,expenseForm,wire,time,kinds};
+  return {settings,events,saveEvent,removeEvent,warWindow,warPreparation,addiction,addictionSnapshot,budget,rehabEstimate,rehabDuration,limits,conflicts,rehabWindow,rehabSnapshot,reconcileRehab,spendLedger,recordSpend,weeklySpend,activityFresh,externalEvents,warAttackSummary,schedule,timelineControlSettings,saveTimelineControls,timelineWindow,timelineLayout,renderTimeline,renderModeTimeline,tickTimeline,dailyItemValues,railEvents,railLayout,renderRailSchedule,timelineInteraction,render,settingsDialog,manualForm,expenseForm,wire,time,kinds};
 })();

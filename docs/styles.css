@@ -2651,3 +2651,35 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
 .affronted-progress .button{font-size:inherit;min-height:32px;padding:.25rem .45rem}
 .affronted-progress small{flex-basis:100%}
 .affronted-progress [data-affronted-feedback]:empty{display:none}
+
+/* Compact right-rail schedule: transposed Gantt, exact time geometry. */
+.rail-schedule-views .rail-timer-tabs{grid-template-columns:repeat(3,minmax(0,1fr))}
+.rail-schedule-range{display:flex;justify-content:space-evenly;gap:.15rem;padding:.25rem .35rem;border-bottom:1px solid var(--border)}
+.rail-schedule-range button{font:inherit;font-size:.68rem;padding:.15rem .35rem;border:1px solid var(--border);border-radius:4px;background:var(--surface);color:var(--muted);cursor:pointer}
+.rail-schedule-range button[aria-pressed="true"]{color:var(--accent-strong);border-color:var(--accent)}
+.rail-time-scroll{overflow:auto;max-height:540px;min-width:0;border:1px solid var(--border);border-radius:4px;background:var(--canvas);scrollbar-color:var(--border) var(--canvas)}
+.rail-time-canvas{position:relative;height:var(--height);min-width:100%;display:flex;padding-top:12px;padding-bottom:12px;box-sizing:content-box}
+.rail-time-ruler{position:absolute;inset:12px 0;pointer-events:none;z-index:0}
+.rail-time-tick{position:absolute;top:var(--top);width:100%;border-top:1px solid var(--border)}
+.rail-time-tick span{position:absolute;top:0;left:2px;font-size:.59rem;color:var(--muted);max-width:39px;line-height:1.1;overflow-wrap:anywhere}
+.rail-time-now{position:absolute;top:0;left:0;right:0;border-top:1px dashed var(--accent);color:var(--accent-strong);font-size:.59rem;font-weight:700}
+.rail-time-plot{position:relative;display:flex;flex:1;margin-left:42px;min-width:0}
+.rail-time-bars{position:relative;min-width:var(--min-bars);flex:1}
+.rail-time-bar,.rail-time-marker,.rail-schedule-event{font:inherit;font-size:.66rem;cursor:pointer;color:var(--text);border:1px solid var(--activity-color,var(--accent));background:var(--raised);border-radius:3px;overflow-wrap:anywhere;text-align:left}
+.rail-time-bar{position:absolute;top:var(--top);height:var(--duration);left:var(--left);width:var(--bar-width);box-sizing:border-box;min-height:1px;overflow:hidden;padding:0 .16rem;background:color-mix(in srgb,var(--activity-color,var(--accent)) 25%,var(--surface));z-index:1}
+.rail-time-bar.is-review{border-style:dashed}
+.rail-time-bar:is(:hover,:focus-visible,[aria-pressed=true]){z-index:5;overflow:visible;outline:2px solid var(--accent-strong)}
+.rail-color-drug{--activity-color:#a780d0}.rail-color-booster{--activity-color:#91b847}.rail-color-medical{--activity-color:#d49b5e}.rail-color-hospital,.rail-color-jail{--activity-color:#d67878}.rail-color-flight{--activity-color:#689bd0}
+.rail-time-markers{position:relative;flex:0 0 74px;margin-left:3px}
+.rail-time-anchor{position:absolute;top:var(--top);left:0;width:5px;height:5px;background:var(--accent);transform:translateY(-50%) rotate(45deg)}
+.rail-time-marker{position:absolute;top:var(--top);left:8px;right:1px;max-height:24px;min-height:16px;overflow:hidden;line-height:1.05;padding:1px 2px;z-index:2}
+.rail-time-marker:is(:hover,:focus-visible,[aria-pressed=true]){max-height:none;z-index:6;outline:2px solid var(--accent-strong)}
+.rail-schedule-days{display:grid;gap:.35rem;max-height:540px;overflow:auto}
+.rail-schedule-day{border:1px solid var(--border);border-radius:4px;padding:.35rem;display:grid;gap:.2rem;min-width:0}
+.rail-schedule-day h4{font-size:.72rem;margin:0;color:var(--accent-strong)}
+.rail-schedule-day small,.rail-schedule-day summary{font-size:.66rem;color:var(--muted)}
+.rail-schedule-event{width:100%;border-width:0 0 0 3px;padding:.25rem .3rem}
+.rail-countdowns{border-top:1px solid var(--border)}.rail-countdowns>summary{cursor:pointer;font-size:.74rem;font-weight:650;padding:.4rem .7rem}
+.rail-schedule-content{padding:.35rem!important}
+
+.rail-schedule-actions{display:flex;justify-content:flex-end;gap:.5rem;padding:.2rem .45rem}.rail-schedule-actions button{background:none;border:0;color:var(--accent-strong);font:inherit;font-size:.66rem;cursor:pointer;padding:.2rem}.rail-schedule-actions button:disabled{opacity:.5;cursor:default}
