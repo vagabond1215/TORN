@@ -174,3 +174,29 @@ assert.ok(!edgeHtml.includes('class="rail-time-anchor"')&&!edgeHtml.includes('cl
 assert.ok(edgeHtml.indexOf(">Left</button>")<edgeHtml.indexOf(">Right</button>")&&edgeHtml.indexOf(">Right</button>")<edgeHtml.indexOf(">Third</button>"));
 assert.equal((sc.renderRailSchedule([],edgeNow,"timeline",48).match(/class="rail-time-tick is-hour"/g)||[]).length,96);
 console.log("Dual quarter-hour edge rulers, exact colored same-side hashes and chronological controls passed.");
+
+const guideRows=sc.railEvents([],now,[
+  {id:"booster",title:"Booster cooldown",at:now+30*H},
+  {id:"medical",title:"Medical cooldown",at:now+4*H},
+  {id:"drug",title:"Drug cooldown",at:now+5*H}
+],null,null,base);
+const guideLayout=sc.railLayout(guideRows,now,24),guidePack=sc.railDescriptorLayout(guideLayout,now,480);
+const guides=sc.railEdgeGuides(guideLayout,guidePack,now,480);
+const marks=guides.flatMap(g=>g.marks.map(m=>({...m,at:g.at,side:g.side,anchor:g.anchor})));
+assert.equal(marks.filter(m=>m.role==="start").length,3);
+const boosterMarks=marks.filter(m=>m.event.railColor==="booster");
+assert.equal(boosterMarks.find(m=>m.role==="threshold").at,now+6*H+1000);
+assert.equal(boosterMarks.find(m=>m.role==="clipped-end").at,now+24*H);
+assert.ok(boosterMarks.every(m=>m.side===boosterMarks[0].side));
+assert.equal(marks.find(m=>m.role==="end"&&m.event.railColor==="medical").anchor,80);
+assert.equal(marks.filter(m=>m.role==="threshold").length,1);
+const guideHtml=sc.renderRailSchedule(guideRows,now);
+assert.ok(guideHtml.includes('data-guide-roles="threshold"')&&guideHtml.includes('data-guide-roles="clipped-end" data-clipped="true"'));
+const late=sc.railEvents([{id:"late",kind:"personal",title:"Late",start:now+24*H-60000,end:now+24*H-60000}],now);
+const latePack=sc.railDescriptorLayout(sc.railLayout(late,now),now,480);
+assert.ok(latePack.trees[0].items[0].y>latePack.trees[0].anchor&&latePack.labelHeight>480);
+assert.ok(flat.every(item=>item.y>=item.anchor+2));
+const joined=sc.railEvents([{id:"same",kind:"personal",title:"Same time",start:now+H,end:now+H},{id:"bar",kind:"health",title:"Restriction",start:now+H,end:now+2*H,blocking:true}],now);
+const jl=sc.railLayout(joined,now),jp=sc.railDescriptorLayout(jl,now,480);
+assert.ok(sc.railEdgeGuides(jl,jp,now,480).some(g=>g.marks.some(m=>m.role==="point")&&g.marks.some(m=>m.role==="start")));
+console.log("Exact same-side point, start/end, cap and clipped guides; labels below anchors; coincident guides passed.");

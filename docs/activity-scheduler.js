@@ -754,7 +754,7 @@ const tornActivityScheduler=(()=>{
     for(const [i,entry] of entries.entries()){
       const anchor=(entry.at-now)/(layout.end-now)*canvasHeight;
       const height=Array.isArray(entry.event.railSteps)||entry.event.rehabCash?28:rowHeight;
-      const item={...entry,anchor,height,side:i%2?"right":"left",y:anchor-height/2};
+      const item={...entry,anchor,height,side:i%2?"right":"left",y:anchor+2};
       const prior=flat.at(-1);
       item.y=Math.max(0,item.y,prior?prior.y+spacing(prior,item):0);
       flat.push(item);
@@ -762,13 +762,31 @@ const tornActivityScheduler=(()=>{
       if(previous&&previous.at===item.at)previous.items.push(item);
       else trees.push({at:item.at,anchor,items:[item]});
     }
-    for(let i=flat.length-1;i>=0;i--){
-      const item=flat[i],next=flat[i+1];
-      item.y=Math.min(item.y,canvasHeight-item.height,next?next.y-spacing(item,next):Infinity);
-    }
-    const shift=Math.max(0,-(flat[0]?.y??0));
-    for(const item of flat)item.y+=shift;
+    // Never move a label above its own line to fit the window. Dense
+    // labels may extend below the plot; the exact time scale stays fixed.
     return {trees,rowHeight,labelHeight:Math.max(canvasHeight,...flat.map(item=>item.y+item.height)),centerWidth,laneOffset};
+  }
+  // Shared one-pixel guides for points and duration boundaries. Use the
+  // side nearest the duration lane; stop at the outside of the reserved
+  // duration-column region even if another lane is in front of this bar.
+  function railEdgeGuides(layout,packed,now,canvasHeight){
+    const groups=new Map();
+    function add(at,side,event,role){
+      const key=side+":"+at;
+      let group=groups.get(key);
+      if(!group){group={at,side,anchor:(at-now)/(layout.end-now)*canvasHeight,marks:[]};groups.set(key,group);}
+      group.marks.push({event,role});
+    }
+    for(const tree of packed.trees)for(const item of tree.items)add(tree.at,item.side,item.event,"point");
+    for(const bar of layout.bars){
+      const e=bar.event,side=packed.laneOffset(bar.lane)<0?"left":"right";
+      const start=Math.max(now,e.start),end=Math.min(layout.end,e.end);
+      add(start,side,e,e.start<now?"clipped-start":"start");
+      add(end,side,e,e.end>layout.end?"clipped-end":"end");
+      const cap=railCooldownThreshold(e);
+      if(cap&&cap.at>start&&cap.at<end)add(cap.at,side,e,"threshold");
+    }
+    return [...groups.values()].sort((a,b)=>a.at-b.at||a.side.localeCompare(b.side));
   }
   function railDurationLabel(bar,canvasHeight){
     const e=bar.event,names={drug:"DRUG",jail:"JAIL",hospital:"HOSPITAL",medical:"MED",booster:"BOOSTER"},full=names[e.railColor]??railAction(e),short={medical:"MED",booster:"BOOST"};
@@ -847,15 +865,19 @@ const tornActivityScheduler=(()=>{
         return button([b.event],label.text,"rail-time-bar "+colorClass(b.event)+(b.event.stale||b.event.recoveryReview?" is-review":"")+(b.clipped?" is-clipped":"")+(label.text?"":" is-short")+(fill!==null?" is-cumulative"+(b.event.cooldownCap.estimated?" is-cap-estimate":""):hard?" is-hard":""),
           "--top:"+b.top+"%;--duration:"+b.height+"%;--lane-offset:"+laneOffset(b.lane)+"px"+(fill!==null?";--cap-fill:"+fill.toFixed(5)+"%":""),"duration");
       }).join("");
-      // Each exact-time group has independent left/right edge anchors.
-      // Multiple colors at the same instant share a segmented hash rather
-      // than offsetting their actual timestamp or drawing across the bars.
+      // All point and duration boundary guides begin at the same outer
+      // edge as ruler ticks. Coincident marks share a color-segmented line.
+      const guides=railEdgeGuides(layout,packed,now,canvasHeight).map(group=>{
+        const clipped=group.marks.every(mark=>mark.role.startsWith("clipped-"));
+        const colors=[...new Set(group.marks.map(mark=>colorClass(mark.event)))];
+        return '<span class="rail-edge-hash is-'+group.side+'" data-guide-at="'+group.at+'" data-guide-roles="'+group.marks.map(mark=>mark.role).join(" ")+'" data-clipped="'+clipped+'" style="--anchor-y:'+group.anchor+'px" aria-hidden="true">'+colors.map(cls=>'<i class="'+cls+'"></i>').join("")+'</span>';
+      }).join("");
       const pins=trees.map(tree=>{
         const sides=["left","right"].map(side=>{
           const items=tree.items.filter(item=>item.side===side);if(!items.length)return "";
-          const anchor=tree.anchor,centers=items.map(item=>item.y+item.height/2),first=Math.min(anchor,...centers),last=Math.max(anchor,...centers);
-          const hash='<span class="rail-edge-hash is-'+side+'" style="--anchor-y:'+anchor+'px" aria-hidden="true">'+items.map(item=>'<i class="'+colorClass(item.event)+'"></i>').join("")+'</span>';
-          return '<div class="rail-event-side is-'+side+'">'+hash+'<span class="rail-edge-leader" style="--spine-top:'+first+'px;--spine-height:'+(last-first)+'px" aria-hidden="true"></span></div>';
+          const last=Math.max(...items.map(item=>item.y+2));
+          if(last<=tree.anchor+4)return "";
+          return '<div class="rail-event-side is-'+side+'"><span class="rail-edge-leader" style="--spine-top:'+tree.anchor+'px;--spine-height:'+(last-tree.anchor)+'px" aria-hidden="true"></span></div>';
         }).join("");
         const branches=tree.items.map(item=>{
           const e=item.event;
@@ -863,7 +885,7 @@ const tornActivityScheduler=(()=>{
         }).join("");
         return '<div class="rail-event-tree" data-rail-at="'+tree.at+'">'+sides+branches+'</div>';
       }).join("");
-      body='<div class="rail-time-scroll" data-hours="'+hours+'" data-dense="'+(labelHeight>canvasHeight)+'" tabindex="0" role="region" aria-label="Vertical timeline, '+hours+' hours"><div class="rail-time-canvas" style="--height:'+canvasHeight+'px;--label-extra:'+Math.max(0,labelHeight-canvasHeight)+'px;--center-width:'+centerWidth+'px">'+ruler("left")+ruler("right")+'<div class="rail-time-plot"><div class="rail-time-bars">'+bars+'</div><div class="rail-time-markers">'+pins+'</div></div></div></div>';
+      body='<div class="rail-time-scroll" data-hours="'+hours+'" data-dense="'+(labelHeight>canvasHeight)+'" tabindex="0" role="region" aria-label="Vertical timeline, '+hours+' hours"><div class="rail-time-canvas" style="--height:'+canvasHeight+'px;--label-extra:'+Math.max(0,labelHeight-canvasHeight)+'px;--center-width:'+centerWidth+'px">'+ruler("left")+ruler("right")+'<div class="rail-time-plot"><div class="rail-time-bars">'+bars+'</div><div class="rail-time-markers">'+guides+pins+'</div></div></div></div>';
       if(!layout.bars.length&&!layout.pins.length)body+='<p class="rail-snapshot-note">No scheduled activities in this window.</p>';
     }else{
       const start=Math.floor(now/D)*D,finishRange=now+([1,2,3,7].includes(agendaDays)?agendaDays*D:hours*H);
@@ -919,5 +941,5 @@ const tornActivityScheduler=(()=>{
       if(saveEvent({id:"manual-"+Date.now(),title:String(f.get("title")),kind:f.get("kind"),start,end,blocking:f.has("blocking")}))onChange();else e.target.querySelector('[role="status"]').textContent="Check the times and storage availability.";
     });
   }
-  return {settings,events,saveEvent,removeEvent,warWindow,warPreparation,addiction,addictionSnapshot,budget,rehabEstimate,rehabCostEstimate,rehabDuration,limits,conflicts,rehabWindow,rehabSnapshot,reconcileRehab,spendLedger,recordSpend,weeklySpend,activityFresh,externalEvents,warAttackSummary,schedule,timelineControlSettings,saveTimelineControls,timelineWindow,timelineLayout,renderTimeline,renderModeTimeline,tickTimeline,dailyItemValues,railCooldownCaps,railCooldownThreshold,railCooldownFill,railEvents,railLayout,railDescriptorLayout,railDurationLabel,renderRailSchedule,timelineInteraction,render,settingsDialog,manualForm,expenseForm,wire,time,kinds};
+  return {settings,events,saveEvent,removeEvent,warWindow,warPreparation,addiction,addictionSnapshot,budget,rehabEstimate,rehabCostEstimate,rehabDuration,limits,conflicts,rehabWindow,rehabSnapshot,reconcileRehab,spendLedger,recordSpend,weeklySpend,activityFresh,externalEvents,warAttackSummary,schedule,timelineControlSettings,saveTimelineControls,timelineWindow,timelineLayout,renderTimeline,renderModeTimeline,tickTimeline,dailyItemValues,railCooldownCaps,railCooldownThreshold,railCooldownFill,railEvents,railLayout,railDescriptorLayout,railEdgeGuides,railDurationLabel,renderRailSchedule,timelineInteraction,render,settingsDialog,manualForm,expenseForm,wire,time,kinds};
 })();

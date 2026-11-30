@@ -2800,3 +2800,21 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
 .rail-tree-branch.is-right:before{right:6px;left:auto;width:4px}
 .rail-tree-branch.is-left button{text-align:left}
 .rail-tree-branch.is-right button{text-align:right}
+
+/* Thin event and duration guides extend from the outer ruler origin
+   to the nearest boundary of the reserved central bar lanes. */
+.rail-edge-hash{width:calc(var(--label-width) + var(--ruler-width));height:1px;transform:none;z-index:0}
+.rail-edge-hash.is-left{left:calc(-1 * var(--ruler-width))}
+.rail-edge-hash.is-right{right:calc(-1 * var(--ruler-width))}
+.rail-edge-hash.is-right{flex-direction:row-reverse}
+.rail-edge-hash[data-clipped="true"] i{background:repeating-linear-gradient(to right,var(--activity-color,var(--accent)) 0 3px,transparent 3px 5px)}
+.rail-time-tick span{top:-1px;transform:translateY(-100%)}
+.rail-event-tree{z-index:1}
+.rail-edge-leader{opacity:.5}
+.rail-event-side.is-left .rail-edge-leader{left:1px}
+.rail-event-side.is-right .rail-edge-leader{right:1px}
+.rail-tree-branch{align-items:flex-start}
+.rail-tree-branch.is-left{padding:0 2px 0 4px}
+.rail-tree-branch.is-right{padding:0 4px 0 2px}
+.rail-tree-branch:before{content:none}
+.rail-tree-action{ text-shadow:0 0 2px var(--canvas),0 0 2px var(--canvas)}
