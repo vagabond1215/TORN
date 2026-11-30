@@ -32,7 +32,7 @@ const actions=[
 const rr=sc.railEvents([actions[2],actions[0],actions[1],...actions.slice(3)],now,timers.filter(x=>x.id!=="virus"));
 const markup=sc.renderRailSchedule(rr,now);
 assert.ok(!markup.includes("Training Cycle · TCT")&&markup.includes("Use 49 Candy")&&markup.includes("Refill Energy with Points")&&markup.includes("Train · 150 E"));
-assert.ok(markup.indexOf("Use 49 Candy")<markup.indexOf("Refill Energy with Points")&&markup.indexOf("Refill Energy with Points")<markup.indexOf("Train · 150 E"));
+assert.ok(markup.indexOf(">Use 49 Candy</button>")<markup.indexOf(">Refill Energy</button>")&&markup.indexOf(">Refill Energy</button>")<markup.indexOf(">Train · 150 E</button>"));
 assert.ok(markup.includes("Drug CD")&&markup.includes("Booster CD")&&markup.includes("Medical CD"));
 const flight=rr.find(e=>e.id==="rehab-proposal-out");
 assert.equal(flight.title,"Fly to Switzerland");assert.equal(flight.end,now+6*H);assert.equal(flight.railColor,"flight");
@@ -43,8 +43,31 @@ assert.ok(!sc.render(rr,{now,full:true,view:"timeline"}).includes('data-activity
 console.log("Fixed zoom, compact ordered actions, flight arrival and independent Agenda range passed.");
 
 assert.ok(markup.includes("Fly to 🇨🇭")&&markup.includes("Fly to Switzerland"));
-assert.equal((markup.match(/class="rail-tree-action activity-training"/g)||[]).length,3);
+assert.equal((markup.match(/class="rail-tree-action activity-training rail-color-event"/g)||[]).length,3);
 assert.ok(!markup.includes("3 events"));
 const nearby=sc.railEvents([{id:"a",kind:"personal",title:"First",start:now+H,end:now+H},{id:"b",kind:"personal",title:"Second",start:now+H+60000,end:now+H+60000}],now);
 assert.equal((sc.renderRailSchedule(nearby,now).match(/class="rail-event-tree"/g)||[]).length,2);
 console.log("Separate exact-time trees, individual action controls and Swiss flag with full destination details passed.");
+const packed=sc.railDescriptorLayout(sc.railLayout(rr,now,24),now,480);
+const flat=packed.trees.flatMap(t=>t.items);
+assert.ok(flat.some(x=>x.side==="left")&&flat.some(x=>x.side==="right"));
+for(let i=1;i<flat.length;i++){
+  assert.ok(flat[i].at>=flat[i-1].at);
+  assert.ok(flat[i].y>=flat[i-1].y+10);
+  assert.ok(flat[i].side!==flat[i-1].side);
+}
+for(const side of ["left","right"]){
+  const col=flat.filter(x=>x.side===side);
+  for(let i=1;i<col.length;i++)assert.ok(col[i].y>=col[i-1].y+packed.rowHeight);
+}
+const pointGroup=packed.trees.find(t=>t.at===now+H).items.filter(x=>x.role==="point");
+assert.deepEqual(pointGroup.map(x=>x.event.id),["c","r","t"]);
+const flightStart=flat.find(x=>x.role==="start"&&x.event.id==="rehab-proposal-out");
+const flightEnd=flat.find(x=>x.role==="end"&&x.event.id==="rehab-proposal-out");
+assert.equal(flightStart.anchor,80);assert.equal(flightEnd.anchor,120);
+assert.ok(markup.includes('data-rail-role="start"')&&markup.includes('data-rail-role="end"')&&markup.includes('--lane-offset:'));
+const crowded=sc.railEvents(Array.from({length:70},(_,i)=>({id:"dense-"+i,kind:"personal",title:"Action "+i,start:now+H,end:now+H})),now);
+const dense=sc.railDescriptorLayout(sc.railLayout(crowded,now),now,480);
+assert.ok(dense.labelHeight>480&&dense.trees[0].items.length===70);
+assert.ok(sc.renderRailSchedule(crowded,now).includes('data-dense="true"'));
+console.log("Two-sided chronological label packing, exact duration endpoints and dense overflow passed.");

@@ -626,6 +626,39 @@ const tornActivityScheduler=(()=>{
       default:return e.title.replace(/^Suggested Switzerland rehabilitation$/i,"Switzerland rehab");
     }
   }
+  // Independently pack label rows without moving their time anchors.
+  function railDescriptorLayout(layout,now,canvasHeight){
+    const laneOffset=lane=>(lane%2===0?-1:1)*(7+Math.floor(lane/2)*8);
+    const centerWidth=2*(Math.ceil(layout.laneCount/2)*8+4),entries=[];
+    for(const p of layout.pins)entries.push({event:p.event,at:p.event.railAt,role:"point"});
+    for(const b of layout.bars){
+      entries.push({event:b.event,at:Math.max(now,b.event.start),role:"start",lane:b.lane});
+      entries.push({event:b.event,at:Math.min(layout.end,b.event.end),role:"end",lane:b.lane,clipped:b.clipped});
+    }
+    const roleOrder={end:0,point:1,start:2};
+    entries.sort((a,b)=>a.at-b.at||roleOrder[a.role]-roleOrder[b.role]||(a.role==="point"&&b.role==="point"&&a.event.kind==="training"&&b.event.kind==="training"&&Number.isInteger(a.event.sequence)&&Number.isInteger(b.event.sequence)?a.event.sequence-b.event.sequence:0));
+    const rowHeight=18,pitch=10,trees=[];
+    let cursor=0;
+    for(const [i,entry] of entries.entries()){
+      const anchor=(entry.at-now)/(layout.end-now)*canvasHeight;
+      const item={...entry,anchor,side:i%2?"right":"left",y:Math.max(cursor,anchor-rowHeight/2)};
+      cursor=item.y+pitch;
+      const previous=trees.at(-1);
+      if(previous&&previous.at===item.at)previous.items.push(item);
+      else trees.push({at:item.at,anchor,items:[item]});
+    }
+    const flat=trees.flatMap(t=>t.items);
+    let bottom=canvasHeight-rowHeight;
+    for(let i=flat.length-1;i>=0;i--){flat[i].y=Math.min(flat[i].y,bottom);bottom=flat[i].y-pitch;}
+    const shift=Math.max(0,-(flat[0]?.y??0));
+    for(const item of flat)item.y+=shift;
+    return {trees,rowHeight,labelHeight:Math.max(canvasHeight,...flat.map(item=>item.y+rowHeight)),centerWidth,laneOffset};
+  }
+  function railCompactAction(e){
+    if(e.action==="refill")return "Refill Energy";
+    const title=railAction(e),shortened={"Daily resets & JP usage":"Daily reset","Natural addiction decay":"Addiction decay","Company pay, work stats & JP":"Company pay","Education completion":"Education ends","Education completes":"Education ends","Current virus completes":"Virus ready"};
+    return shortened[title]??title;
+  }
   function railClusterLabel(events){
     return events.length===1?railAction(events[0]):events.every(e=>e.kind==="training"&&["Active training cycle","Optimal Budget forecast"].includes(e.source))?"Training Cycle":events.length+" events";
   }
@@ -643,8 +676,8 @@ const tornActivityScheduler=(()=>{
     const allowed=[12,24,36,48];if(!allowed.includes(hours))hours=24;
     const canvasHeight=Math.max(480,hours*20);
     let seq=0;const templates=[];
-    const button=(events,label,cls,style="")=>{
-      const id="rail-"+seq++,e=events[0],key=JSON.stringify(events.map(x=>[x.id,x.start,x.end]));
+    const button=(events,label,cls,style="",role="")=>{
+      const id="rail-"+seq++,e=events[0],key=JSON.stringify([role,events.map(x=>[x.id,x.start,x.end])]);
       templates.push('<template data-activity-timeline-content="'+id+'">'+railPopup(events)+'</template>');
       return '<button type="button" class="'+cls+'" style="'+style+'" data-activity-timeline-item="'+id+'" data-activity-event-key="'+esc(key)+'" aria-haspopup="dialog" aria-pressed="false" title="'+esc(events.map(x=>x.title+" · "+time(x.railAt??x.start)).join("\n"))+'" aria-label="'+esc(events.map(x=>x.title+" · "+time(x.start)+(x.end>x.start?" to "+time(x.end):"")).join("; "))+'">'+esc(label)+'</button>';
     };
@@ -653,37 +686,23 @@ const tornActivityScheduler=(()=>{
       const layout=railLayout(rows,now,hours),ticks=[];
       const step=(hours===12?2:hours===48?6:3)*H;
       for(let at=Math.ceil(now/step)*step;at<layout.end;at+=step)ticks.push('<div class="rail-time-tick" style="--top:'+((at-now)/(layout.end-now)*100)+'%"><span>'+esc((at%D===0?dateLabel(at).slice(5)+" ":"")+shortTime(at))+'</span></div>');
-      // 25% overlap: lane pitch = 0.75 * width. All duration bars retain
-      // exact time geometry; extra concurrency scrolls horizontally.
-      const laneCount=layout.laneCount,barWidth=100/(1+.75*(laneCount-1));
-      const bars=layout.bars.map(b=>button([b.event],railAction(b.event)+" · "+shortTime(b.event.end)+(b.clipped?" ↓":""),"rail-time-bar activity-"+b.event.kind+" rail-color-"+(b.event.railColor??"event")+(b.event.stale||b.event.recoveryReview?" is-review":""),"--top:"+b.top+"%;--duration:"+b.height+"%;--left:"+(b.lane*.75*barWidth)+"%;--bar-width:"+barWidth+"%")).join("");
-      layout.pins.sort((a,b)=>a.top-b.top);
-      // Keep every real timestamp anchor. Allocate label space separately
-      // from the time axis, using a connected tree for simultaneous actions.
-      const trees=[];
-      for(const p of layout.pins){
-        const previous=trees.at(-1);
-        if(previous&&previous.at===p.event.railAt)previous.items.push(p);
-        else trees.push({at:p.event.railAt,top:p.top,items:[p]});
-      }
-      const rowHeight=19,treeGap=4,usableHeight=canvasHeight;
-      let cursor=0;
-      for(const tree of trees){
-        tree.items.sort((a,b)=>Number.isInteger(a.event.sequence)&&Number.isInteger(b.event.sequence)?a.event.sequence-b.event.sequence:0);
-        tree.y=Math.max(cursor,tree.top*canvasHeight/100);tree.height=tree.items.length*rowHeight;cursor=tree.y+tree.height+treeGap;
-      }
-      // Back-pack near the bottom rather than clipping the final branches.
-      let bottom=usableHeight;
-      for(let i=trees.length-1;i>=0;i--){const tree=trees[i];tree.y=Math.min(tree.y,bottom-tree.height);bottom=tree.y-treeGap;}
-      // If the label column is too dense, reserve a scrollable label area
-      // without changing duration geometry or merging distinct timestamps.
-      const shift=Math.max(0,-(trees[0]?.y??0));
-      const labelHeight=Math.max(canvasHeight,...trees.map(t=>t.y+shift+t.height));
+      const packed=railDescriptorLayout(layout,now,canvasHeight),{trees,rowHeight,labelHeight,centerWidth,laneOffset}=packed;
+      const colorClass=e=>"activity-"+e.kind+" rail-color-"+(e.railColor??"event");
+      const bars=layout.bars.map(b=>button([b.event],"","rail-time-bar "+colorClass(b.event)+(b.event.stale||b.event.recoveryReview?" is-review":"")+(b.clipped?" is-clipped":""),"--top:"+b.top+"%;--duration:"+b.height+"%;--lane-offset:"+laneOffset(b.lane)+"px")).join("");
       const pins=trees.map(tree=>{
-        const anchor=tree.top*canvasHeight/100,y=tree.y+shift;
-        return '<div class="rail-event-tree" style="--tree-y:'+y+'px;--anchor-y:'+anchor+'px"><span class="rail-tree-spine" style="--spine-top:'+Math.min(anchor-y,0)+'px;--spine-height:'+(Math.max(anchor-y,tree.height-rowHeight/2)-Math.min(anchor-y,0))+'px" aria-hidden="true"></span>'+tree.items.map((p,i)=>'<div class="rail-tree-branch">'+button([p.event],railAction(p.event),"rail-tree-action activity-"+p.event.kind,"")+'</div>').join("")+'</div><i class="rail-time-anchor" style="--top:'+tree.top+'%" aria-hidden="true"></i>';
+        const anchor=tree.anchor,centers=tree.items.map(item=>item.y+rowHeight/2),first=Math.min(anchor,...centers),last=Math.max(anchor,...centers);
+        const endpoints=tree.items.filter(item=>item.role!=="point").map(item=>{
+          const offset=laneOffset(item.lane);
+          return '<i class="rail-duration-connector '+colorClass(item.event)+'" style="--anchor-y:'+anchor+'px;--connector-left:'+Math.min(0,offset)+'px;--connector-width:'+Math.abs(offset)+'px" aria-hidden="true"></i>';
+        }).join("");
+        const point=tree.items.some(item=>item.role==="point")?'<i class="rail-time-anchor" style="--anchor-y:'+anchor+'px" aria-hidden="true"></i>':"";
+        return '<div class="rail-event-tree" data-rail-at="'+tree.at+'"><span class="rail-tree-spine" style="--spine-top:'+first+'px;--spine-height:'+(last-first)+'px" aria-hidden="true"></span>'+endpoints+point+tree.items.map(item=>{
+          const e=item.event,label=item.role==="end"?shortTime(e.end)+(item.clipped?" ↓":""):railCompactAction(e);
+          const cls=item.role==="point"?"rail-tree-action "+colorClass(e):"rail-tree-endpoint "+colorClass(e)+" is-"+item.role;
+          return '<div class="rail-tree-branch is-'+item.side+'" data-rail-role="'+item.role+'" style="--row-y:'+item.y+'px">'+button([e],label,cls,"",item.role)+'</div>';
+        }).join("")+'</div>';
       }).join("");
-      body='<div class="rail-time-scroll" data-hours="'+hours+'" data-dense="'+(labelHeight>canvasHeight)+'" tabindex="0" role="region" aria-label="Vertical timeline, '+hours+' hours"><div class="rail-time-canvas" style="--height:'+canvasHeight+'px;--label-extra:'+Math.max(0,labelHeight-canvasHeight)+'px"><div class="rail-time-ruler">'+ticks.join("")+'<div class="rail-time-now">NOW</div></div><div class="rail-time-plot"><div class="rail-time-bars" style="--min-bars:'+Math.max(0,Math.ceil((1+.75*(laneCount-1))*23))+'px">'+bars+'</div><div class="rail-time-markers" style="--label-height:'+labelHeight+'px">'+pins+'</div></div></div></div>';
+      body='<div class="rail-time-scroll" data-hours="'+hours+'" data-dense="'+(labelHeight>canvasHeight)+'" tabindex="0" role="region" aria-label="Vertical timeline, '+hours+' hours"><div class="rail-time-canvas" style="--height:'+canvasHeight+'px;--label-extra:'+Math.max(0,labelHeight-canvasHeight)+'px;--center-width:'+centerWidth+'px"><div class="rail-time-ruler">'+ticks.join("")+'<div class="rail-time-now">NOW</div></div><div class="rail-time-plot"><div class="rail-time-bars">'+bars+'</div><div class="rail-time-markers">'+pins+'</div></div></div></div>';
       if(!layout.bars.length&&!layout.pins.length)body+='<p class="rail-snapshot-note">No scheduled activities in this window.</p>';
     }else{
       const start=Math.floor(now/D)*D,finishRange=now+([1,2,3,7].includes(agendaDays)?agendaDays*D:hours*H);
@@ -739,5 +758,5 @@ const tornActivityScheduler=(()=>{
       if(saveEvent({id:"manual-"+Date.now(),title:String(f.get("title")),kind:f.get("kind"),start,end,blocking:f.has("blocking")}))onChange();else e.target.querySelector('[role="status"]').textContent="Check the times and storage availability.";
     });
   }
-  return {settings,events,saveEvent,removeEvent,warWindow,warPreparation,addiction,addictionSnapshot,budget,rehabEstimate,rehabDuration,limits,conflicts,rehabWindow,rehabSnapshot,reconcileRehab,spendLedger,recordSpend,weeklySpend,activityFresh,externalEvents,warAttackSummary,schedule,timelineControlSettings,saveTimelineControls,timelineWindow,timelineLayout,renderTimeline,renderModeTimeline,tickTimeline,dailyItemValues,railEvents,railLayout,renderRailSchedule,timelineInteraction,render,settingsDialog,manualForm,expenseForm,wire,time,kinds};
+  return {settings,events,saveEvent,removeEvent,warWindow,warPreparation,addiction,addictionSnapshot,budget,rehabEstimate,rehabDuration,limits,conflicts,rehabWindow,rehabSnapshot,reconcileRehab,spendLedger,recordSpend,weeklySpend,activityFresh,externalEvents,warAttackSummary,schedule,timelineControlSettings,saveTimelineControls,timelineWindow,timelineLayout,renderTimeline,renderModeTimeline,tickTimeline,dailyItemValues,railEvents,railLayout,railDescriptorLayout,renderRailSchedule,timelineInteraction,render,settingsDialog,manualForm,expenseForm,wire,time,kinds};
 })();
