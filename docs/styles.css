@@ -2737,3 +2737,10 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
 :root[data-theme="light"] .rail-tree-endpoint.rail-color-flight,:root[data-theme="light"] .rail-duration-connector.rail-color-flight{--activity-color:#2274ad}
 
 .rail-cycle-program{display:block;font-size:.78rem;color:var(--text);margin:.1rem 0 .2rem}
+
+/* Duration labels live inside narrow bars, not in the event columns. */
+.rail-time-bar{width:14px;display:flex;align-items:center;justify-content:center;overflow:hidden;box-sizing:border-box;padding:2px 0;border:1px solid var(--activity-color,var(--accent));border-radius:3px;background:color-mix(in srgb,var(--activity-color,var(--accent)) 27%,var(--surface));color:var(--text)}
+.rail-time-bar.is-review{border-style:dashed;background:color-mix(in srgb,var(--activity-color,var(--accent)) 15%,var(--surface))}
+.rail-time-bar.is-short{padding:0;background:var(--activity-color,var(--accent))}
+.rail-time-bar:is(:hover,:focus-visible,[aria-pressed=true]){overflow:hidden}
+.rail-duration-label{writing-mode:vertical-rl;text-orientation:mixed;display:block;max-height:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;line-height:11px;font-weight:600;pointer-events:none}

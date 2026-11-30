@@ -649,15 +649,12 @@ const tornActivityScheduler=(()=>{
     return result;
   }
   function railDescriptorLayout(layout,now,canvasHeight){
-    const laneOffset=lane=>(lane%2===0?-1:1)*(7+Math.floor(lane/2)*8);
-    const centerWidth=2*(Math.ceil(layout.laneCount/2)*8+4),entries=[];
+    // Narrow independent duration lanes; only actual point events need
+    // descriptor-column space. Leave a gap for the central time anchors.
+    const laneOffset=lane=>(lane%2===0?-1:1)*(10+Math.floor(lane/2)*16);
+    const centerWidth=layout.bars.length?2*(Math.ceil(layout.laneCount/2)*16+2):8,entries=[];
     for(const p of railTrainingPins(layout.pins))entries.push({event:p.event,at:p.event.railAt,role:"point"});
-    for(const b of layout.bars){
-      entries.push({event:b.event,at:Math.max(now,b.event.start),role:"start",lane:b.lane});
-      entries.push({event:b.event,at:Math.min(layout.end,b.event.end),role:"end",lane:b.lane,clipped:b.clipped});
-    }
-    const roleOrder={end:0,point:1,start:2};
-    entries.sort((a,b)=>a.at-b.at||roleOrder[a.role]-roleOrder[b.role]||(a.role==="point"&&b.role==="point"&&a.event.kind==="training"&&b.event.kind==="training"&&Number.isInteger(a.event.sequence)&&Number.isInteger(b.event.sequence)?a.event.sequence-b.event.sequence:0));
+    entries.sort((a,b)=>a.at-b.at||(a.event.kind==="training"&&b.event.kind==="training"&&Number.isInteger(a.event.sequence)&&Number.isInteger(b.event.sequence)?a.event.sequence-b.event.sequence:0));
     const rowHeight=18,pitch=10,trees=[];
     let cursor=0;
     for(const [i,entry] of entries.entries()){
@@ -674,6 +671,13 @@ const tornActivityScheduler=(()=>{
     const shift=Math.max(0,-(flat[0]?.y??0));
     for(const item of flat)item.y+=shift;
     return {trees,rowHeight,labelHeight:Math.max(canvasHeight,...flat.map(item=>item.y+rowHeight)),centerWidth,laneOffset};
+  }
+  function railDurationLabel(bar,canvasHeight){
+    const e=bar.event,full=railAction(e),short={medical:"Med CD",booster:"Boost CD",drug:"Drug CD"};
+    const compact=short[e.railColor]??full,length=bar.height*canvasHeight/100;
+    const complete=full+" · "+shortTime(e.end)+(bar.clipped?" ↓":"");
+    const fit=text=>Array.from(text).length*5.6+6<=length;
+    return {text:fit(complete)?complete:fit(full)?full:fit(compact)?compact:"",full};
   }
   function railCompactAction(e){
     if(e.action==="refill")return "Refill Energy";
@@ -705,7 +709,7 @@ const tornActivityScheduler=(()=>{
     const button=(events,label,cls,style="",role="")=>{
       const id="rail-"+seq++,e=events[0],key=JSON.stringify([role,events.map(x=>[x.id,x.start,x.end])]);
       templates.push('<template data-activity-timeline-content="'+id+'">'+railPopup(events)+'</template>');
-      return '<button type="button" class="'+cls+'" style="'+style+'" data-activity-timeline-item="'+id+'" data-activity-event-key="'+esc(key)+'" aria-haspopup="dialog" aria-pressed="false" title="'+esc(events.map(x=>x.title+(x.railSteps?" · "+x.programLabel:"")+" · "+time(x.railAt??x.start)).join("\n"))+'" aria-label="'+esc(events.map(x=>x.title+(x.railSteps?" · "+x.programLabel:"")+" · "+time(x.start)+(x.end>x.start?" to "+time(x.end):"")).join("; "))+'">'+esc(label)+'</button>';
+      return '<button type="button" class="'+cls+'" style="'+style+'" data-activity-timeline-item="'+id+'" data-activity-event-key="'+esc(key)+'" aria-haspopup="dialog" aria-pressed="false" title="'+esc(events.map(x=>x.title+(x.railSteps?" · "+x.programLabel:"")+" · "+time(x.railAt??x.start)+(x.railBar&&x.end>x.start?" to "+time(x.end):"")).join("\n"))+'" aria-label="'+esc(events.map(x=>x.title+(x.railSteps?" · "+x.programLabel:"")+" · "+time(x.start)+(x.end>x.start?" to "+time(x.end):"")).join("; "))+'">'+(role==="duration"?'<span class="rail-duration-label">'+esc(label)+'</span>':esc(label))+'</button>';
     };
     let body="";
     if(view==="timeline"){
@@ -714,18 +718,15 @@ const tornActivityScheduler=(()=>{
       for(let at=Math.ceil(now/step)*step;at<layout.end;at+=step)ticks.push('<div class="rail-time-tick" style="--top:'+((at-now)/(layout.end-now)*100)+'%"><span>'+esc((at%D===0?dateLabel(at).slice(5)+" ":"")+shortTime(at))+'</span></div>');
       const packed=railDescriptorLayout(layout,now,canvasHeight),{trees,rowHeight,labelHeight,centerWidth,laneOffset}=packed;
       const colorClass=e=>"activity-"+e.kind+" rail-color-"+(e.railColor??"event");
-      const bars=layout.bars.map(b=>button([b.event],"","rail-time-bar "+colorClass(b.event)+(b.event.stale||b.event.recoveryReview?" is-review":"")+(b.clipped?" is-clipped":""),"--top:"+b.top+"%;--duration:"+b.height+"%;--lane-offset:"+laneOffset(b.lane)+"px")).join("");
+      const bars=layout.bars.map(b=>{
+        const label=railDurationLabel(b,canvasHeight);
+        return button([b.event],label.text,"rail-time-bar "+colorClass(b.event)+(b.event.stale||b.event.recoveryReview?" is-review":"")+(b.clipped?" is-clipped":"")+(label.text?"":" is-short"),"--top:"+b.top+"%;--duration:"+b.height+"%;--lane-offset:"+laneOffset(b.lane)+"px","duration");
+      }).join("");
       const pins=trees.map(tree=>{
         const anchor=tree.anchor,centers=tree.items.map(item=>item.y+rowHeight/2),first=Math.min(anchor,...centers),last=Math.max(anchor,...centers);
-        const endpoints=tree.items.filter(item=>item.role!=="point").map(item=>{
-          const offset=laneOffset(item.lane);
-          return '<i class="rail-duration-connector '+colorClass(item.event)+'" style="--anchor-y:'+anchor+'px;--connector-left:'+Math.min(0,offset)+'px;--connector-width:'+Math.abs(offset)+'px" aria-hidden="true"></i>';
-        }).join("");
-        const point=tree.items.some(item=>item.role==="point")?'<i class="rail-time-anchor" style="--anchor-y:'+anchor+'px" aria-hidden="true"></i>':"";
-        return '<div class="rail-event-tree" data-rail-at="'+tree.at+'"><span class="rail-tree-spine" style="--spine-top:'+first+'px;--spine-height:'+(last-first)+'px" aria-hidden="true"></span>'+endpoints+point+tree.items.map(item=>{
-          const e=item.event,label=item.role==="end"?shortTime(e.end)+(item.clipped?" ↓":""):railCompactAction(e);
-          const cls=item.role==="point"?"rail-tree-action "+colorClass(e):"rail-tree-endpoint "+colorClass(e)+" is-"+item.role;
-          return '<div class="rail-tree-branch is-'+item.side+'" data-rail-role="'+item.role+'" style="--row-y:'+item.y+'px">'+button([e],label,cls,"",item.role)+'</div>';
+        return '<div class="rail-event-tree" data-rail-at="'+tree.at+'"><span class="rail-tree-spine" style="--spine-top:'+first+'px;--spine-height:'+(last-first)+'px" aria-hidden="true"></span><i class="rail-time-anchor" style="--anchor-y:'+anchor+'px" aria-hidden="true"></i>'+tree.items.map(item=>{
+          const e=item.event;
+          return '<div class="rail-tree-branch is-'+item.side+'" data-rail-role="point" style="--row-y:'+item.y+'px">'+button([e],railCompactAction(e),"rail-tree-action "+colorClass(e),"","point")+'</div>';
         }).join("")+'</div>';
       }).join("");
       body='<div class="rail-time-scroll" data-hours="'+hours+'" data-dense="'+(labelHeight>canvasHeight)+'" tabindex="0" role="region" aria-label="Vertical timeline, '+hours+' hours"><div class="rail-time-canvas" style="--height:'+canvasHeight+'px;--label-extra:'+Math.max(0,labelHeight-canvasHeight)+'px;--center-width:'+centerWidth+'px"><div class="rail-time-ruler">'+ticks.join("")+'<div class="rail-time-now">NOW</div></div><div class="rail-time-plot"><div class="rail-time-bars">'+bars+'</div><div class="rail-time-markers">'+pins+'</div></div></div></div>';
@@ -784,5 +785,5 @@ const tornActivityScheduler=(()=>{
       if(saveEvent({id:"manual-"+Date.now(),title:String(f.get("title")),kind:f.get("kind"),start,end,blocking:f.has("blocking")}))onChange();else e.target.querySelector('[role="status"]').textContent="Check the times and storage availability.";
     });
   }
-  return {settings,events,saveEvent,removeEvent,warWindow,warPreparation,addiction,addictionSnapshot,budget,rehabEstimate,rehabDuration,limits,conflicts,rehabWindow,rehabSnapshot,reconcileRehab,spendLedger,recordSpend,weeklySpend,activityFresh,externalEvents,warAttackSummary,schedule,timelineControlSettings,saveTimelineControls,timelineWindow,timelineLayout,renderTimeline,renderModeTimeline,tickTimeline,dailyItemValues,railEvents,railLayout,railDescriptorLayout,renderRailSchedule,timelineInteraction,render,settingsDialog,manualForm,expenseForm,wire,time,kinds};
+  return {settings,events,saveEvent,removeEvent,warWindow,warPreparation,addiction,addictionSnapshot,budget,rehabEstimate,rehabDuration,limits,conflicts,rehabWindow,rehabSnapshot,reconcileRehab,spendLedger,recordSpend,weeklySpend,activityFresh,externalEvents,warAttackSummary,schedule,timelineControlSettings,saveTimelineControls,timelineWindow,timelineLayout,renderTimeline,renderModeTimeline,tickTimeline,dailyItemValues,railEvents,railLayout,railDescriptorLayout,railDurationLabel,renderRailSchedule,timelineInteraction,render,settingsDialog,manualForm,expenseForm,wire,time,kinds};
 })();
