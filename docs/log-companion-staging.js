@@ -113,7 +113,7 @@ const tornCompanionLogStaging=(function staging(records,archive,preview){
     if(result.matched!==stage.selected.length||result.releaseAllowed!==false)throw Error("Invalid companion presence result");
     return markedCandidate(stage,owner,result.review);
   }
-  return Object.freeze({create,capture,prepare,confirm,confirmAtomic,cancel,MAX_ROWS,MAX_BYTES});
+  return Object.freeze({create,validate,capture,prepare,confirm,confirmAtomic,cancel,MAX_ROWS,MAX_BYTES});
 })(
  typeof module!=="undefined"&&module.exports?require("./log-records.js"):tornLogRecords,
  typeof module!=="undefined"&&module.exports?require("./log-archive.js"):tornLogArchive,
