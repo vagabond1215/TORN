@@ -34,9 +34,12 @@ const tornRightRail=(()=>{
   const host=()=>document.getElementById("guide-right-rail");
   function status(entry){
     if(!entry)return "Not loaded";
+    const special=tornTctClock.timerStatus(entry);
+    if(special!==null)return special;
     if(entry.at&&entry.at>Date.now())return tornTctClock.formatDuration((entry.at-Date.now())/1000);
     if(entry.at)return "Ready";
     if(["rw","raid"].includes(entry.id))return entry.fighting?"Active":entry.loaded===false?"Not loaded":"Not scheduled";
+    if(entry.id==="oc"&&/readiness unavailable/i.test(entry.note||""))return "Timing unavailable";
     if(entry.id==="bank")return tornGuideApi.state.data.money?"No deposit":"Not loaded";
     return /not loaded|not scheduled|manual/i.test(entry.note||"")?"Not loaded":"No active timer";
   }
@@ -53,14 +56,6 @@ const tornRightRail=(()=>{
       return {id,title:label+(upcoming?" starts":fighting&&at?" ends":""),at,fighting:!!fighting,loaded:!!wars,note:"Faction wars API"};
     }
     if(wars?.ranked)entries.set("rw",warTimer("rw","Ranked war",[wars.ranked]));
-    entries.set("raid",warTimer("raid","Raid war",Array.isArray(wars?.raids)?wars.raids:[]));
-    const oc=payload("organizedcrime","organizedcrime"),readyAt=Number(oc?.ready_at??oc?.crime?.ready_at);
-    if(readyAt>0&&!tornGuideApi.state.errors?.organizedcrime){
-      const status=String(oc?.status??oc?.crime?.status??"").toLowerCase();
-      if(!["successful","failure","failed","expired","completed"].includes(status)){
-        entries.set("oc",{id:"oc",at:readyAt*1000,note:"Organized crime readiness from Torn"});
-      }
-    }
     return entries;
   }
   function stockTimers(){

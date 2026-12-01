@@ -268,8 +268,8 @@ const tornActivityScheduler=(()=>{
   }
   function apiEvents(now=Date.now()){
     if(typeof tornTctClock==="undefined")return [];
-    const map={point:"collection",addiction:"health",company:"collection",companyStar:"collection",bank:"collection",flight:"travel",education:"education",virus:"event",oc:"oc",drug:"health",booster:"health",medical:"health"};
-    return tornTctClock.entries().filter(x=>map[x.id]&&Number.isFinite(x.at)&&x.at>=now).map(x=>({id:"api-"+x.id,kind:map[x.id],title:x.title,start:x.at,end:x.at,source:x.note?.includes("API")||x.note?.includes("cached")?"API":"Timer estimate",detail:x.note?.replace("From cached user/","From user/").replace("Last API snapshot; timer counts down locally","Timer counts down locally"),blocking:false}));
+    const map={point:"collection",addiction:"health",company:"collection",companyStar:"collection",bank:"collection",flight:"travel",education:"education",virus:"event",oc:"oc",raid:"war",drug:"health",booster:"health",medical:"health"};
+    return tornTctClock.entries().filter(x=>map[x.id]&&Number.isFinite(x.at)&&x.at>=now).map(x=>({id:"api-"+x.id,kind:map[x.id],title:x.id==="raid"&&x.fighting?"Raid war ends":x.title,start:x.at,end:x.at,source:x.note?.includes("API")||x.note?.includes("cached")?"API":"Timer estimate",detail:x.note?.replace("From cached user/","From user/").replace("Last API snapshot; timer counts down locally","Timer counts down locally"),blocking:false}));
   }
   function schedule({now=Date.now(),war=null,preparation=null,health=null,rehab=null,training=[],manual=events(),limit=null}={}){
     const list=[...manual.filter(x=>x.end>=now).map(x=>x.recoveryReview?{...x,detail:"Restored reservation · review manually; remove and recreate if still needed"}:x),...apiEvents(now),...externalEvents(now)];
@@ -784,7 +784,7 @@ const tornActivityScheduler=(()=>{
     for(const t of timers){
       if(!Number.isFinite(t.at)||t.at<=now||t.id==="flight"&&live?.suppressFlight)continue;
       const bar=liveBars.has(t.id),kind=t.id==="flight"?"travel":bar?"health":t.id==="education"?"education":t.id==="rw"||t.id==="raid"?"war":t.id==="oc"?"oc":"collection";
-      rows.push({id:"api-"+t.id,kind,title:t.title??t.label??t.id,start:bar?now:t.at,end:t.at,railBar:bar,railColor:t.id,cooldownCap:["medical","booster"].includes(t.id)?caps?.[t.id]:undefined,source:t.note??"Timer estimate",detail:bar?"Remaining duration only; original start unknown. "+(t.note??""):t.note});
+      rows.push({id:"api-"+t.id,kind,title:t.id==="raid"&&t.fighting?"Raid war ends":t.title??t.label??t.id,start:bar?now:t.at,end:t.at,railBar:bar,railColor:t.id,cooldownCap:["medical","booster"].includes(t.id)?caps?.[t.id]:undefined,source:t.note??"Timer estimate",detail:bar?"Remaining duration only; original start unknown. "+(t.note??""):t.note});
     }
     if(status&&["hospital","jail"].includes(status.kind)&&Number.isFinite(status.until)&&status.until>now)
       rows.push({id:"rail-"+status.kind,kind:"health",title:status.kind==="hospital"?"Hospital":"Jail",start:now,end:status.until,railBar:true,railColor:status.kind,blocking:true,source:"Profile API snapshot",detail:"Remaining restriction; original start unknown."});

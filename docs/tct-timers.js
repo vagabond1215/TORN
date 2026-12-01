@@ -72,6 +72,56 @@ const tornTctClock=(()=>{
     }
     return null;
   }
+  // Normalize the documented v2 camel-case envelope as well as older
+  // cached/legacy envelopes. Explicit null is not a crime object.
+  function organizedCrimeTimer(state,now=Date.now()){
+    const result=(at,note,extra={})=>({id:"oc",title:"Organized crime ready",at,note,...extra});
+    if(!state.identity?.id)return result(null,"Not loaded");
+    const data=state.data??{},stamp=Number(state.fetchedAt?.organizedcrime||0);
+    const raw=data.organizedcrime,keys=["organizedCrime","organizedcrime","organized_crime","crime"];
+    let crime=raw;
+    if(raw&&typeof raw==="object")for(const key of keys)if(Object.hasOwn(raw,key)){crime=raw[key];break;}
+    const valid=stamp>0&&stamp<=now&&!state.errors?.organizedcrime;
+    const status=String(crime?.status??"").trim().toLowerCase();
+    const ended=["successful","success","failure","failed","expired","completed"].includes(status)||parseAbsolute(crime?.executed_at)!==null;
+    const expiration=parseAbsolute(crime?.expired_at);
+    const at=parseAbsolute(crime?.ready_at);
+    if(valid&&crime&&typeof crime==="object"&&!crime.error&&!ended&&!(expiration!==null&&expiration<=now)&&at!==null){
+      return result(at,"Organized crime readiness from Torn API",{name:typeof crime.name==="string"?crime.name:null});
+    }
+    // Icon timestamps are absolute, not remaining durations. Never turn a
+    // generic OC icon, description text or expiry into a readiness date.
+    const iconAt=Number(state.fetchedAt?.icons||0),iconRoot=data.icons?.icons??data.icons;
+    const fresh=iconAt>0&&iconAt<=now&&now-iconAt<=900000&&!state.errors?.icons;
+    if(fresh&&(!valid||iconAt>=stamp)&&iconRoot&&typeof iconRoot==="object"){
+      const matches=Object.values(iconRoot).filter(x=>x&&typeof x==="object"&&/^organized crime$/i.test(String(x.title??"").trim())&&parseAbsolute(x.until)>now);
+      const times=[...new Set(matches.map(x=>parseAbsolute(x.until)))];
+      if(times.length===1)return result(times[0],"Organized crime status icon · readiness timestamp");
+    }
+    if(!valid)return result(null,"Not loaded · verify organized crime");
+    if(ended||expiration!==null&&expiration<=now||crime===null)return result(null,"No active organized crime");
+    return result(null,"Organized crime readiness unavailable");
+  }
+  function raidTimer(state,now=Date.now()){
+    const raw=state.data?.factionWars,wars=raw?.wars??raw;
+    const loaded=!state.errors?.factionWars&&Array.isArray(wars?.raids);
+    const live=loaded?wars.raids.flatMap(w=>{
+      const start=parseAbsolute(w?.start),end=parseAbsolute(w?.end);
+      return start!==null&&(end===null||end>now)?[{start,end}]:[];
+    }):[];
+    const active=live.filter(w=>w.start<=now).sort((a,b)=>a.start-b.start)[0];
+    const upcoming=live.filter(w=>w.start>now).sort((a,b)=>a.start-b.start)[0];
+    const next=active??upcoming;
+    return {id:"raid",title:active?"Raid war elapsed":upcoming?"Raid war starts":"Raid war",at:active?active.end:upcoming?.start??null,
+      startedAt:active?.start??null,fighting:!!active,loaded,note:"Faction wars API"+(live.length>1?" · "+live.length+" current raids; showing earliest active or upcoming":"")};
+  }
+  function timerStatus(entry,now=Date.now()){
+    if(entry?.id==="raid"&&entry.fighting&&Number.isFinite(entry.startedAt)&&entry.startedAt<=now){
+      const elapsed=Math.floor((now-entry.startedAt)/1000);
+      return elapsed===0?"00:00:00":formatDuration(elapsed);
+    }
+    return null;
+  }
   function getData(section){
     const data=tornGuideApi.state.data[section];
     return data&&typeof data==="object"?(data[section]||data):null;
@@ -135,13 +185,13 @@ const tornTctClock=(()=>{
 
     for(const [id,title,section] of [
       ["education","Education completion","education"],
-      ["virus","Current virus completes","virus"],
-      ["oc","Organized crime ready","organizedcrime"]
+      ["virus","Current virus completes","virus"]
     ]){
       const obj=getData(section),at=obj?findEnd(obj,section):null;
       list.push({id,title,at:at&&at>now?at:null,
         note:!obj?"Not loaded":at?"From Torn API snapshot":"No active timer supplied by API"});
     }
+    list.push(organizedCrimeTimer(tornGuideApi.state,now),raidTimer(tornGuideApi.state,now));
     for(const key of ["drug","booster","medical"]){
       const at=cd(key);
       list.push({id:key,title:key[0].toUpperCase()+key.slice(1)+" cooldown",
@@ -227,5 +277,5 @@ const tornTctClock=(()=>{
     tick();
     interval=setInterval(tick,1000);
   }
-  return {init,tick,entries,formatClock,formatDuration,utcTime,findEnd,loadManual,renderRows};
+  return {init,tick,entries,formatClock,formatDuration,utcTime,findEnd,loadManual,renderRows,organizedCrimeTimer,raidTimer,timerStatus};
 })();

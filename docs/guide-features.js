@@ -32,7 +32,7 @@ const tornGuideApi=(()=>{
     stats:["profile","bars","cooldowns","refills","battlestats","gym","perks","gymCatalog","itemCatalog","pointsCatalog","icons","money","factionWars","education","travel","rehabStats"],
     jobs:["job","workstats","perks","jobpoints"],
     timers:["education","virus","cooldowns","organizedcrime","factionRankedWars"],
-    railTimers:["education","virus","itemCatalog","cooldowns","organizedcrime","factionWars","factionRankedWars","travel","money"],
+    railTimers:["education","virus","itemCatalog","cooldowns","organizedcrime","icons","factionWars","factionRankedWars","travel","money"],
     activity:["virus","travel","racingrecords","races"],
     quickStatus:["icons","travel","races","cooldowns"],
     crime:["bars","skills","itemCatalog"],
@@ -636,14 +636,15 @@ const tornGuideApi=(()=>{
         try{value=await job.run();}catch(ex){error=String(ex.message||ex);}
         if(currentEpoch!==epoch||currentKey!==secret)return;
         if(job.name==="multiUser"){
+          const responseField=name=>name==="organizedcrime"&&Object.hasOwn(value??{},"organizedCrime")?"organizedCrime":name;
           const present=!error && value && typeof value==="object"
-            ?job.names.filter(name=>Object.prototype.hasOwnProperty.call(value,name)):[];
+            ?job.names.filter(name=>Object.prototype.hasOwnProperty.call(value,responseField(name))):[];
           if(present.length>=2){
             batchMode="supported";
             for(const name of job.names){
               if(present.includes(name)){
                 state.fetchedAt[name]=now();delete state.failedAt[name];delete state.cachedSources[name];
-                state.data[name]={[name]:value[name]};
+                state.data[name]={[responseField(name)]:value[responseField(name)]};
                 delete state.errors[name];succeeded++;
               }else jobs.push({name,run:()=>request(endpoint(name),currentKey)});
             }
