@@ -245,7 +245,7 @@ assert.equal(flightLive.title,"Fly to Switzerland");assert.equal(flightLive.end,
 assert.ok(!live.some(x=>x.id.startsWith("rehab-proposal")));assert.equal(live.filter(x=>x.id==="api-flight").length,1);
 const liveHtml=liveSc.renderRailSchedule(live,now,"timeline",12);assert.ok(liveHtml.includes("is-flagged")&&liveHtml.includes("rail-duration-text")&&liveHtml.includes("Observed addiction penalty: 4%"));
 liveApi.state.data.travel.travel={destination:"Torn",time_left:3600};live=liveRows();assert.equal(live.find(x=>x.id==="api-flight").title,"Fly to Torn");assert.ok(!live.some(x=>x.id==="live-switzerland-rehab"||x.id==="live-switzerland-return"));
-liveApi.state.data.travel.travel={destination:"Japan",time_left:3600};assert.ok(!liveRows().some(x=>x.railRehabStop));
+liveApi.state.data.travel.travel={destination:"Japan",time_left:3600};assert.ok(liveRows().some(x=>x.railRehabStop?.destination==="Japan"&&x.railRehabStop.needsRehab===false));
 liveApi.state.data.travel.travel={destination:{name:"Switzerland"},arrival_at:(now+5400000)/1000};assert.ok(liveRows().some(x=>x.railRehabStop));
 liveApi.state.data.icons.icons={};assert.ok(!liveRows().some(x=>x.id==="live-switzerland-rehab"));assert.ok(liveRows().some(x=>x.id==="live-switzerland-shopping"));
 liveApi.state.data.icons.icons={addiction:{description:"Battle stats reduced by 4% due to addiction"}};
@@ -279,5 +279,16 @@ assert.equal(liveSc.trainingReturnInputs({...inputs,drug:null},now+H).drug,null)
 liveApi.state.data.travel.travel={destination:"Torn",time_left:7200};
 assert.equal(liveSc.trainingReturnWindow(liveApi.state,now,null,[]).at,now+2*H);
 assert.ok(!liveSc.railEvents([forecast],now).some(x=>x.id===forecast.id));
-liveApi.state.data.travel.travel={destination:"Japan",time_left:3600};assert.equal(liveSc.trainingReturnWindow(liveApi.state,now,null,[]),null);
+liveApi.state.data.travel.travel={destination:"Japan",time_left:3600};assert.ok(liveSc.trainingReturnWindow(liveApi.state,now,null,[]).at>now+H);
 console.log("Post-travel forecast anchors, projected inputs, reservation/war gating and stale itinerary rejection passed.");
+
+for(const [name,standard] of [["Mexico",24],["Cayman Islands",33],["Canada",39],["Hawaii",127],["UK",151],["Argentina",158],["Switzerland",166],["Japan",213],["China",229],["UAE",257],["South Africa",282]])assert.equal(liveSc.travelRoute(name,"standard").minutes,standard);
+assert.equal(liveSc.travelRoute("constructor","standard"),null);assert.equal(liveSc.travelRoute("Mexico","unknown"),null);
+const routeSettings={...liveSc.settings(),travel:"standard",rehabMinutes:30};
+assert.deepEqual(liveSc.travelOpportunities(now,now+H,routeSettings),[]);
+assert.deepEqual(liveSc.travelOpportunities(now,now+2*H,routeSettings).map(x=>x.destination),["Mexico","Cayman Islands","Canada"]);
+assert.equal(liveSc.travelOpportunities(now,now+24*H,routeSettings).length,11);
+assert.equal(liveSc.travelOpportunities(now,Infinity,routeSettings).length,0);
+liveApi.state.data.travel.travel={destination:"Switzerland",time_left:5400};
+for(const p of [0,1,2,3,4,5]){liveApi.state.data.icons.icons={addiction:{description:"Battle stats reduced by "+p+"% due to addiction"}};const rows=liveRows();assert.equal(rows.some(x=>x.id==="live-switzerland-rehab"),p>=3);assert.ok(rows.some(x=>x.railReturnForecast));}
+console.log("Eleven destination timing estimates, conservative fit, generic return, and preventive rehab threshold passed.");

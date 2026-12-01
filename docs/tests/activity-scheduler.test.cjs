@@ -74,5 +74,8 @@ api.state.data={bars:{bars:{chain:{current:20,timeout:0,cooldown:3600}}}};api.st
 assert.equal(scheduler.externalEvents(now)[0].end,now+H);assert.equal(scheduler.externalEvents(now+6*60000).length,0);
 console.log("Active chain Agenda-only, explicit cooldown bar, freshness and contradictory/unknown payload refusal passed.");
 
-for(const p of [0,1,2,3]){const h=scheduler.addiction(true,["Reduced by "+p+"% due to addiction"],scheduler.settings(),war);assert.equal(scheduler.rehabWindow({now,health:h,manual:[],travelAvailable:true}),null);}
-const four=scheduler.addiction(true,["Reduced by 4% due to addiction"],scheduler.settings());assert.equal(four.level,"preferred");assert.ok(scheduler.rehabWindow({now,health:four,manual:[],travelAvailable:true}));
+for(const p of [0,1,2]){const h=scheduler.addiction(true,["Reduced by "+p+"% due to addiction"],scheduler.settings(),war);assert.equal(scheduler.rehabWindow({now,health:h,manual:[],travelAvailable:true}),null);}
+const four=scheduler.addiction(true,["Reduced by 4% due to addiction"],scheduler.settings());assert.equal(four.level,"recommended");assert.ok(scheduler.rehabWindow({now,health:four,manual:[],travelAvailable:true}));
+
+const three=scheduler.addiction(true,["Reduced by 3% due to addiction"],scheduler.settings());assert.equal(three.level,"preferred");assert.ok(scheduler.rehabWindow({now,health:three,manual:[],travelAvailable:true}));
+const legacy=scheduler.addiction(true,["Reduced by 3% due to addiction"],{...scheduler.settings(),preferred:4,recommended:5,restrict:5});assert.equal(legacy.level,"preferred");

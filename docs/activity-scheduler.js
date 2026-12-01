@@ -2,8 +2,35 @@
 // TORN shared, read-only activity scheduling. All persisted dates are UTC ms.
 const tornActivityScheduler=(()=>{
   const H=3600000,D=24*H, W=7*D;
-  const defaults={preferred:4,recommended:5,restrict:5,prewar:4,travel:"standard",rehabMinutes:30,rehabSessions:1,sharedBudget:false,warReserve:0,rehabReserve:0,view:"agenda"};
+  const defaults={preferred:3,recommended:4,restrict:5,prewar:3,travel:"standard",rehabMinutes:30,rehabSessions:1,sharedBudget:false,warReserve:0,rehabReserve:0,view:"agenda"};
+  // No-book one-way durations in minutes: official Travel table,
+  // https://wiki.torn.com/wiki/Traveling (reviewed 2026-11-30).
+  const routeRows=[
+    ["Mexico",24,17,12,7,6500],["Cayman Islands",33,23,17,10,10000],["Canada",39,27,19,12,9000],
+    ["Hawaii",127,89,63,38,11000],["United Kingdom",151,106,75,45,18000],["Argentina",158,111,79,47,21000],
+    ["Switzerland",166,116,83,50,27000],["Japan",213,149,107,64,32000],["China",229,160,114,69,35000],
+    ["United Arab Emirates",257,180,128,77,32000],["South Africa",282,197,141,85,40000]
+  ];
+  const travelModes=["standard","airstrip","wlt","business"];
   const travelTimes={standard:166,airstrip:116,wlt:83,business:50};
+  function travelRoute(destination,mode){
+    if(typeof destination!=="string"||!travelModes.includes(mode))return null;
+    const name=destination.trim().toLowerCase(),aliases={uk:"united kingdom","great britain":"united kingdom",uae:"united arab emirates"};
+    const row=routeRows.find(r=>r[0].toLowerCase()===(Object.hasOwn(aliases,name)?aliases[name]:name));
+    if(!row)return null;
+    const minutes=row[1+travelModes.indexOf(mode)];
+    return {destination:row[0],minutes,standardFare:row[5],mode,estimated:true};
+  }
+  // A fit is timing-only, never proof of travel eligibility or profit.
+  // 3% flight allowance, two display minutes, existing scheduling margin.
+  function travelOpportunities(now,deadline,s=settings()){
+    if(!Number.isFinite(now)||!Number.isFinite(deadline)||deadline<=now||!Number.isFinite(s.rehabMinutes)||s.rehabMinutes<15||s.rehabMinutes>180)return [];
+    return routeRows.map(row=>{
+      const route=travelRoute(row[0],s.travel);if(!route)return null;
+      const duration=(Math.ceil(2*route.minutes*1.03)+s.rehabMinutes)*60000;
+      return {...route,duration,returnBy:now+duration,slack:deadline-now-duration};
+    }).filter(x=>x&&x.slack>=0).sort((a,b)=>a.duration-b.duration);
+  }
   const kinds={training:"Training",rehab:"Rehab",travel:"Travel",war:"War",chain:"Chain",oc:"Organized crime",racing:"Racing",education:"Education",event:"Event",personal:"Personal",health:"Health",collection:"Collection"};
   const esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const owner=()=>String(tornGuideApi.state.identity?.id??"guest");
@@ -13,7 +40,7 @@ const tornActivityScheduler=(()=>{
   const write=(name,value)=>{if(journalHeld())return false;try{if(typeof tornAccountStorage!=="undefined")tornAccountStorage.trackedWrite(localStorage,owner(),key(name),JSON.stringify(value));else localStorage.setItem(key(name),JSON.stringify(value));return true;}catch{return false;}};
   const bounded=(n,lo,hi,fallback)=>n!=null&&Number.isFinite(Number(n))?Math.max(lo,Math.min(hi,Number(n))):fallback;
   function settings(){
-    const s=read("settings",{}),p=bounded(s.preferred,0,9,defaults.preferred),r=bounded(s.recommended,p,9,Math.max(p,defaults.recommended));
+    const s=read("settings",{}),p=3,r=bounded(s.recommended,p,9,Math.max(p,defaults.recommended));
     return {...defaults,preferred:p,recommended:r,restrict:bounded(s.restrict,r,9,Math.max(r,defaults.restrict)),prewar:bounded(s.prewar,0,9,defaults.prewar),
       travel:Object.hasOwn(travelTimes,s.travel)?s.travel:defaults.travel,rehabMinutes:bounded(s.rehabMinutes,15,180,30),rehabSessions:Math.round(bounded(s.rehabSessions,1,100,1)),
       sharedBudget:s.sharedBudget===true,warReserve:bounded(s.warReserve,0,1e12,0),rehabReserve:bounded(s.rehabReserve,0,1e12,0),view:["agenda","timeline","week","month"].includes(s.view)?s.view:"agenda"};
@@ -68,12 +95,12 @@ const tornActivityScheduler=(()=>{
     const relevant=iconTexts.filter(x=>/addict/i.test(x));
     const values=relevant.map(x=>x.match(/(?:reduced by|reduction of|[-−])\s*(\d+(?:\.\d+)?)\s*%/i)?.[1]).filter(x=>x!=null).map(Number);
     const penalty=!iconFresh||relevant.length&&!values.length?null:values.length?Math.max(...values):0;
-    const prewar=war&&war.phase!=="active"&&penalty!=null&&penalty>=4&&penalty>s.prewar;
-    const level=penalty==null?"unknown":penalty>=s.restrict?"restricted":penalty>=Math.max(4,s.recommended)||prewar?"recommended":penalty>=Math.max(4,s.preferred)?"preferred":"normal";
+    const prewar=war&&war.phase!=="active"&&penalty!=null&&penalty>=3&&penalty>s.prewar;
+    const level=penalty==null?"unknown":penalty>=s.restrict?"restricted":penalty>=Math.max(3,s.recommended)||prewar?"recommended":penalty>=3?"preferred":"normal";
     return {penalty,level,prewar:!!prewar,blockDrugs:level==="restricted"};
   }
   function budget(remaining,s,war,health){
-    const warReserve=s.sharedBudget&&war?s.warReserve:0,rehabReserve=s.sharedBudget&&health&&health.penalty>=4&&["preferred","recommended","restricted"].includes(health.level)?Math.max(s.rehabReserve,rehabEstimate(s,health)):0;
+    const warReserve=s.sharedBudget&&war?s.warReserve:0,rehabReserve=s.sharedBudget&&health&&health.penalty>=3&&["preferred","recommended","restricted"].includes(health.level)?Math.max(s.rehabReserve,rehabEstimate(s,health)):0;
     return {remaining,warReserve,rehabReserve,training:remaining==null?null:Math.max(0,remaining-warReserve-rehabReserve),shortfall:remaining!=null&&warReserve+rehabReserve>remaining};
   }
   // Historical payment amounts are estimates, not measured current AP.
@@ -119,7 +146,7 @@ const tornActivityScheduler=(()=>{
       drugClear&&["xanax","ecstasy"].includes(step.type)&&Math.max(due,now)+(step.type==="xanax"?xanaxMs:Math.max(4*H,(step.after?.drug??0)*1000))>deadline));
   }
   function rehabWindow({now=Date.now(),health,war,manual=events(),actions=[],drugReady=null,s=settings(),travelAvailable=false}={}){
-    if(!health||!Number.isFinite(health.penalty)||health.penalty<4||!["preferred","recommended","restricted"].includes(health.level)||!travelAvailable||war&&war.phase!=="upcoming")return null;
+    if(!health||!Number.isFinite(health.penalty)||health.penalty<3||!["preferred","recommended","restricted"].includes(health.level)||!travelAvailable||war&&war.phase!=="upcoming")return null;
     const duration=rehabDuration(s),end=Math.min(now+W,war?.cutoff??Infinity),estimate=rehabCostEstimate(s,health,now);
     const busy=manual.filter(x=>x.blocking&&x.end>now);
     const fits=(start,finish)=>finish<=end&&!busy.some(x=>start<x.end&&finish>x.start);
@@ -668,7 +695,8 @@ const tornActivityScheduler=(()=>{
     if(profileFresh&&profileStamp>=stamp&&["okay","ok"].includes(profileState))return {suppressProposal:false,suppressFlight:true,rows:[]};
     const reportedFlight=(remaining===null||Number.isFinite(remaining)&&remaining>0)&&Number.isFinite(arrival)&&arrival>stamp;
     const flying=reportedFlight&&arrival>now,awaiting=reportedFlight&&arrival<=now;
-    const abroad=remaining===0&&profileFresh&&profileState==="abroad"&&normalized==="switzerland"&&now-stamp<=15*60000;
+    const route=travelRoute(country,s.travel);
+    const abroad=remaining===0&&profileFresh&&profileState==="abroad"&&route!==null&&now-stamp<=15*60000;
     if(!flying&&!abroad&&!awaiting)return null;
     const known=normalized==="torn"?"Torn":Object.hasOwn(railFlags,normalized)?country:null;
     const stale=now-stamp>15*60000||state.cachedSources?.travel===true;
@@ -679,15 +707,15 @@ const tornActivityScheduler=(()=>{
     const iconUsable=icons&&iconStamp>0&&iconStamp<=now+1000&&now-iconStamp<=4*H&&!state.errors?.icons;
     const texts=iconUsable?Object.values(icons).map(x=>typeof x==="string"?x:[x?.title,x?.name,x?.description,x?.text].filter(Boolean).join(" ")):[];
     const penalty=iconUsable?addiction(true,texts,s).penalty:null;
-    if(normalized==="switzerland"&&(flying||abroad)){
-      const needsRehab=Number.isFinite(penalty)&&penalty>=4;
-      const land=flying?arrival:now,rehabAt=land+60000,returnStart=land+120000,minutes=travelTimes[s.travel];
+    if(route&&(flying||abroad)){
+      const swiss=route.destination==="Switzerland",needsRehab=swiss&&Number.isFinite(penalty)&&penalty>=3;
+      const land=flying?arrival:now,rehabAt=land+60000,returnStart=land+120000,minutes=route.minutes;
       if(Number.isFinite(minutes)){
         const tripEnd=returnStart+Math.floor(Math.ceil(2*minutes*1.03)/2)*60000;
-        const stop={arrival:land,rehabAt,returnStart,tripEnd,reservedUntil:tripEnd,live:true,abroad,penalty,needsRehab,stale:stale||now-iconStamp>15*60000||state.cachedSources?.icons===true};
+        const stop={arrival:land,rehabAt,returnStart,tripEnd,reservedUntil:tripEnd,live:true,abroad,destination:route.destination,penalty,needsRehab,stale:stale||(swiss&&(now-iconStamp>15*60000||state.cachedSources?.icons===true))};
         const source="Forecast · manual actions only";
-        rows.push({id:needsRehab?"live-switzerland-rehab":"live-switzerland-shopping",kind:needsRehab?"rehab":"travel",title:needsRehab?"Rehab & stock up":"Stock up / return",start:rehabAt,end:rehabAt,railBar:false,railRehabStop:stop,source,stale:stop.stale},
-          {id:"live-switzerland-return",kind:"travel",title:"Fly to Torn",start:returnStart,end:tripEnd,railBar:true,railColor:"flight",railGuideSide:"left",source,detail:"Return estimate using configured "+s.travel+" travel mode",railReturnMode:s.travel,stale:stop.stale});
+        rows.push({id:needsRehab?"live-switzerland-rehab":swiss?"live-switzerland-shopping":"live-travel-shopping",kind:needsRehab?"rehab":"travel",title:needsRehab?"Rehab & stock up":"Stock up / return",start:rehabAt,end:rehabAt,railBar:false,railRehabStop:stop,source,stale:stop.stale},
+          {id:swiss?"live-switzerland-return":"live-travel-return",kind:"travel",title:"Fly to Torn",start:returnStart,end:tripEnd,railBar:true,railColor:"flight",railGuideSide:"left",source,detail:"Return estimate using configured "+s.travel+" travel mode",railReturnMode:s.travel,railReturnForecast:true,stale:stop.stale});
       }
     }
     if(awaiting)rows.push({id:"live-flight-verify",kind:"travel",title:"Verify arrival",start:now,end:now,railBar:false,source:"Cached travel countdown expired",stale:true});
@@ -699,7 +727,7 @@ const tornActivityScheduler=(()=>{
     if(!state.identity?.id||war?.stale)return null;
     const raw=state.data?.profile,profile=raw?.profile??raw;
     if(/hospital|jail/i.test(String(profile?.status?.state??"")))return null;
-    const live=railLiveTravel(state,now),home=live?.rows.find(e=>e.id==="live-switzerland-return")??live?.rows.find(e=>e.id==="api-flight"&&e.title==="Fly to Torn");
+    const live=railLiveTravel(state,now),home=live?.rows.find(e=>e.railReturnForecast)??live?.rows.find(e=>e.id==="api-flight"&&e.title==="Fly to Torn");
     if(!home||!Number.isFinite(home.end)||home.end<=now||home.end>now+W)return null;
     const limit=limits({war,manual,now:home.end});
     if(limit.blocked)return null;
@@ -923,7 +951,7 @@ const tornActivityScheduler=(()=>{
       if(e.railRehabStop){
         const s=e.railRehabStop;
         return '<div class="rail-popup-heading">'+(s.needsRehab===false?"Stock up / return":"Rehab &amp; stock up")+'</div><div class="rail-cooldown-detail">'+
-          '<small>'+esc(s.abroad?"Already in Switzerland":time(s.arrival)+" · Arrive in Switzerland")+'</small>'+
+          '<small>'+esc(s.abroad?"Already in "+(s.destination??"Switzerland"):time(s.arrival)+" · Arrive in "+(s.destination??"Switzerland"))+'</small>'+
           '<small>'+esc(time(s.rehabAt)+(s.needsRehab===false?" · Review purchases":" · Rehab and purchase items"))+'</small>'+
           '<small>'+esc(time(s.returnStart)+" · Depart for Torn")+'</small>'+
           '<small>'+esc(time(s.tripEnd)+" · Estimated return")+'</small>'+
@@ -1016,7 +1044,7 @@ const tornActivityScheduler=(()=>{
     d.className="restock-settings-dialog activity-settings-dialog";
     const field=(label,k,min,max)=>'<label>'+label+' <input type="number" name="'+k+'" min="'+min+'" max="'+max+'" value="'+s[k]+'" required></label>';
     d.innerHTML='<form><header><h2>Activity scheduling</h2><button type="button" data-close aria-label="Close">×</button></header><div class="activity-settings-fields">'+
-      field("Rehab preferred (%)","preferred",0,9)+field("Rehab recommended (%)","recommended",0,9)+field("Restrict drugs (%)","restrict",0,9)+field("Pre-war penalty target (%)","prewar",0,9)+
+      field("Preventive rehab (%)","preferred",3,3)+field("Rehab recommended (%)","recommended",0,9)+field("Restrict drugs (%)","restrict",0,9)+field("Pre-war penalty target (%)","prewar",0,9)+
       '<label>Switzerland travel <select name="travel">'+Object.keys(travelTimes).map(k=>'<option value="'+k+'" '+(k===s.travel?"selected":"")+'>'+k+' ('+travelTimes[k]+' min each way)</option>').join("")+'</select></label>'+
       field("Rehab scheduling allowance (min)","rehabMinutes",15,180)+field("Estimated rehab sessions","rehabSessions",1,100)+
       '<label><input type="checkbox" name="sharedBudget" '+(s.sharedBudget?"checked":"")+'> Reserve war and rehab expenses from weekly training budget</label>'+
@@ -1050,5 +1078,5 @@ const tornActivityScheduler=(()=>{
       if(saveEvent({id:"manual-"+Date.now(),title:String(f.get("title")),kind:f.get("kind"),start,end,blocking:f.has("blocking")}))onChange();else e.target.querySelector('[role="status"]').textContent="Check the times and storage availability.";
     });
   }
-  return {settings,events,saveEvent,removeEvent,warWindow,warPreparation,addiction,addictionSnapshot,budget,rehabEstimate,rehabCostEstimate,rehabDuration,limits,conflicts,rehabWindow,rehabSnapshot,reconcileRehab,spendLedger,recordSpend,weeklySpend,activityFresh,externalEvents,warAttackSummary,schedule,timelineControlSettings,saveTimelineControls,timelineWindow,timelineLayout,renderTimeline,renderModeTimeline,tickTimeline,dailyItemValues,railCooldownCaps,railCooldownThreshold,railCooldownFill,railLiveTravel,trainingReturnWindow,trainingReturnInputs,railEvents,railLayout,railDescriptorLayout,railEdgeGuides,railDurationLabel,renderRailSchedule,timelineInteraction,render,settingsDialog,manualForm,expenseForm,wire,time,kinds};
+  return {settings,events,saveEvent,removeEvent,warWindow,warPreparation,addiction,addictionSnapshot,budget,rehabEstimate,rehabCostEstimate,rehabDuration,limits,conflicts,rehabWindow,rehabSnapshot,reconcileRehab,spendLedger,recordSpend,weeklySpend,activityFresh,externalEvents,warAttackSummary,schedule,timelineControlSettings,saveTimelineControls,timelineWindow,timelineLayout,renderTimeline,renderModeTimeline,tickTimeline,dailyItemValues,railCooldownCaps,railCooldownThreshold,railCooldownFill,railLiveTravel,travelRoute,travelOpportunities,trainingReturnWindow,trainingReturnInputs,railEvents,railLayout,railDescriptorLayout,railEdgeGuides,railDurationLabel,renderRailSchedule,timelineInteraction,render,settingsDialog,manualForm,expenseForm,wire,time,kinds};
 })();

@@ -1498,11 +1498,13 @@ const tornCrimeGuide = (() => {
     }
     if(home&&!race&&!war?.stale&&war?.phase!=="active"&&fresh("travel")&&Number(state.identity?.level??payload("profile","profile")?.level)>=15){
       const fit=raceKnown&&gap!==null&&gap>=tornActivityScheduler.rehabDuration(training.settings);
-      if(training.health.fresh&&training.health.penalty>=4&&(training.rehab||fit))
+      if(training.health.fresh&&training.health.penalty>=3&&(training.rehab||fit))
         candidates.push({id:"rehab-window",category:"travel",title:"Review Switzerland rehab",detail:(training.rehab?"Proposed window "+tornActivityScheduler.time(training.rehab.start):"Estimated round trip fits next commitment")+" · verify race status, cash and return margin.",link:"#calendar",status:"review",requiresHome:true});
-      if(interests.includes("Travel")&&(gap===null||gap>=60*60000)){
+      if(interests.includes("Travel")&&(gap===null||gap>0)){
         const xanax=count("Xanax","Drug"),needed=war?.active&&Number.isFinite(xanax)&&Number.isFinite(war.remaining)?Math.max(0,war.remaining-xanax):null;
-        candidates.push({id:"travel-review",category:"travel",title:needed>0?"Compare Xanax restock trip":"Compare merchandise travel routes",detail:window+" · verify race status, stock, prices, carrying capacity and return time; profit not verified.",link:"https://www.torn.com/travelagency.php",status:"review",requiresHome:true,interest:"Travel"});
+        const fits=tornActivityScheduler.travelOpportunities(now,deadline,training.settings);
+        const routeText=fits.length?"Timing fit: "+fits.map(x=>x.destination+" ("+Math.ceil(x.duration/60000)+" min)").join(", "):gap===null?"No verified deadline; compare manually":"No modeled round trip fits";
+        if(fits.length||gap===null)candidates.push({id:"travel-review",category:"travel",title:needed>0?"Compare Xanax restock trip":"Compare merchandise travel routes",detail:window+" · "+routeText+" · "+training.settings.travel+" estimate incl. scheduling margin; verify stock, cash, race status, capacity and profit. Not a recommendation for a specific item.",link:"https://www.torn.com/travelagency.php",status:"review",requiresHome:true,interest:"Travel"});
       }
     }
     if(home&&fresh("bars")&&interests.some(x=>["Crime","OC"].includes(x))&&Number(payload("bars","bars")?.nerve?.current)>0)
@@ -1516,8 +1518,8 @@ const tornCrimeGuide = (() => {
     if(model.mode==="war")return warCounter(model.war);
     if(model.mode==="training"&&!sessionDeadlineConflict(training.session,training.activity))return sessionPanel(p??{},training,names,fmt);
     if(model.mode==="travel"){
-      const trip=model.trip,stop=model.travel.rows.find(x=>x.railRehabStop),back=model.travel.rows.find(x=>x.id==="live-switzerland-return");
-      const flying=trip.id==="api-flight",due=flying?trip.end:null,status=flying?trip.title:trip.id==="live-flight-verify"?"Verify arrival":"In Switzerland";
+      const trip=model.trip,stop=model.travel.rows.find(x=>x.railRehabStop),back=model.travel.rows.find(x=>x.railReturnForecast);
+      const flying=trip.id==="api-flight",due=flying?trip.end:null,status=flying?trip.title:trip.id==="live-flight-verify"?"Verify arrival":"In "+(stop?.railRehabStop?.destination??"destination");
       const next=stop?(stop.railRehabStop.needsRehab===false?"Review purchases and return":"Rehab & stock up"):flying?"Verify arrival before acting":"Refresh travel status";
       return '<div class="growth-next-step" '+(due!==null?'data-action-due="'+due+'"':"")+'><small>Travel · '+esc(trip.source??"Verify status")+'</small><strong class="growth-next-clock growth-stage">'+esc(status)+'</strong><strong class="growth-next-clock" data-action-clock>'+esc(due===null?"Verify":tornTctClock.formatDuration((due-model.now)/1000))+'</strong><span>Next: '+esc(next)+'</span>'+(back?'<small>Estimated return: '+esc(tornActivityScheduler.time(back.end))+'</small>':"")+'<a href="#calendar">View itinerary</a></div>';
     }
