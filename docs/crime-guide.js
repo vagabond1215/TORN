@@ -511,7 +511,7 @@ const tornCrimeGuide = (() => {
     const recoveryHeld=trainingRecoveryHeld();
     if(recoveryHeld)inputs.criticalIssues.push("Restored training session held for manual review");
     const options={blockDrugs:blockDrugs||prefs.odRisk==="low",excludeOwned:excludeOwned(),skipPrograms:recoveryHeld||!!session||activity.blocked||inputs.criticalIssues.length>0,restockForecastDays:recEnabled.has("restock")?restockForecastDays:undefined,naturalOnly:prefs.priority!=="growth",
-      deadline:activity.deadline,requireDrugClear:warDeadline!==null&&activity.deadline===warDeadline,warXanaxSeconds:activity.war?Math.max(28800,activity.war.cd/1000):28800,reserveXanax:activity.war&&activity.war.cutoff<now+604800000?4:0,liveInputs:inputs};
+      deadline:activity.deadline,warStart:activity.war?.start??null,requireDrugClear:warDeadline!==null&&activity.deadline===warDeadline,warXanaxSeconds:activity.war?Math.max(28800,activity.war.cd/1000):28800,reserveXanax:activity.war&&activity.war.cutoff<now+604800000?4:0,liveInputs:inputs};
     return {now,prefs,settings,session,recoveryHeld,activity,health,iconFresh,addictionDebuff,highAddiction,enrolled,protectedEducation,educationRisk,blockDrugs,budget,reserves,options,inputs};
   }
   function recoveryPreview(stage,reviewed,attested,report,requested){
@@ -554,7 +554,7 @@ const tornCrimeGuide = (() => {
       // Stop the suffix at the first conflict rather than silently dropping
       // individual steps. A drug must clear before a war stacking cutoff.
       const cutoff=returnWindow.deadline,warCutoff=activity.war?.cutoff!=null&&activity.war.cutoff===cutoff;
-      const conflict=scheduled.findIndex(e=>e.start<returnWindow.at||cutoff!==null&&(e.start>=cutoff||warCutoff&&e.drugCooldownSeconds>0&&e.start+Math.max(e.drugCooldownSeconds*1000,e.action==="xanax"?Math.max(28800000,activity.war?.cd??0):14400000)>cutoff));
+      const conflict=scheduled.findIndex(e=>e.start<returnWindow.at||e.action==="refill"&&tornActivityScheduler.warRefillReserved(activity.war,e.start)||cutoff!==null&&(e.start>=cutoff||warCutoff&&e.drugCooldownSeconds>0&&e.start+Math.max(e.drugCooldownSeconds*1000,e.action==="xanax"?Math.max(28800000,activity.war?.cd??0):14400000)>cutoff));
       if(conflict>=0)scheduled=scheduled.slice(0,conflict);
       scheduled=scheduled.map(e=>({...e,source:"Post-travel training forecast",returnForecast:{at:returnWindow.at,owner:returnWindow.owner}}));
     }
@@ -822,6 +822,7 @@ const tornCrimeGuide = (() => {
     if(energyWarSettings().mode!=="off"&&factionId>0&&!inputs.sources.factionWars.ready)
       return {ready:false,label:"Refresh faction war schedule before starting",due:null};
     if(activity.blocked||program.deadline&&inputs.now>=program.deadline-60000)return {ready:false,label:"Scheduled activity prevents training",due:null};
+    if((program.cycleExecution??program.execution??[]).some(x=>x.type==="refill"&&tornActivityScheduler.warRefillReserved(activity.war,inputs.now+x.at*1000)))return {ready:false,label:"Refill reserved for war; refresh training plan",due:null};
     if(activity.deadline!=null&&activity.deadline<generated+program.horizonSeconds*1000+60000&&activity.deadline!==program.deadline)
       return {ready:false,label:"Activity deadline changed; refresh training plan",due:null};
     const e=projected.current,cap=projected.maximum,cost=Number(plan.gym?.energy)||10;
@@ -1181,7 +1182,7 @@ const tornCrimeGuide = (() => {
   }
   function growthPlanSequence(program){
     if(program?.source!=="optimal-budget"||!Array.isArray(program.sequence)||!program.sequence.length)return "";
-    const names={natural:"Natural Training",maxenergy:"Maximum Energy",mini:"Mini Jump",low:"Low-stat Jump",jump:"Happy Jump",maxhappy:"99k Happy Jump",custom:"Custom"};
+    const names={natural:"Natural Training",maxenergy:"Maximum Energy",mini:"Mini Jump",low:"Low-stat Jump",jump:"Happy Jump",maxhappy:"99k Happy Jump",custom:"Custom",prewarxanax:"Xanax Training",prewarrefill:"Refill Training"};
     const cycles=program.sequence.filter(cycle=>!cycle.partial),groups=[];
     if(!cycles.length)return "";
     for(const [i,cycle] of cycles.entries()){
@@ -1377,6 +1378,7 @@ const tornCrimeGuide = (() => {
     const used=refill?.[kind+"_refill_used"]??refill?.[kind]?.used;
     if(!stamp||state.errors?.refills||typeof used!=="boolean")return "";
     const day=Math.floor(now/86400000);
+    if(kind==="energy"&&!(used&&Math.floor(stamp/86400000)===day)&&tornActivityScheduler.warRefillReserved(currentActivityWar(now),now))return "Refill reserved for war";
     return used&&Math.floor(stamp/86400000)===day
       ?"Refill in "+tornTctClock.formatDuration(Math.ceil(((day+1)*86400000-now)/1000))
       :"Refill Available";
@@ -1388,7 +1390,8 @@ const tornCrimeGuide = (() => {
   let deadlineRetryAt=0,lastActivityState=null,lastRehabCheck=0,lastWarCheck=0;
   function sessionDeadlineConflict(session,activity,now=Date.now()){
     if(trainingRecoveryHeld()||!session||session.index>=session.actions.length)return false;
-    return activity.blocked||tornActivityScheduler.conflicts(sessionSchedule(session,now),activity.deadline,now,activity.war?.cutoff===activity.deadline,Math.max(28800000,activity.war?.cd??0));
+    const rows=sessionSchedule(session,now);
+    return activity.blocked||rows.some(x=>!x.done&&x.step.type==="refill"&&tornActivityScheduler.warRefillReserved(activity.war,x.due))||tornActivityScheduler.conflicts(rows,activity.deadline,now,activity.war?.cutoff===activity.deadline,Math.max(28800000,activity.war?.cd??0));
   }
   async function replanActivityConflict(view,session){
     if(trainingRecoveryHeld()||recoveryBusy||Date.now()<deadlineRetryAt)return;

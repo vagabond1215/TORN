@@ -64,6 +64,13 @@ const tornActivityScheduler=(()=>{
     const buffer=bounded(warSettings.lead,0,120,120)*60000,clear=war.start-buffer,cutoff=clear-4*cd;
     return {...war,cd,buffer,clear,cutoff,phase:now>=war.start?"active":now>=cutoff?"stacking":"upcoming"};
   }
+  // Reserve the daily energy refill on TCT dates touched by combat,
+  // not merely on the earlier stacking date. Unknown end is conservative.
+  function warRefillReserved(war,at){
+    if(!war||!Number.isFinite(war.start)||!Number.isFinite(at))return false;
+    const day=Math.floor(at/D)*D;
+    return day+D>war.start&&(!Number.isFinite(war.end)||war.end<=war.start||day<war.end);
+  }
   // A shared, pure projection for Energy and Calendar. Held Energy is not
   // evidence of how many Xanax were taken. Only future doses are forecast.
   function warPreparation(war,live,held,avoidDrugs=false,now=Date.now()){
@@ -1077,5 +1084,5 @@ const tornActivityScheduler=(()=>{
       if(saveEvent({id:"manual-"+Date.now(),title:String(f.get("title")),kind:f.get("kind"),start,end,blocking:f.has("blocking")}))onChange();else e.target.querySelector('[role="status"]').textContent="Check the times and storage availability.";
     });
   }
-  return {settings,events,saveEvent,removeEvent,warWindow,warPreparation,addiction,addictionSnapshot,budget,rehabEstimate,rehabCostEstimate,rehabDuration,limits,conflicts,rehabWindow,rehabSnapshot,reconcileRehab,spendLedger,recordSpend,weeklySpend,activityFresh,externalEvents,warAttackSummary,schedule,timelineControlSettings,saveTimelineControls,timelineWindow,timelineLayout,renderTimeline,renderModeTimeline,tickTimeline,dailyItemValues,railCooldownCaps,railCooldownThreshold,railCooldownFill,railLiveTravel,travelRoute,travelOpportunities,trainingReturnWindow,trainingReturnInputs,railEvents,railLayout,railDescriptorLayout,railEdgeGuides,railDurationLabel,renderRailSchedule,timelineInteraction,render,settingsDialog,manualForm,expenseForm,wire,time,kinds};
+  return {settings,events,saveEvent,removeEvent,warWindow,warRefillReserved,warPreparation,addiction,addictionSnapshot,budget,rehabEstimate,rehabCostEstimate,rehabDuration,limits,conflicts,rehabWindow,rehabSnapshot,reconcileRehab,spendLedger,recordSpend,weeklySpend,activityFresh,externalEvents,warAttackSummary,schedule,timelineControlSettings,saveTimelineControls,timelineWindow,timelineLayout,renderTimeline,renderModeTimeline,tickTimeline,dailyItemValues,railCooldownCaps,railCooldownThreshold,railCooldownFill,railLiveTravel,travelRoute,travelOpportunities,trainingReturnWindow,trainingReturnInputs,railEvents,railLayout,railDescriptorLayout,railEdgeGuides,railDurationLabel,renderRailSchedule,timelineInteraction,render,settingsDialog,manualForm,expenseForm,wire,time,kinds};
 })();

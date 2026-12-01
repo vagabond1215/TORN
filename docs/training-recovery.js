@@ -18,7 +18,7 @@ const tornTrainingRecovery=(()=>{
   const seconds=x=>num(x,0,maxSeconds);
   const stat=x=>num(x,0,1e24);
   const amount=x=>num(x,0,Number.MAX_SAFE_INTEGER);
-  const templates={natural:"Natural training",maxenergy:"Maximum Energy",mini:"Mini jump",low:"Low-stat jump",jump:"Happy jump",maxhappy:"99k Happy jump",custom:"Custom"};
+  const templates={natural:"Natural training",maxenergy:"Maximum Energy",mini:"Mini jump",low:"Low-stat jump",jump:"Happy jump",maxhappy:"99k Happy jump",custom:"Custom",prewarxanax:"Xanax Training",prewarrefill:"Refill Training"};
   const names={strength:"Strength",defense:"Defense",speed:"Speed",dexterity:"Dexterity"};
   const actionTypes=["xanax","ecstasy","candy","dvd","train","refill","externalHappy"],costTypes=actionTypes.filter(x=>x!=="train");
   const costs=x=>shape(x,costTypes)&&Object.values(x).every(n=>int(n,0,1e7));

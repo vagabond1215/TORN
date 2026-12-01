@@ -15,6 +15,11 @@ const tornTrainSequence=(()=>{
     maxhappy:()=>[...jumpStart(),make("externalHappy"),make("ecstasy"),make("train"),make("refill"),make("train")],
     custom:()=>[make("train")]
   };
+  // Short, complete live cycles; not selectable comparison templates.
+  const prewarCycles=[["prewarxanax","Xanax Training"],["prewarrefill","Refill Training"]];
+  const prewarActions=id=>id==="prewarxanax"?[make("train"),make("xanax"),make("train")]:id==="prewarrefill"?[make("train"),make("refill"),make("train")]:null;
+  const liveCycleLabel=id=>templates.find(x=>x[0]===id)?.[2]??prewarCycles.find(x=>x[0]===id)?.[1]??id;
+  const refillReserved=(day,fromDay)=>Number.isInteger(fromDay)&&day>=fromDay;
   const recurringTemplates=new Set(["maxenergy","mini","low"]);
   const templates=[["natural","NAT","Natural training"],["maxenergy","MAX E","Maximum Energy"],["mini","MINI","Mini jump"],["low","LOW#","Low-stat jump"],["jump","HJ","Happy jump"],["maxhappy","99k","99k Happy jump"],["custom","CUSTOM","Custom"]];
   const midnightJumps=new Set(["low","mini","maxenergy","jump","maxhappy"]);
@@ -451,6 +456,9 @@ const tornTrainSequence=(()=>{
         if(a.when==="drug"&&beforeXanax&&!waitFor(v.drug,"Drug cooldown before Xanax"))return false;
       }
       if(type==="refill"){
+        if(refillReserved(tornDay(),cfg.reserveRefillFromDay)){
+          notices.push({index:i,text:"Refill reserved for war."});return true;
+        }
         const used=v.days.has(tornDay());
         if(used&&(boostedRefill||cfg.skipUsedRefill)){
           notices.push({index:i,text:boostedRefill?"Refill skipped: already used today. Train before Happiness resets.":"Refill skipped: already used today."});
@@ -461,6 +469,7 @@ const tornTrainSequence=(()=>{
           return true;
         }
         if(used&&!waitFor((tornDay()+1)*86400-cfg.tornClockMin*60-v.time,"Daily points refill"))return false;
+        if(refillReserved(tornDay(),cfg.reserveRefillFromDay))return true;
         if(v.energy>=eCap){
           notices.push({index:i,text:"Refill skipped: Energy regenerated to full while waiting."});
           return true;
@@ -641,10 +650,10 @@ const tornTrainSequence=(()=>{
     return log.flatMap((entry,i)=>{
       while(index+1<boundaries.length&&boundaries[index+1].logStart<=i)index++;
       if(entry.type==="happyReset")return [];
-      const cycle=boundaries[index],template=cycle&&templates.find(x=>x[0]===cycle.id);
+      const cycle=boundaries[index];
       // A tail action outside a completed cycle must not inherit its label.
-      if(!cycle||!template||!Number.isFinite(cycle.at)||entry.end.time>cycle.at)return [null];
-      return [{key:"forecast-"+index,label:template[0]==="maxenergy"?"Max E":template[2]}];
+      if(!cycle||!Number.isFinite(cycle.at)||entry.end.time>cycle.at)return [null];
+      return [{key:"forecast-"+index,label:cycle.id==="maxenergy"?"Max E":liveCycleLabel(cycle.id)}];
     });
   }
   function weeklyPrograms(context,budget,risk,options={}){
@@ -665,9 +674,14 @@ const tornTrainSequence=(()=>{
       const pointsHeld=live?.points??0,reserveXanax=Math.max(0,Number(options.reserveXanax)||0);
       const purchases=trainingPurchases(pointsHeld,{reserveXanax});
       const cashCost=(result,engine)=>excludeOwned?purchases(result.costs).cost:engine?engine.finish([],{tail:false}).money:result.money;
-      const actionsFor=id=>id==="natural"?cycleActions("natural"):editedPlans.has(id)?steps[id]:cycleActions(id);
+      const actionsFor=id=>prewarActions(id)??(id==="natural"?cycleActions("natural"):editedPlans.has(id)?steps[id]:cycleActions(id));
       const ids=templates.map(([id])=>id).filter(id=>id==="natural"||!options.naturalOnly&&!excludedPlans.budget.has(id)&&(id!=="custom"||editedPlans.has(id))&&actionsFor(id).length&&!actionsFor(id).some(x=>options.blockDrugs&&["xanax","ecstasy"].includes(x.type)||x.type==="dvd"&&id!=="jump"||x.type==="externalHappy"&&id!=="maxhappy"));
-      const projection={actionsFor,respectOffset:false,fullCyclesOnly:true,refillUsedToday:live?live.refillUsed!==false:energyRefillUsedToday(now),skipUsedRefill:true,requireDrugClear,warXanaxSeconds:options.warXanaxSeconds??28800,partialBudget:cash,partialOptions:{priceOf:cashCost,blockDrugs:!!options.blockDrugs}};
+      if(requireDrugClear&&!options.naturalOnly){
+        if(!options.blockDrugs)ids.push("prewarxanax");
+        ids.push("prewarrefill");
+      }
+      const reserveRefillFromDay=Number.isFinite(options.warStart)?Math.floor(options.warStart/86400000)-Math.floor(now.getTime()/86400000):null;
+      const projection={actionsFor,respectOffset:false,fullCyclesOnly:true,reserveRefillFromDay,refillUsedToday:live?live.refillUsed!==false:energyRefillUsedToday(now),skipUsedRefill:true,requireDrugClear,warXanaxSeconds:options.warXanaxSeconds??28800,partialBudget:cash,partialOptions:{priceOf:cashCost,blockDrugs:!!options.blockDrugs}};
       const natural=mixedProjection(["natural"],end,{...projection,repeatLast:true});
       const candidates=ids.map(id=>id==="natural"?{id,data:natural}:{id});
       const proposal=ids.length===1?{data:natural}:optimizeChart(candidates,48,end,cash,[],{projection,priceOf:cashCost,minDepth:Math.max(4,Math.ceil(end/18000)),finishWindow:false});
@@ -679,7 +693,7 @@ const tornTrainSequence=(()=>{
       if(!first||!firstData)return [];
       const cycleExecution=trainingExecution(firstData.log),execution=trainingExecution(data.log);
       if(!cycleExecution.some(x=>x.type==="train"&&x.energy>0))return [];
-      const id=first.id,label=templates.find(x=>x[0]===id)?.[2]??id;
+      const id=first.id,label=liveCycleLabel(id);
       const selected={id,label,source:options.naturalOnly?"natural":"optimal-budget",sequence,gain:data.gain,money:data.money,cashCost:cashCost(data),excludeOwned,used:data.used,costs:data.costs,cycles:data.segments.length,drugRisk:firstData.costs.xanax+firstData.costs.ecstasy>0,startEnergy:"current",generatedAt:now.getTime(),horizonSeconds:end,forecastSeconds:data.elapsed,deadline:bounded?deadline:null,execution,cycleExecution,cycleSpend:cashCost(firstData),timing:{xanaxCD:Math.round(p.xanaxCDMin*60),ecstasyCD:Math.round(p.ecstasyCDMin*60),boosterCap:p.boosterCapH*3600,candyCD:Math.round(1800*p.candyCDMultiplier),dvdCD:Math.round(21600*p.dvdCDMultiplier)}};
       // Transient calendar metadata, outside the persisted action schema.
       selected.calendarCandy=data.log.filter(x=>x.type!=="happyReset").map(x=>x.calendarCandy??null);
@@ -732,7 +746,7 @@ const tornTrainSequence=(()=>{
       if(options.blockDrugs&&remaining.some(x=>["xanax","ecstasy"].includes(x.type)))return {error:"Drug restriction active"};
       const clockMin=now.getUTCHours()*60+now.getUTCMinutes()+now.getUTCSeconds()/60;
       const drugMin=live?live.drug/60:Math.max(0,cd.drug-elapsed,((session.drugUntil||0)-now)/60000),boosterMin=live?live.booster/60:Math.max(0,cd.booster-elapsed,((session.boosterUntil||0)-now)/60000);
-      const cfg={hours:Math.min(336,Math.max(24,((remaining.at(-1)?.at??0)-(remaining[0]?.at??0))/3600+48)),startEnergy:"current",autoWait:true,startDrugMin:drugMin,startBoosterMin:boosterMin,boosterCapH:detectedBoosterCap()??(live?24:manualBoosterCap),tornClockMin:clockMin,resetAfterSec:900-(now.getUTCMinutes()%15*60+now.getUTCSeconds()),refillUsedToday:live?live.refillUsed:session.refillDay===Math.floor(now/86400000)||energyRefillUsedToday(now)};
+      const cfg={reserveRefillFromDay:Number.isFinite(options.warStart)?Math.floor(options.warStart/86400000)-Math.floor(now.getTime()/86400000):null,hours:Math.min(336,Math.max(24,((remaining.at(-1)?.at??0)-(remaining[0]?.at??0))/3600+48)),startEnergy:"current",autoWait:true,startDrugMin:drugMin,startBoosterMin:boosterMin,boosterCapH:detectedBoosterCap()??(live?24:manualBoosterCap),tornClockMin:clockMin,resetAfterSec:900-(now.getUTCMinutes()%15*60+now.getUTCSeconds()),refillUsedToday:live?live.refillUsed:session.refillDay===Math.floor(now/86400000)||energyRefillUsedToday(now)};
       const engine=createEngine(cfg),v=engine.state,executed=[];
       for(let i=0;i<remaining.length;i++){
         const row=remaining[i],next=remaining[i+1],type=row.type;
@@ -750,7 +764,9 @@ const tornTrainSequence=(()=>{
         const a=make(type,Math.max(1,Math.floor(Number(row.quantity)||1)));
         if(type==="candy")a.candyHappy="any";
         if(type==="train"&&Number(row.energy)>0)a.energyLimit=Number(row.energy);
+        const beforeRefill=v.costs.refill;
         if(!engine.execute(a,i,{beforeEcstasy:next?.type==="ecstasy",beforeXanax:next?.type==="xanax"}))return {error:v.errors[0]??"Remaining plan exceeds simulation window"};
+        if(type==="refill"&&v.costs.refill===beforeRefill)return {error:"Saved refill unavailable or reserved for war; review required"};
         executed.push(a);
       }
       const result=engine.finish(executed,{tail:false});
@@ -1039,6 +1055,7 @@ const tornTrainSequence=(()=>{
   // a zero/full starting balance. Explicit custom action lists stay literal.
   function cycleStart(id,actions,engine,{adaptive=true,prepare=true,livePolicy=false}={}){
     const v=engine.state,stackPlan=id==="jump"||id==="maxhappy";
+    if(id==="prewarrefill"&&v.days.has(engine.tornDay())&&!engine.waitFor(engine.untilMidnight(),"Daily points refill",false))return null;
     if(adaptive&&!editedPlans.has(id)&&stackPlan){
       const leading=actions.findIndex(a=>a.type!=="xanax");
       if(leading>0){
@@ -1159,10 +1176,10 @@ const tornTrainSequence=(()=>{
     const data=engine.finish(list,{tail:false});
     return {...data,elapsed:v.time,offset,completed,segments,partialSegment,series:data.series.map(point=>({...point,h:point.h+offset/3600}))};
   }
-  function mixedProjection(sequence,end,{fill=false,actionsFor=id=>steps[id],respectOffset=true,allowPartialDvd=false,refillUsedToday=false,skipUsedRefill=false,matchTemplateStart=false,repeatLast=false,partialBudget=null,partialOptions={},fullCyclesOnly=false,requireDrugClear=false,warXanaxSeconds=28800}={}){
+  function mixedProjection(sequence,end,{fill=false,actionsFor=id=>steps[id],respectOffset=true,allowPartialDvd=false,refillUsedToday=false,skipUsedRefill=false,matchTemplateStart=false,repeatLast=false,partialBudget=null,partialOptions={},fullCyclesOnly=false,requireDrugClear=false,warXanaxSeconds=28800,reserveRefillFromDay=null}={}){
     const first=sequence[0],offset=respectOffset?Math.min(end,startingTime[first]??0):0;
     const clockSeconds=Math.round(p.tornClockMin*60)+offset;
-    const engine=createEngine({limitSeconds:end-offset,startEnergy:matchTemplateStart?startingEnergy[first]:ctx.comparisonPlanner&&!fullCyclesOnly?"full":"current",allowPartialDvd,skipUsedRefill,requireDrugClear,warXanaxSeconds,
+    const engine=createEngine({limitSeconds:end-offset,startEnergy:matchTemplateStart?startingEnergy[first]:ctx.comparisonPlanner&&!fullCyclesOnly?"full":"current",allowPartialDvd,skipUsedRefill,requireDrugClear,warXanaxSeconds,reserveRefillFromDay,
       refillUsedToday:refillUsedToday&&clockSeconds<86400,
       startDrugMin:Math.max(0,p.startDrugMin-offset/60),startBoosterMin:Math.max(0,p.startBoosterMin-offset/60),
       tornClockMin:clockSeconds/60,resetAfterSec:900-clockSeconds%900});
@@ -1184,7 +1201,9 @@ const tornTrainSequence=(()=>{
         }else partialSegment=optimizePartialCycle(checkpoint,engine,offset,prefix,partialBudget,{allowXanax:actions.some(x=>x.type==="xanax"),...partialOptions});
         break;
       }
-      if(fullCyclesOnly&&v.used===checkpoint.used){
+      if(fullCyclesOnly&&(v.used===checkpoint.used||
+        id==="prewarrefill"&&v.costs.refill===checkpoint.costs.refill||
+        id==="prewarxanax"&&v.costs.xanax===checkpoint.costs.xanax)){
         if(prefix)engine.restore(prefix);
         break;
       }
