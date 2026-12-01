@@ -34,3 +34,9 @@ const program=plan.weeklyPrograms(ctx,0,"low",{liveInputs:inputs,naturalOnly:tru
 assert.ok(program);assert.equal(program.sequence.length,1);assert.equal(program.sequence[0].id,"natural");assert.equal(program.used,150);assert.equal(program.forecastSeconds,0);assert.ok(program.sequence.every(x=>!x.partial));assert.equal(program.execution.length,program.cycleExecution.length);
 assert.equal(program.calendarCycles.length,program.execution.length);
 console.log("Comparison-only natural/Xanax tail, full-cycle rollback, budget, cooldown, wait grouping and live program separation passed.");
+
+// A full initial bar is a zero-time completed NAT cycle, not a reason to
+// discard the regenerated Energy available at the comparison endpoint.
+const immediate=plan.projectCycles("natural",Infinity,{end:2*H,continuous:true,liveStart:true,partialBudget:0});
+assert.equal(immediate.segments.length,1);assert.equal(immediate.segments[0].at,0);assert.equal(immediate.elapsed,2*H);assert.equal(immediate.used,210);assert.ok(immediate.partialSegment?.comparisonOnly);assert.equal(immediate.costs.xanax,0);
+console.log("Immediate full natural cycle retains comparison-only endpoint Energy.");

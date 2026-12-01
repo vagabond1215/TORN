@@ -1135,9 +1135,15 @@ const tornTrainSequence=(()=>{
       completed++;
       segments.push({id,at:offset+v.time,start:offset+before,logStart,gain:v.stat-statBefore});
       if(continuous&&v.time===before){
-        // Instant actions still move forward in real time between repetitions.
+        if(v.time>=engine.limit)break;
+        // Natural training already waits for the next full bar in its own
+        // template. An external wait would bypass terminal filler on cutoff.
+        if(id==="natural"&&!editedPlans.has(id))continue;
+        const tail=cycleCheckpoint(v,offset,id),saved=Number.isFinite(end)?engine.snapshot():null;
         const delay=engine.fullEnergyDelay()||energyRules().minutes*60;
-        if(!engine.waitFor(delay,"Full Energy",false))break;
+        if(!engine.waitFor(delay,"Full Energy",false)){
+          partialSegment=optimizePartialCycle(tail,engine,offset,saved,partialBudget);break;
+        }
       }
       if(!continuous&&v.time===before&&completed<cycles&&v.energy<engine.gymCost&&list.some(step=>step.type==="train")){
         if(!engine.waitFor(engine.fullEnergyDelay(),"Full Energy",false))break;
@@ -1176,11 +1182,18 @@ const tornTrainSequence=(()=>{
         break;
       }
       segments.push({id,at:offset+v.time,start,logStart,gain:v.stat-before});
-      if(matchTemplateStart&&start===offset+v.time){
-        const delay=engine.fullEnergyDelay()||energyRules().minutes*60;
-        if(!engine.waitFor(delay,"Full Energy",false))break;
-      }
       if(!firstCycle){const snapshot=engine.finish(actions,{tail:false});firstCycle={...snapshot,costs:{...snapshot.costs},log:snapshot.log.slice()};}
+      if(matchTemplateStart&&start===offset+v.time){
+        if(v.time>=engine.limit)break;
+        if(id==="natural"&&!editedPlans.has(id))continue;
+        const tail=cycleCheckpoint(v,offset,id),saved=Number.isFinite(end)?engine.snapshot():null;
+        const delay=engine.fullEnergyDelay()||energyRules().minutes*60;
+        if(!engine.waitFor(delay,"Full Energy",false)){
+          if(fullCyclesOnly&&saved)engine.restore(saved);
+          else partialSegment=optimizePartialCycle(tail,engine,offset,saved,partialBudget,{allowXanax:actions.some(x=>x.type==="xanax"),...partialOptions});
+          break;
+        }
+      }
     }
     const cycleState=engine.finish(sequence.flatMap(actionsFor),{tail:false});
 
