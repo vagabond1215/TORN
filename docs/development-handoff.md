@@ -348,3 +348,7 @@ User clarified two policies: dedicated rehab trip recommendation/reserve begins 
 
 ### Training Program presentation restoration (2026-11-30)
 User requested original current/target build graphs, no Stats/Calendar shortcuts inside Training Program, and `Current weekly program:` heading without the repetitive seven-day/replanning footer. Shared build graph renderer now serves active and paused views; read-only owner-scoped observed build progress uses the same target math as existing optimizer without requiring training readiness or simulating missing stats. Keep explicit bounded deadline note when a program has one; no training execution, confirmation, persistence or API behavior changed. Focused adapted Energy and Build presentation fixtures passed; native visual acceptance pending. Cache tags refreshed.
+
+
+### Travel sub-bar icon refinement
+Replaced abstract upright travel status SVG with a right-facing swept-wing airplane outline, retaining existing currentColor, 18px viewport and status logic. No raster asset or external dependency. Adapted quick-status fixture passed; native visual check pending. Cache tag refreshed.

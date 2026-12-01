@@ -37,3 +37,12 @@ rows=t.quickStatusModel(state,health,now+16*60000);
 assert.equal(v("activity").tone,"stale");
 assert.ok(!/cached|refresh to verify/i.test(v("activity").tip));
 assert.ok(!/cached|refresh to verify/i.test(t.quickStatusModel({...state,errors:{}},health,now+16*60000).find(x=>x.id==="drug").tip));
+
+// The travel status uses a recognizable horizontal swept-wing aircraft.
+state.data.travel.travel={destination:"Switzerland",time_left:5400};
+const flightMarkup=t.quickLinks("home");
+const flightNode=flightMarkup.slice(flightMarkup.indexOf('data-quick-status="activity"'),flightMarkup.indexOf("</a>",flightMarkup.indexOf('data-quick-status="activity"')));
+assert.ok(flightNode.includes('data-status-icon="travel"'));
+assert.ok(flightNode.includes('<path d="M21.5 12c0-1.1-1.3-2-3-2H15L9 3H6.5L10 10H5L3.5 7H2l1.5 5L2 17h1.5L5 14h5l-3.5 7H9l6-7h3.5c1.7 0 3-.9 3-2Z"/>'));
+assert.ok(!flightNode.includes('M17 21v-8'));
+console.log("Replacement airplane SVG rendered in travel status.");
