@@ -21,10 +21,11 @@ const tornGuideApi=(()=>{
     honors:24*hrs,medals:24*hrs,honorCatalog:30*days,medalCatalog:30*days,gymCatalog:90*days, meritCatalog:30*days, stockCatalog:15*mins, educationCatalog:7*days, itemCatalog:15*mins, pointsCatalog:15*mins
   };
   const ROUTES={
-    home:["profile","icons","perks","gymCatalog","pointsCatalog","honors","medals","organizedcrime","skills","itemCatalog","bars","cooldowns","refills","money","networth","battlestats","workstats","gym","job","property","education","merits","meritCatalog","stocks","stockCatalog","missions","factionWars","travel","races"],
+    home:["profile","icons","perks","gymCatalog","pointsCatalog","honors","medals","organizedcrime","skills","itemCatalog","bars","cooldowns","refills","money","networth","battlestats","workstats","gym","job","property","education","educationCatalog","virus","merits","meritCatalog","stocks","stockCatalog","missions","factionWars","travel","races"],
     trainingProgress:["bars","cooldowns","battlestats","refills"],
     energy:["bars","cooldowns","refills","battlestats","gym","perks","icons","money","factionWars","profile","travel","itemCatalog","pointsCatalog","gymCatalog","education"],
     calendar:["bars","cooldowns","refills","battlestats","gym","perks","icons","money","factionWars","profile","travel","education","organizedcrime","virus","rehabStats","factionChain","races","calendarCatalog","calendar","itemCatalog","pointsCatalog","gymCatalog"],
+    actions:["bars","cooldowns","refills","battlestats","gym","perks","icons","money","factionWars","profile","travel","education","job","virus","organizedcrime","rehabStats","factionChain","races","itemCatalog","pointsCatalog","gymCatalog"],
     warProgress:["factionWars","factionChain","warAttacks","bars","cooldowns","icons"],
     warPreparation:["bars","cooldowns","icons","factionWars"],
     rehabProgress:["profile","icons","rehabStats","travel"],
@@ -609,7 +610,7 @@ const tornGuideApi=(()=>{
     const names=[...new Set([...(ROUTES[route]||ROUTES.home),...(includeStatus?ROUTES.quickStatus:[]),...meritKeys])].filter(name=>stale(name,force));
     const cats=route==="inventory"
       ?(category?[category]:Object.keys(state.inventory).filter(c=>inventoryTypes.includes(c)))
-      :(route==="energy"||route==="calendar")?["Candy","Drug","Booster"]:route==="warPreparation"?["Drug"]:(route==="niceRefresh"||route==="merits")?["Candy"]:route==="stats"?["Candy","Drug","Booster"]:route==="home"?["Candy","Drug","Alcohol","Tool","Enhancer","Booster","Energy Drink","Medical","Material","Supply Pack","Clothing","Defensive","Temporary","Other","Special","Flower"]:route==="crime"?["Tool","Enhancer","Material"]:[];
+      :(route==="energy"||route==="calendar"||route==="actions")?["Candy","Drug","Booster"]:route==="warPreparation"?["Drug"]:(route==="niceRefresh"||route==="merits")?["Candy"]:route==="stats"?["Candy","Drug","Booster"]:route==="home"?["Candy","Drug","Alcohol","Tool","Enhancer","Booster","Energy Drink","Medical","Material","Supply Pack","Clothing","Defensive","Temporary","Other","Special","Flower"]:route==="crime"?["Tool","Enhancer","Material"]:[];
     const selectedCats=cats.filter(cat=>inventoryTypes.includes(cat)&&stale("inventory:"+cat,force));
     if(!names.length&&!selectedCats.length)return {failures:0,requested:0,skipped:true};
     state.loading=true;announce();

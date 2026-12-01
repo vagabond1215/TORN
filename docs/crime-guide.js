@@ -617,7 +617,7 @@ const tornCrimeGuide = (() => {
       const gear=e.target.closest("[data-activity-settings]"),refresh=e.target.closest("[data-activity-refresh],[data-activity-war-refresh]"),rehab=e.target.closest("[data-activity-rehab]");
       if(gear){e.preventDefault();tornActivityScheduler.settingsDialog(()=>refreshActivityView(view),gear);return;}
       if(refresh&&!recoveryBusy){e.preventDefault();recoveryBusy=true;refresh.disabled=true;
-        Promise.resolve(tornGuideApi.loadPage(refresh.hasAttribute("data-activity-war-refresh")?"warProgress":"calendar",true)).catch(()=>{}).finally(()=>{recoveryBusy=false;refreshActivityView(view);});return;}
+        Promise.resolve(tornGuideApi.loadPage(refresh.hasAttribute("data-activity-war-refresh")?"warProgress":refresh.closest('[data-rec-group="consume"]')?"actions":"calendar",true)).catch(()=>{}).finally(()=>{recoveryBusy=false;refreshActivityView(view);});return;}
       if(rehab&&activityContext?.rehab&&!recoveryBusy){
         const r=activityContext.rehab,owner=recOwner;
         if(!tornActivityScheduler.rehabSnapshot()){
@@ -1512,7 +1512,41 @@ const tornCrimeGuide = (() => {
       unique.set(item.id,!home&&item.category==="collection"?{...item,status:"review",detail:item.detail+" · verify access from current location"}:item);
     }
     const rank=x=>x.status==="ready"?0:1;
-    return {mode,trip:trip??null,actions:[...unique.values()].sort((a,b)=>rank(a)-rank(b)||a.title.localeCompare(b.title))};
+    const priority=x=>x.category==="background"?x.priority:100;
+    return {mode,trip:trip??null,actions:[...unique.values()].sort((a,b)=>priority(a)-priority(b)||rank(a)-rank(b)||a.title.localeCompare(b.title))};
+  }
+  // Long-running background slots are independent of the selected Focus.
+  // A missing payload, expired timer or failed read is not proof of idleness.
+  function backgroundActions(state,now,education,health={},protectedEducation=false){
+    if(!state.identity?.id)return [];
+    const minute=60000,object=x=>x!==null&&typeof x==="object"&&!Array.isArray(x);
+    const fresh=(key,age)=>Number.isFinite(state.fetchedAt?.[key])&&state.fetchedAt[key]>0&&state.fetchedAt[key]<=now+1000&&now-state.fetchedAt[key]<=age&&!state.errors?.[key];
+    const slot=key=>{const root=state.data?.[key];return object(root)&&Object.hasOwn(root,key)?root[key]:undefined;};
+    const out=[],add=(id,title,detail,link,priority)=>out.push({id,category:"background",title,detail,link,status:"review",requiresHome:true,priority});
+    if(fresh("job",360*minute)&&slot("job")===null)
+      add("background-job","Get a job","Build working stats, income and job perks.","#jobs",0);
+    const edu=slot("education"),eduKnown=fresh("education",360*minute)&&object(edu)&&Array.isArray(edu.complete)&&Object.hasOwn(edu,"current");
+    const catalogKnown=education?.known&&Array.isArray(education.courses)&&education.courses.length>0&&fresh("educationCatalog",7*1440*minute);
+    const remaining=catalogKnown?education.courses.some(c=>!education.ids.has(String(c.id))):true;
+    if(eduKnown&&edu.current===null&&remaining){
+      const risky=!protectedEducation&&Number.isFinite(health.penalty)&&health.penalty>=5;
+      add("background-education",risky?"Rehab before starting education":"Start an education course",risky?"Reduce addiction first to protect course progress.":"Choose an available course and check prerequisites and cost.","#education",1);
+    }
+    // Course CMT1520 unlocks virus coding. Match the completed ID against
+    // the existing catalog, never infer unlock from absence of a timer.
+    const unlocked=eduKnown&&catalogKnown&&education.courses.some(c=>String(c.code??c.course_code??"").replace(/\s/g,"").toUpperCase()==="CMT1520"&&education.ids.has(String(c.id)));
+    const virus=slot("virus");
+    const ended=x=>object(x)&&typeof x.until==="number"&&Number.isSafeInteger(x.until)&&x.until>0&&x.until*1000<=now;
+    if(unlocked&&fresh("virus",15*minute)){
+      if(virus===null)add("background-virus","Start coding a virus","Use a computer or laptop to choose an unlocked virus.","#inventory",2);
+      else if(ended(virus))add("background-virus","Review finished virus","Check completion and start the next unlocked virus.","#inventory",2);
+    }
+    const money=slot("money");
+    if(fresh("money",15*minute)&&object(money)&&Object.hasOwn(money,"city_bank")){
+      if(money.city_bank===null)add("background-bank","Start a bank investment","Compare terms and invest only funds not needed for training, war or other commitments.","#money",3);
+      else if(ended(money.city_bank))add("background-bank","Collect / renew bank investment","Review matured funds, current rates and cash needs before reinvesting.","#money",3);
+    }
+    return out;
   }
   function actionModel(training,prefs,interests,items,count){
     const now=training.now,state=tornGuideApi.state,war=energyWarAdvice(training,now),travel=tornActivityScheduler.railLiveTravel(state,now,training.settings);
@@ -1526,7 +1560,7 @@ const tornCrimeGuide = (() => {
     const deadline=Math.min(war?.active?Infinity:training.activity.deadline??Infinity,nextTraining,nextWar,nextManual);
     const gap=Number.isFinite(deadline)?Math.max(0,deadline-now):null;
     const window=gap===null?"No verified next commitment":Math.floor(gap/60000)+" min before next commitment";
-    const candidates=[...items];
+    const candidates=[...items,...(home?backgroundActions(state,now,educationModel(),training.health,training.protectedEducation):[])];
     if(home&&raceKnown&&interests.includes("Racing")){
       if(race)candidates.push({id:"race-status",category:"racing",title:race.status==="open"?"Review scheduled race":"Race in progress",detail:"Check reported race timing and any travel conflict.",link:"#racing",status:"review",requiresHome:true});
       else if(war?.phase!=="active"&&(gap===null||gap>0))candidates.push({id:"race-review",category:"racing",title:"Review a race",detail:window+" · verify eligibility and finish time before joining.",link:"#racing",status:"review",requiresHome:true});
@@ -1561,7 +1595,10 @@ const tornCrimeGuide = (() => {
     return '<div class="growth-next-step"><small>Primary focus · '+esc(training.prefs.priority)+'</small><strong class="growth-stage">'+esc(training.activity.blocked?"Verify activity readiness":"Review available actions")+'</strong><small>'+esc(training.activity.blocked?training.activity.reason??"Activity is blocked":"Compatible actions are listed below; all gameplay remains manual.")+'</small></div>';
   }
   function actionCard(model,training){
-    return actionPrimary(model,training)+'<div class="action-opportunities"><strong>Also available / review</strong>'+(model.actions.length?'<ul class="crime-recommendations rec-advice">'+model.actions.map(x=>recItem(x.title,(x.status==="review"?"Review · ":"Ready · ")+x.detail,x.link)).join("")+'</ul>':'<p class="fine-print">No additional verified opportunities.</p>')+'</div>';
+    const priority=model.actions.filter(x=>x.category==="background"),other=model.actions.filter(x=>x.category!=="background");
+    const list=(items,plain=false)=>'<ul class="crime-recommendations rec-advice">'+items.map(x=>recItem(x.title,(plain?"":x.status==="review"?"Review · ":"Ready · ")+x.detail,x.link)).join("")+'</ul>';
+    return actionPrimary(model,training)+(priority.length?'<div class="action-opportunities"><strong>Priority activities</strong>'+list(priority,true)+'</div>':"")+
+      (other.length?'<div class="action-opportunities"><strong>Also available / review</strong>'+list(other)+'</div>':priority.length?"":'<div class="action-opportunities"><p class="fine-print">No additional verified opportunities.</p></div>');
   }
   function adviceSections(count,trainingRecommendation){
     const prefs=tornRoadmap.preferences(),activities=tornRoadmap.selectedStyles(),growth=prefs.priority==="growth",completion=prefs.priority==="completion",risk=prefs.risk;
