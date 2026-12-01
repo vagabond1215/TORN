@@ -289,27 +289,9 @@ const tornTrainSequence=(()=>{
   }
   // Official training-relevant book catalog. Effect-only API perks are
   // supported; ownership does not activate a simulated bonus.
-  const trainingBooks=[
-    ["Get Hard Or Go Home","+20% all gym gains",/get hard or go home|all gym gains.*20\s*%|20\s*%.*all gym gains/i],
-    ["Gym Grunting - Shouting To Success","+30% Strength gym gains",/gym grunting|strength gym gains.*30\s*%|30\s*%.*strength gym gains/i],
-    ["Self Defense In The Workplace","+30% Defense gym gains",/self defense in the workplace|defense gym gains.*30\s*%|30\s*%.*defense gym gains/i],
-    ["Speed 3 - The Rejected Script","+30% Speed gym gains",/speed 3.*rejected script|speed gym gains.*30\s*%|30\s*%.*speed gym gains/i],
-    ["Limbo Lovers 101","+30% Dexterity gym gains",/limbo lovers|dexterity gym gains.*30\s*%|30\s*%.*dexterity gym gains/i],
-    ["Higher Daddy, Higher!","+20% Energy regeneration",/higher daddy|energy regeneration.*20\s*%|20\s*%.*energy regeneration/i],
-    ["Ugly Energy","250 Energy cap and refill",/ugly energy|maximum energy.*250|energy.*refills.*100/i],
-    ["Because I'm Happy - The Pharrell Story","2× Happiness regeneration",/because i.m happy|doubles? happiness regeneration|100\s*%.*happiness regeneration/i],
-    ["Yes Please Diabetes","2× candy Happiness",/yes please diabetes|doubles? candy effects|100\s*%.*candy (?:effects|happiness)/i],
-    ["Self Control Is For Losers","−50% consumable cooldown",/self control is for losers|(?:consumable|candy).*cooldown.*50\s*%|50\s*%.*(?:consumable|candy).*cooldown/i],
-    ["Ignorance Is Bliss","No Happy reset · 99,999 ceiling",/ignorance\s+is\s+bliss|happiness\s+can\s+regenerate\s+above\s+maximum/i],
-    ["Fuelling Your Way To Failure","2× Energy drink effect · not simulated",/fuelling your way to failure|doubles? energy drink effects/i],
-    ["Hot Turkey","No drug addiction gain · not simulated",/hot turkey|gain no drug addiction/i],
-    ["Memories And Mammaries","Repeats previous book · effect must be reported",/memories and mammaries/i]
-  ];
   function trainingBookStatus(){
-    const raw=tornGuideApi.state.data.perks,collections=raw?.perks??raw;
-    const lists=Object.entries(collections||{}).filter(([k,v])=>/^book(?:_?perks)?$/i.test(k)&&Array.isArray(v));
-    const entries=lists.flatMap(([,v])=>v).map(x=>typeof x==="string"?x:[x?.name,x?.effect,x?.description].filter(Boolean).join(" "));
-    return trainingBooks.map(([name,detail,pattern])=>{const source=entries.find(x=>pattern.test(x));return {name,label:"Book · "+name,detail,active:!!source,source,known:lists.length>0};});
+    const evidence=tornActiveBookEvidence();
+    return tornTrainingBooks.map(([name,detail,pattern])=>{const source=evidence.entries.find(x=>pattern.test(x));return {name,label:"Book · "+name,detail,active:!!source,source,known:evidence.known};});
   }
   const activeTrainingBook=name=>trainingBookStatus().some(x=>x.name===name&&x.active);
   function energyRules(){

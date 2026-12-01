@@ -136,10 +136,10 @@ const tornStatPlanner = (() => {
   }
   function perkCollections() {
     const p=api("perks");
-    const obj=p&&(p.perks||p);
-    if(!obj||typeof obj!=="object") return null;
+    const obj=p&&(p.perks||p),book=tornActiveBookEvidence();
+    if((!obj||typeof obj!=="object")&&!book.entries.length) return null;
     return groups.map(group=>{
-      const entries=obj[group]||obj[group+"_perks"];
+      const entries=group==="book"?book.entries:obj?.[group]||obj?.[group+"_perks"];
       return {group,entries:Array.isArray(entries)?entries:[]};
     });
   }
@@ -160,13 +160,8 @@ const tornStatPlanner = (() => {
       // Active book perks may arrive as names, effect-only strings, or
       // objects with a separate name and description. Deduplicate by effect.
       if(group==="book"){
-        const books=[
-          ["Get Hard Or Go Home",/get hard or go home|all gym gains.*20\s*%|20\s*%.*all gym gains/i,20,null],
-          ["Gym Grunting - Shouting To Success",/gym grunting|strength gym gains.*30\s*%|30\s*%.*strength gym gains/i,30,"strength"],
-          ["Self Defense In The Workplace",/self defense in the workplace|defense gym gains.*30\s*%|30\s*%.*defense gym gains/i,30,"defense"],
-          ["Speed 3 - The Rejected Script",/speed 3.*rejected script|speed gym gains.*30\s*%|30\s*%.*speed gym gains/i,30,"speed"],
-          ["Limbo Lovers 101",/limbo lovers|dexterity gym gains.*30\s*%|30\s*%.*dexterity gym gains/i,30,"dexterity"]
-        ];
+        const targets=[["Get Hard Or Go Home",20,null],["Gym Grunting - Shouting To Success",30,"strength"],["Self Defense In The Workplace",30,"defense"],["Speed 3 - The Rejected Script",30,"speed"],["Limbo Lovers 101",30,"dexterity"]];
+        const books=targets.map(([name,value,target])=>[name,tornTrainingBooks.find(([n])=>n===name)[2],value,target]);
         const lines=entries.map(entry=>typeof entry==="string"?entry:[entry?.name,entry?.effect,entry?.description].filter(Boolean).join(" "));
         for(const [name,pattern,value,target] of books)if((!target||target===stat)&&lines.some(line=>pattern.test(line)))matches.push({text:name,value});
         return {group,items:matches,total:matches.reduce((sum,item)=>sum+item.value,0)};

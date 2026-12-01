@@ -1080,13 +1080,57 @@ function tornBookTileStatus(name,active=false){
   if(item&&Number(item.amount??item.quantity)>0)return "owned";
   return "";
 }
+const tornTrainingBooks=[
+  ["Get Hard Or Go Home","+20% all gym gains",/get hard or go home|(?:all\s+)?gym gains\s+(?:by\s+)?20\s*%|20\s*%\s*(?:increased?\s+|increase\s+(?:in|to)\s+)?(?:all\s+)?gym gains/i],
+  ["Gym Grunting - Shouting To Success","+30% Strength gym gains",/gym grunting|strength gym gains.*30\s*%|30\s*%.*strength gym gains/i],
+  ["Self Defense In The Workplace","+30% Defense gym gains",/self defense in the workplace|defense gym gains.*30\s*%|30\s*%.*defense gym gains/i],
+  ["Speed 3 - The Rejected Script","+30% Speed gym gains",/speed 3.*rejected script|speed gym gains.*30\s*%|30\s*%.*speed gym gains/i],
+  ["Limbo Lovers 101","+30% Dexterity gym gains",/limbo lovers|dexterity gym gains.*30\s*%|30\s*%.*dexterity gym gains/i],
+  ["Higher Daddy, Higher!","+20% Energy regeneration",/higher daddy|energy regeneration.*20\s*%|20\s*%.*energy regeneration/i],
+  ["Ugly Energy","250 Energy cap and refill",/ugly energy|maximum energy.*250|energy.*refills.*100/i],
+  ["Because I'm Happy - The Pharrell Story","2× Happiness regeneration",/because i.m happy|doubles? happiness regeneration|100\s*%.*happiness regeneration/i],
+  ["Yes Please Diabetes","2× candy Happiness",/yes please diabetes|doubles? candy effects|100\s*%.*candy (?:effects|happiness)/i],
+  ["Self Control Is For Losers","−50% consumable cooldown",/self control is for losers|(?:consumable|candy).*cooldown.*50\s*%|50\s*%.*(?:consumable|candy).*cooldown/i],
+  ["Ignorance Is Bliss","No Happy reset · 99,999 ceiling",/ignorance\s+is\s+bliss|happiness\s+can\s+regenerate\s+above\s+maximum/i],
+  ["Fuelling Your Way To Failure","2× Energy drink effect · not simulated",/fuelling your way to failure|doubles? energy drink effects/i],
+  ["Hot Turkey","No drug addiction gain · not simulated",/hot turkey|gain no drug addiction/i],
+  ["Memories And Mammaries","Repeats previous book · effect must be reported",/memories and mammaries/i]
+];
+
+// One resolver for display, gym gains and training mechanics. Inventory never
+// contributes evidence. A generic reading icon cannot identify the effect.
+function tornActiveBookEvidence(state=tornGuideApi.state,now=Date.now()){
+  const data=state.data??{},stamps=state.fetchedAt??{},errors=state.errors??{};
+  if(!state.identity?.id)return {entries:[],known:false,source:null,reading:false};
+  const fresh=(k,ttl)=>!errors[k]&&Number.isFinite(stamps[k])&&stamps[k]>0&&stamps[k]<=now&&now-stamps[k]<=ttl;
+  const flatten=x=>typeof x==="string"?x:[x?.name,x?.effect,x?.description].filter(v=>typeof v==="string").join(" ");
+  const raw=data.perks,collections=raw?.perks??raw;
+  const lists=Object.entries(collections||{}).filter(([k,v])=>/^book(?:_?perks)?$/i.test(k)&&Array.isArray(v));
+  const perkKnown=fresh("perks",3600000)&&lists.length>0;
+  const perks=perkKnown?lists.flatMap(([,v])=>v).map(flatten).filter(Boolean):[];
+  const iconRoot=data.icons?.icons??data.icons;
+  const icons=fresh("icons",900000)&&iconRoot&&typeof iconRoot==="object"?Object.values(iconRoot):[];
+  const reading=icons.filter(x=>typeof x==="string"?/\breading\s+(?:a\s+)?book\b/i.test(x):/\breading\s+(?:a\s+)?book\b/i.test(String(x?.title??""))).filter(x=>{
+    if(typeof x==="string"||x.until==null)return true;
+    return Number.isSafeInteger(x.until)&&x.until*1000>now&&x.until*1000-stamps.icons<=32*86400000;
+  });
+  const iconEntries=reading.map(x=>typeof x==="string"?x:[x.title,x.description].filter(v=>typeof v==="string").join(" "));
+  const matches=entries=>tornTrainingBooks.filter(([, ,p])=>entries.some(x=>p.test(x))).map(([name])=>name);
+  const perkNames=matches(perks),iconNames=matches(iconEntries);
+  // An exact positive icon is useful when the perks list omits the book.
+  // Conflicting named effects are not combined; prefer newer evidence only
+  // when it clearly identifies an effect, otherwise report conflict.
+  if(iconNames.length&&perkNames.length&&iconNames.some(x=>!perkNames.includes(x))&&perkNames.some(x=>!iconNames.includes(x))){
+    if(stamps.icons===stamps.perks)return {entries:[],known:false,source:null,reading:true,conflict:true};
+    return stamps.icons>stamps.perks?{entries:iconEntries,known:true,source:"Status icon",reading:true}:{entries:perks,known:true,source:"API perks",reading:true};
+  }
+  if(iconNames.length)return {entries:iconEntries,known:true,source:"Status icon",reading:true};
+  return {entries:perks,known:perkKnown,source:perkKnown?"API perks":null,reading:reading.length>0};
+}
 function tornHappinessBook(){
-  const state=tornGuideApi.state,raw=state.data.perks,perks=raw?.perks??raw;
-  const books=perks&&Object.entries(perks).filter(([key])=>/^book(?:_?perks)?$/i.test(key));
-  const known=Array.isArray(books)&&books.some(([,items])=>Array.isArray(items));
-  const entries=(books||[]).flatMap(([,items])=>Array.isArray(items)?items:[]).map(item=>typeof item==="string"?item:[item?.name,item?.effect,item?.description].filter(Boolean).join(" "));
-  const source=entries.find(t=>/ignorance\s+is\s+bliss|happiness\s+can\s+regenerate\s+above\s+maximum/i.test(t));
-  return {active:!!source,known,source:source??null};
+  const evidence=tornActiveBookEvidence(),pattern=tornTrainingBooks.find(([name])=>name==="Ignorance Is Bliss")[2];
+  const source=evidence.entries.find(t=>pattern.test(t));
+  return {active:!!source,known:evidence.known,source:source??null};
 }
 function tornBarProjection(name,bar,at,now=Date.now()){
   const rawCurrent=Number(bar?.current),max=Number(bar?.maximum);
