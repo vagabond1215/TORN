@@ -247,35 +247,18 @@ function renderTopic(route) {
   if (route === "log") {view.innerHTML=tornLogGuide.render();tornLogGuide.wire(view);tornLogGuide.request();return;}
   if (route === "stats") { view.innerHTML = tornStatPlanner.render()+tornToolsGuide.contextLinks("stats"); tornStatPlanner.wire(view); return; }
   if (route === "racing") { view.innerHTML = tornRacingGuide.render()+tornToolsGuide.contextLinks("racing"); tornRacingGuide.wire(view); return; }
-  if (route === "crime") { view.innerHTML = tornCrimeGuide.render()+tornToolsGuide.contextLinks("crime"); if(activeProfile)wireNotes("crime"); return; }
+  if (route === "crime") { view.innerHTML = tornCrimeGuide.render()+tornToolsGuide.contextLinks("crime"); return; }
   if (route === "merits") { view.innerHTML=tornMeritGuide.render();tornMeritGuide.wire(view);return; }
   if (route === "education") { view.innerHTML = renderEducationPage(); wireEducationPage(view); return; }
   if (route === "stocks") { view.innerHTML = '<h1 id="topic-title" tabindex="-1" class="sr-only">Stocks</h1>'+renderStocksPanel(); wireStocksPanel(view); return; }
   if (route === "inventory") { view.innerHTML = renderInventoryPage()+tornToolsGuide.contextLinks("inventory"); return; }
   if (route === "jobs") { view.innerHTML = tornJobsGuide.render(); tornJobsGuide.wire(view); return; }
   if (route === "tools") { view.innerHTML = tornToolsGuide.render(); tornToolsGuide.wire(view); return; }
-  const taskList = `<p id="task-progress" role="status"></p><div class="checklist">${Object.entries(tasks).map(([id, label]) =>
-    `<label><input type="checkbox" name="${id}" ${activeProfile ? "" : "disabled"}><span>${label}</span></label>`
-  ).join("")}</div>`;
-  const notes = `<form id="note-form" class="note-form">
-    <label for="topic-note">Personal notes</label>
-    <textarea id="topic-note" maxlength="5000" rows="5"></textarea>
-    <button class="button primary" type="submit">Save notes</button>
-    <p class="feedback" id="note-feedback" role="status"></p>
-    </form>`;
-
-  view.innerHTML = `<header class="panel topic-header">
-    <h1 id="topic-title" tabindex="-1">${topic.title}</h1><p>${topic.intro}</p></header>
-    <div class="topic-grid">${route === "checklist"
-      ? chapter("Your routine", (activeProfile ? "" : guest) + taskList)
-      : chapter("Your notes", activeProfile ? notes : guest)}</div>`;
-
+  view.innerHTML = `<header class="panel topic-header"><h1 id="topic-title" tabindex="-1">${topic.title}</h1><p>${topic.intro}</p></header>`;
 
   if(route==="faction"){view.innerHTML+=tornFactionRoster.accessPanel()+tornFactionLog.render();tornFactionRoster.wire(view);tornFactionLog.wire(view);}
   if (["money","war","attacking"].includes(route)) view.innerHTML += tornToolsGuide.contextLinks(route);
 
-  if (route === "checklist") wireChecklist(view);
-  else if (activeProfile) wireNotes(route);
 }
 
 function wireChecklist(view) {
@@ -296,18 +279,6 @@ function wireChecklist(view) {
   updateProgress();
 }
 
-function wireNotes(route) {
-  const field = byId("topic-note");
-  const key = activeKey("notes:" + route);
-  field.value = read(key) ?? "";
-  field.addEventListener("input", () => { byId("note-feedback").textContent = ""; });
-  byId("note-form").addEventListener("submit", (event) => {
-    event.preventDefault();
-    write(key, field.value || null);
-    byId("note-feedback").textContent = persistent ? "Notes saved in this browser." : "Notes saved for this visit.";
-  });
-}
-
 function renderRoute() {
   const hash = location.hash.slice(1);
   if(factionNavVisible!==!!tornGuideApi.factionAccess().snapshot)renderDirectory();
@@ -325,6 +296,7 @@ function renderRoute() {
   }
   if (isTopic) renderTopic(route);
   else if (route === "home") { const view=byId("topic-view");view.innerHTML=renderDashboard();tornCrimeGuide.wireRecommendations(view); }
+  tornGuideApi.autoFactionAccess();
   document.title = isTopic ? `${topics[route].title} · Torn City Guide` : route === "home" ? "Home · Torn City Guide" : "Torn City Guide";
   closeMenu();
   if (lastRoute !== route && (lastRoute !== undefined || route === "profile")) {
@@ -451,13 +423,16 @@ function updateSyncCounter(){
   top.title=label;
   top.setAttribute("aria-label",label);
 }
+let factionRenderSnapshot=null;
 function syncFactionNavigation(){
-  const allowed=!!tornGuideApi.factionAccess().snapshot;
+  const access=tornGuideApi.factionAccess(),allowed=!!access.snapshot;
+  const changed=factionRenderSnapshot!==access.snapshot;factionRenderSnapshot=access.snapshot;
+  tornFactionRoster.refreshStatus();
   if(allowed!==factionNavVisible){
     renderDirectory();
     if(["#faction","#faction-management"].includes(location.hash))renderRoute();
     else for(const link of document.querySelectorAll(".nav-link"))if(link.hash===location.hash)link.setAttribute("aria-current","page");
-  }
+  }else if(changed&&location.hash==="#faction-management")renderTopic("faction-management");
 }
 function updateRefreshUI(){
   syncFactionNavigation();
@@ -509,7 +484,7 @@ byId("remember-active").addEventListener("change",event=>{
   renderProfile();
 });
 window.addEventListener("torn-guide-sync",updateRefreshUI);
-setInterval(()=>{syncFactionNavigation();updateSyncCounter();updateHomeLiveBars();tornToolsGuide.tickStatus();tornRightRail.tick();tornMeritGuide.tick();tornRoadmap.tickOngoing();tornCrimeGuide.tickGrowth();tornActivityScheduler.tickTimeline();tornFactionLog.tick();tornLogGuide.tick();updateInventoryAges();for(const el of document.querySelectorAll("[data-edu-deadline]"))el.textContent=tornTctClock.formatDuration((Number(el.dataset.eduDeadline)-Date.now())/1000);},1000); // local UI ticks; active Energy watcher independently rate-limits read-only API checks
+setInterval(()=>{syncFactionNavigation();tornGuideApi.autoFactionAccess();updateSyncCounter();updateHomeLiveBars();tornToolsGuide.tickStatus();tornRightRail.tick();tornMeritGuide.tick();tornRoadmap.tickOngoing();tornCrimeGuide.tickGrowth();tornActivityScheduler.tickTimeline();tornFactionLog.tick();tornLogGuide.tick();updateInventoryAges();for(const el of document.querySelectorAll("[data-edu-deadline]"))el.textContent=tornTctClock.formatDuration((Number(el.dataset.eduDeadline)-Date.now())/1000);},1000); // local UI ticks; active Energy watcher independently rate-limits read-only API checks
 
 // The ellipsis is an unframed button; settings remain independent of API login.
 function syncSettingsControls(){

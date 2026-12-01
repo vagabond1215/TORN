@@ -1,0 +1,23 @@
+"use strict";
+const assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path");
+const source=fs.readFileSync(path.join(__dirname,"..","guide-features.js"),"utf8");
+const block=source.slice(source.indexOf("  // Daily cached UI/read eligibility"),source.indexOf("  const quarter="));
+const at=Date.UTC(2026,11,1,15);let clock=at,requests=[],deny=false,offline=false;
+const state={identity:{id:11},data:{profile:{profile:{faction_id:9}}},loading:false};
+const helpers=new Function("state","request","save","announce","tornFactionRoster","now",`let epoch=1,secret="key",inFlight=null,activeRequests=0,idleBlockedUntil=0;${block}\nreturn {validFactionDecision,factionAccess,checkFactionAccess,replaceConnection:()=>{epoch++},restoreDecision:(record)=>{syncFactionScope();factionDecision=validFactionDecision(record,11,now());if(factionDecision?.allowed)factionSnapshot={owner:11,faction:9,connection:String(epoch),at:null,rows:null};}};`)(state,async p=>{requests.push(p);if(offline)throw Error("Network");if(deny){const e=Error("Denied");e.tornCode=7;throw e;}return {info:{user:{id:11},access:{faction:true}}};},()=>{},()=>{},{keyContext:()=>({owner:11,faction:9}),verifyNews:()=>true,normalizeMembers:()=>[{id:11}]},()=>clock);
+(async()=>{
+assert.equal(helpers.validFactionDecision({owner:11,allowed:true,faction:9,at},11,at).allowed,true);
+assert.equal(helpers.validFactionDecision({owner:12,allowed:true,faction:9,at},11,at),null);
+assert.equal(helpers.validFactionDecision({owner:11,allowed:true,faction:9,at:at+1},11,at),null);
+await helpers.checkFactionAccess({force:false});assert.equal(requests.length,2);assert.equal(helpers.factionAccess().snapshot.faction,9);
+await helpers.checkFactionAccess({force:false});assert.equal(requests.length,2);
+await helpers.checkFactionAccess({force:false,roster:true});assert.equal(requests.length,3);assert.equal(helpers.factionAccess().snapshot.rows.length,1);
+clock+=86400000;await helpers.checkFactionAccess({force:false});assert.equal(requests.length,5);
+offline=true;await helpers.checkFactionAccess({force:true});assert.equal(helpers.factionAccess().snapshot.faction,9);offline=false;clock+=600001;
+deny=true;await helpers.checkFactionAccess({force:true});assert.equal(helpers.factionAccess().snapshot,null);
+await helpers.checkFactionAccess({force:false});assert.equal(requests.length,7);
+helpers.replaceConnection();assert.equal(helpers.factionAccess().snapshot,null);
+helpers.restoreDecision({owner:11,allowed:true,faction:9,at:clock});assert.equal(helpers.factionAccess().snapshot.faction,9);assert.equal(helpers.factionAccess().snapshot.rows,null);
+state.data.profile.profile.faction_id=10;assert.equal(helpers.factionAccess().snapshot,null);
+console.log("Daily permission checks, remembered authority, separate roster load, temporary failure, denial and faction/connection isolation passed.");
+})().catch(e=>{console.error(e);process.exitCode=1;});

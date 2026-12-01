@@ -5,60 +5,86 @@
  */
 const tornGuideApi=(()=>{
   let secret=null,remember=false,epoch=0,timer=null,inFlight=null,queued=null,batchMode="unknown";
-  let factionSnapshot=null,factionAttempt=null,factionMessage=null,factionBackoff=0,factionScopeEpoch=-1;
+  // Daily cached UI/read eligibility only, never financial authorization.
+  let factionSnapshot=null,factionAttempt=null,factionMessage=null,factionBackoff=0,factionScopeEpoch=-1,factionDecision=null;
+  const factionDay=at=>Math.floor(at/86400000);
+  function validFactionDecision(record,owner,at){
+    if(!record||record.owner!==owner||!Number.isSafeInteger(owner)||owner<=0||typeof record.allowed!=="boolean"||!Number.isSafeInteger(record.at)||record.at<=0||record.at>at)return null;
+    if(record.allowed&&(!Number.isSafeInteger(record.faction)||record.faction<=0))return null;
+    return {owner,allowed:record.allowed,faction:record.allowed?record.faction:null,at:record.at};
+  }
   function syncFactionScope(){
-    if(factionScopeEpoch!==epoch){factionScopeEpoch=epoch;factionSnapshot=null;factionAttempt=null;factionMessage=null;factionBackoff=0;}
+    if(factionScopeEpoch!==epoch){factionScopeEpoch=epoch;factionSnapshot=null;factionAttempt=null;factionMessage=null;factionBackoff=0;factionDecision=null;}
+  }
+  function knownFaction(){
+    const profile=state.data.profile?.profile??state.data.profile;
+    return profile?.faction_id??profile?.faction?.id??null;
   }
   function factionAccess(at=now()){
     syncFactionScope();
-    const profile=state.data.profile?.profile??state.data.profile;
-    const knownFaction=profile?.faction_id??profile?.faction?.id;
-    const context=factionSnapshot?{owner:state.identity?.id,faction:knownFaction??factionSnapshot.faction,connection:String(epoch)}:null;
-    if(factionSnapshot&&(!secret||!tornFactionRoster.visible(factionSnapshot,context,at))){
-      factionSnapshot=null;factionMessage="Faction access expired or changed. Check again.";
+    const known=knownFaction();
+    if(factionSnapshot&&(!secret||factionSnapshot.owner!==state.identity?.id||known!==null&&known!==factionSnapshot.faction)){
+      factionSnapshot=null;factionDecision=null;factionMessage="Faction membership changed.";factionBackoff=0;save();
     }
-    return {snapshot:factionSnapshot,busy:!!factionAttempt,message:factionMessage};
+    return {snapshot:factionSnapshot,busy:!!factionAttempt,message:factionMessage,checkedAt:factionDecision?.at??null,stale:!!factionSnapshot&&factionDay(factionDecision?.at??0)!==factionDay(at)};
   }
-  async function checkFactionAccess(){
-    syncFactionScope();
-    if(!secret||!Number.isSafeInteger(state.identity?.id))return factionAccess();
+  function denyFaction(owner,message){
+    factionSnapshot=null;factionDecision={owner,allowed:false,faction:null,at:now()};factionMessage=message;save();
+  }
+  function factionDenied(error){return [1,2,7,10,13,16,18].includes(error?.tornCode)||[401,403].includes(error?.httpStatus)||error?.factionDenied===true;}
+  function factionError(message){const e=Error(message);e.factionDenied=true;return e;}
+  async function checkFactionAccess({force=true,roster=false}={}){
+    const previous=factionAccess();
+    if(!secret||!Number.isSafeInteger(state.identity?.id))return previous;
     if(factionAttempt)return factionAttempt;
-    if(now()<factionBackoff){factionMessage="Permission check temporarily unavailable. Retry after the API backoff.";announce();return factionAccess();}
-    if(inFlight||activeRequests>0){factionMessage="Another API refresh is running. Retry when it finishes.";announce();return factionAccess();}
+    const daily=!factionDecision||factionDay(factionDecision.at)!==factionDay(now());
+    const needsRoster=roster&&previous.snapshot&&!Array.isArray(previous.snapshot.rows);
+    if(!force&&!daily&&!needsRoster)return previous;
+    if(now()<factionBackoff||now()<idleBlockedUntil)return previous;
+    if(inFlight||activeRequests>0||state.loading)return previous;
     const owner=state.identity.id,key=secret,connection=String(epoch),current=()=>secret===key&&String(epoch)===connection&&state.identity?.id===owner;
-    factionSnapshot=null;factionMessage=null;
+    const verify=force||daily;
     let attempt;
     attempt=(async()=>{
       try{
-        const info=await request("key/info",key);
-        if(!current())return;
-        const context=tornFactionRoster.keyContext(info,owner),profile=state.data.profile?.profile??state.data.profile,known=profile?.faction_id??profile?.faction?.id;
-        // A cached old profile cannot grant cross-faction access.
-        if(known!=null&&known!==context.faction)throw Error("Faction membership differs from the cached profile; refresh account first");
-        const news=await request("faction/news?cat=membership&limit=1",key);
-        if(!current())return;
-        if(!tornFactionRoster.verifyNews(news))throw Error("Restricted membership news response could not be verified");
-        const result=await request("faction/members",key);
-        if(!current())return;
-        const at=now(),rows=tornFactionRoster.normalizeMembers(result,owner,at);
-        const confirmed=tornFactionRoster.keyContext(await request("key/info",key),owner);
-        if(!current())return;
-        if(confirmed.faction!==context.faction)throw Error("Faction changed during permission check");
-        const latest=state.data.profile?.profile??state.data.profile,knownLatest=latest?.faction_id??latest?.faction?.id;
-        if(knownLatest!=null&&knownLatest!==context.faction)throw Error("Faction membership changed during permission check");
-        const verifiedAt=now();
-        factionSnapshot={...context,connection,at,rows,grant:{...context,connection,verified:true,at:verifiedAt,expires:verifiedAt+300000}};
-        factionMessage="Verified faction API access.";
+        let context=previous.snapshot?{owner,faction:previous.snapshot.faction}:null;
+        if(verify){
+          const info=await request("key/info",key);
+          if(!current())return;
+          const user=info?.info?.user,access=info?.info?.access;
+          if(user?.id!==owner||typeof access?.faction!=="boolean")throw Error("Unexpected key info response");
+          try{context=tornFactionRoster.keyContext(info,owner);}catch(error){throw factionError(String(error.message??error));}
+          if(knownFaction()!==null&&knownFaction()!==context.faction)throw factionError("Faction membership differs from the account profile.");
+          const news=await request("faction/news?cat=membership&limit=1",key);
+          if(!current())return;
+          if(!tornFactionRoster.verifyNews(news))throw Error("Faction access response unavailable");
+          const verifiedAt=now();
+          factionDecision={...context,allowed:true,at:verifiedAt};
+          factionSnapshot={...context,connection,at:previous.snapshot?.faction===context.faction?previous.snapshot.at:null,rows:previous.snapshot?.faction===context.faction?previous.snapshot.rows:null};
+          factionMessage="Faction access verified.";save();
+        }
+        if(!context)return;
+        if(force||roster){
+          const result=await request("faction/members",key);
+          if(!current())return;
+          const at=now(),rows=tornFactionRoster.normalizeMembers(result,owner,at);
+          if(knownFaction()!==null&&knownFaction()!==context.faction)throw factionError("Faction membership changed.");
+          factionSnapshot={...context,connection,at,rows};factionMessage="Faction access verified.";
+        }
       }catch(error){
         if(!current())return;
-        factionSnapshot=null;
-        factionMessage=String(error.message??error);
-        if([5,8,9,14].includes(error.tornCode)||error.httpStatus===429)factionBackoff=now()+(error.tornCode===14?86400000:600000);
+        if(factionDenied(error))denyFaction(owner,String(error.message??error));
+        else {factionMessage="Check unavailable; "+(factionSnapshot?"using last verified access.":"retry later.");factionBackoff=now()+(error.tornCode===14?86400000:600000);}
       }finally{
         if(current()&&factionAttempt===attempt){factionAttempt=null;announce();}
       }
     })();
-    factionAttempt=attempt;announce();return attempt;
+    factionAttempt=attempt;
+    return attempt;
+  }
+  function autoFactionAccess(){
+    if(!secret||!["faction","faction-management"].includes(routeName())||typeof document==="undefined"||document.visibilityState!=="visible")return;
+    void checkFactionAccess({force:false,roster:routeName()==="faction-management"}).catch(()=>{});
   }
   const quarter=15*60*1000;
   // All Torn requests share these counters, including direct equipment/crime calls.
@@ -118,7 +144,7 @@ const tornGuideApi=(()=>{
   function save(){
     if(!remember||!secret||!state.identity)return;
     try{
-      localStorage.setItem(authKey,JSON.stringify({version:2,key:secret,identity:state.identity}));
+      localStorage.setItem(authKey,JSON.stringify({version:2,key:secret,identity:state.identity,factionAccess:factionScopeEpoch===epoch?factionDecision:null}));
       localStorage.setItem(cacheKey(state.identity.id),JSON.stringify({
         version:2,playerId:state.identity.id,data:state.data,inventory:state.inventory,
         errors:state.errors,inventoryErrors:state.inventoryErrors,
@@ -159,6 +185,12 @@ const tornGuideApi=(()=>{
         state.cached=true;
       }
     }catch{}
+    syncFactionScope();
+    factionDecision=validFactionDecision(record.factionAccess,state.identity.id,now());
+    if(factionDecision?.allowed&&(knownFaction()===null||knownFaction()===factionDecision.faction)){
+      factionSnapshot={owner:state.identity.id,faction:factionDecision.faction,connection:String(epoch),at:null,rows:null};
+      factionMessage="Last verified faction access.";
+    }else if(factionDecision?.allowed)factionDecision=null;
     // Old builds cached an invalid no-category personalstats error. The new
     // category-qualified endpoint is not selected by Home, so this obsolete
     // error must not poison the account status forever.
@@ -269,8 +301,10 @@ const tornGuideApi=(()=>{
         return current()?{status:"ok",payload}:{status:"changed"};
       }catch(error){
         if(!current())return {status:"changed"};
-        if([1,2,7,10,13,16,18].includes(error.tornCode)||[401,403].includes(error.httpStatus))
+        if([1,2,7,10,13,16,18].includes(error.tornCode)||[401,403].includes(error.httpStatus)){
+          if(factionJob&&(factionJob.category==="membership"||[1,2,13].includes(error.tornCode)||error.httpStatus===401)){denyFaction(id,"Faction API access rejected.");announce();}
           return {status:"stopped",reason:factionJob?"API key cannot read this faction news category.":"API key cannot read logs. Verify its permissions before resuming."};
+        }
         if(error.tornCode===14)return {status:"stopped",reason:"Torn daily read limit reached; resume after reset."};
         if(error.interrupted)return {status:"busy"};
         idleBlockedUntil=Math.max(idleBlockedUntil,now()+10*mins);
@@ -771,7 +805,7 @@ const tornGuideApi=(()=>{
   }
   return {state,connect,refresh,loadPage,loadInventory,acceptLocalSnapshot,gearUid,readGear,loadGear,checkGearDaily,readRwMarket,loadRwMarket,readPassiveRwMarket,acceptRwSnapshot,passiveRwReport,readCrimeProgress,loadCrimeProgress,refreshCrimeProgress,crimeVersion,
     disconnect,restore,setRemember,isRemembering:()=>remember,
-    isConnected:()=>Boolean(secret),factionAccess,checkFactionAccess,verifyBackupOwner,refreshOnResume,idleLogSession,idleLogPage,idleEligible,cancelIdleLog:()=>idleAbort?.abort(),inventoryTypes,routeName,TTL,ROUTES};
+    isConnected:()=>Boolean(secret),factionAccess,checkFactionAccess,autoFactionAccess,validFactionDecision,verifyBackupOwner,refreshOnResume,idleLogSession,idleLogPage,idleEligible,cancelIdleLog:()=>idleAbort?.abort(),inventoryTypes,routeName,TTL,ROUTES};
 })();
 
 const guideSteps = [

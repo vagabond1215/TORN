@@ -1,6 +1,5 @@
 "use strict";
-// Read-only roster. All private permission evidence and roster data are
-// kept in the coordinator's memory, never in the remembered API cache.
+// Read-only roster. Member data stays in memory; only remembered access metadata persists.
 const tornFactionRoster=(()=>{
   const day=86400000;
   function keyContext(result,owner){
@@ -54,14 +53,23 @@ const tornFactionRoster=(()=>{
   function resetPrefs(owner){if(scope!==owner){scope=owner;prefs={reviewHours:48,inactiveDays:7,filter:"all",query:"",sort:"activity"};}}
   const esc=x=>String(x??"Unknown").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const duration=ms=>ms===null?"Unknown":ms<60000?"<1m":ms<3600000?Math.floor(ms/60000)+"m":ms<day?Math.floor(ms/3600000)+"h "+Math.floor(ms%3600000/60000)+"m":Math.floor(ms/day)+"d "+Math.floor(ms%day/3600000)+"h";
+  function accessStatus(){
+    const state=tornGuideApi.factionAccess();
+    return (state.busy?"Checking…":state.message??(state.snapshot?"Faction access verified.":tornGuideApi.isConnected()?"Awaiting daily access check.":"Connect Torn API."))+(state.checkedAt?" · "+new Date(state.checkedAt).toISOString().slice(0,16).replace("T"," ")+" TCT":"");
+  }
   function accessPanel(){
-    const state=tornGuideApi.factionAccess(),connected=tornGuideApi.isConnected();
-    const status=state.snapshot?"Verified faction API access":state.busy?"Checking faction permissions…":state.message??(connected?"Faction API access not yet checked.":"Connect your Torn account first.");
-    return '<section class="panel faction-access"><div class="panel-heading"><h2>Faction API access</h2></div><div class="panel-content"><p role="status">'+esc(status)+'</p><p class="fine-print">Checks key information and one restricted membership news response directly with Torn, then loads your own faction roster. Membership news is discarded. No data goes to Faction Ledger; no background collection or financial permissions.</p><button type="button" class="button secondary" data-faction-check '+(!connected||state.busy?'disabled':'')+'>'+(state.snapshot?"Refresh access &amp; roster":"Check faction API access")+'</button> '+(state.snapshot?'<a href="#faction-management">Open Faction Management</a>':'')+'</div></section>';
+    const state=tornGuideApi.factionAccess();
+    return '<details class="panel faction-settings" data-collapse-key="faction-settings"><summary class="panel-heading"><span><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4M5 5l3 3m8 8 3 3M19 5l-3 3M8 16l-3 3"/></svg> Faction settings</span></summary><div class="panel-content"><small data-faction-access-status role="status">'+esc(accessStatus())+'</small><button type="button" class="button secondary" data-faction-check '+(!tornGuideApi.isConnected()||state.busy?'disabled':'')+'>Check access &amp; refresh roster</button></div></details>';
+  }
+  function refreshStatus(){
+    const state=tornGuideApi.factionAccess();
+    for(const el of document.querySelectorAll("[data-faction-access-status]")){const value=accessStatus();if(el.textContent!==value)el.textContent=value;}
+    for(const el of document.querySelectorAll("[data-faction-check]"))el.disabled=!tornGuideApi.isConnected()||state.busy;
   }
   function render(){
     const access=tornGuideApi.factionAccess(),snap=access.snapshot;
-    if(!snap)return '<header class="panel topic-header"><h1 id="topic-title" tabindex="-1">Faction Management</h1><p>Verified faction API access is required.</p></header><p><a href="#faction">Return to Faction to check access</a></p>';
+    if(!snap)return '<header class="panel topic-header"><h1 id="topic-title" tabindex="-1">Faction Management</h1><p>Faction access unavailable.</p></header>'+accessPanel();
+    if(!Array.isArray(snap.rows))return '<header class="panel topic-header"><h1 id="topic-title" tabindex="-1">Faction Management</h1><p>Loading roster…</p></header>'+accessPanel();
     resetPrefs(snap.connection);
     const labels={active:"No inactivity flag",review:"Review activity",inactive:"Inactive",unknown:"Unknown"};
     const {rows,summary}=rosterRows(snap.rows,Date.now(),prefs);
@@ -90,6 +98,6 @@ const tornFactionRoster=(()=>{
       try{rosterRows(snap.rows,Date.now(),next);prefs=next;renderRoute();}catch(error){form.querySelector("[data-faction-filter-error]").textContent=String(error.message??error);}
     });
   }
-  return {keyContext,verifyNews,normalizeMembers,visible,classify,rosterRows,accessPanel,render,wire};
+  return {keyContext,verifyNews,normalizeMembers,visible,classify,rosterRows,accessPanel,refreshStatus,render,wire};
 })();
 if(typeof module!=="undefined")module.exports=tornFactionRoster;
