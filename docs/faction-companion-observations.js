@@ -25,7 +25,7 @@ const tornFactionCompanionObservations=(()=>{
   const person=x=>{const n=text(x);return n&&n.length<=80?n:null;};
   const item=x=>{const n=text(x);return n&&n.length<=100?n:null;};
   function classifyNews(category,raw,now){
-    if(!["funds","armory","membership","attacking","main_news"].includes(category))return null;
+    if(!["funds","armory","membership","attacking","main_news","crimes"].includes(category))return null;
     const parsed=splitTime(raw,now);if(!parsed)return null;
     const {body,timestamp}=parsed;
     let match,kind="faction_news",details={};

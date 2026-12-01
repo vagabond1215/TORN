@@ -16,7 +16,7 @@ assert.equal(route("?step=profile&ID=52984&type=4"),null);
 assert.equal(route("?step=your&type=4&ID=52984"),null);
 assert.equal(route("?step=your&type=4&type=3"),null);
 assert.equal(route("?step=your&type=4#/tab=armory"),null);
-assert.equal(route("?step=your&type=5"),null);
+assert.equal(route("?step=your&type=5"),"crimes");
 assert.equal(route("?step=your&type=%"),null);
 const row=(innerText,{hidden=false,nested=false,control=null}={})=>{
   const r={innerText,hidden,querySelector:()=>nested?{}:null,querySelectorAll:()=>control?[{innerText:control,closest:()=>r}]:[]};return r;
@@ -30,6 +30,6 @@ assert.equal(JSON.stringify(result).includes("Alice"),false);
 assert.equal(factionPreviewCounts(root,null,()=>true,now).checked,0);
 assert.equal(factionPreviewCounts({querySelectorAll:()=>Array(1501).fill(row("none"))},"armory",()=>true,now).limited,true);
 assert.equal(source.includes("@grant        GM_xmlhttpRequest"),false);
-assert.equal(source.includes("@version      2.7.0"),true);
-assert.equal(read("local-bridge.js").includes('latestVersion="2.7.0"'),true);
+assert.equal(source.includes("@version      2.9.0"),true);
+assert.equal(read("local-bridge.js").includes('latestVersion="2.9.0"'),true);
 console.log("Companion preview: bundled parser parity, own-page routes, visible leaf rows, count-only result, cap and version passed.");
