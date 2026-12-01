@@ -352,3 +352,7 @@ User requested original current/target build graphs, no Stats/Calendar shortcuts
 
 ### Travel sub-bar icon refinement
 Replaced abstract upright travel status SVG with a right-facing swept-wing airplane outline, retaining existing currentColor, 18px viewport and status logic. No raster asset or external dependency. Adapted quick-status fixture passed; native visual check pending. Cache tag refreshed.
+
+
+### Compact Tools dropdown
+Reduced bookmark and Manage bookmarks vertical padding from .55rem to .25rem, with 30px minimum row height and subtle 1px separators between adjacent bookmarks. Existing 22px icons, wrapping, hover, keyboard focus, scroll and bookmark behavior retained. CSS-only visual adjustment; native browser check pending. Cache tag refreshed.

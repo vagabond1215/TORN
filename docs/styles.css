@@ -2349,7 +2349,8 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
 .quick-tools-menu[hidden]{display:none!important}
 @keyframes quick-tools-slide{from{opacity:0;transform:translateY(-6px) scaleY(.92)}to{opacity:1;transform:translateY(0) scaleY(1)}}
 @media(prefers-reduced-motion:reduce){.quick-tools-menu{animation:none}.quick-tools-chevron{transition:none}}
-.quick-tool-bookmark,.quick-tools-manage{display:flex;align-items:center;gap:.65rem;padding:.55rem .7rem;color:var(--text);text-decoration:none;font-size:.8rem;min-width:0}
+.quick-tool-bookmark,.quick-tools-manage{display:flex;align-items:center;gap:.55rem;padding:.25rem .7rem;color:var(--text);text-decoration:none;font-size:.8rem;min-width:0;min-height:30px;box-sizing:border-box}
+.quick-tool-bookmark+.quick-tool-bookmark{border-top:1px solid var(--border);border-top-color:color-mix(in srgb,var(--border) 45%,transparent)}
 .quick-tool-bookmark:hover,.quick-tools-manage:hover{background:var(--raised);color:var(--accent-strong)}
 .quick-tool-bookmark img,.quick-tool-bookmark svg{width:22px;height:22px;flex:0 0 22px;object-fit:contain}
 .quick-tool-bookmark span:not(.quick-favicon-fallback){overflow-wrap:anywhere}
