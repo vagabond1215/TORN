@@ -154,6 +154,7 @@ function icon(name) {
 }
 
 let factionNavVisible=false;
+let factionRenderSnapshot=null;
 function renderDirectory() {
   factionNavVisible=!!tornGuideApi.factionAccess().snapshot;
   const visibleTopics=Object.entries(topics).filter(([id])=>id!=="faction-management"||factionNavVisible);
@@ -423,7 +424,6 @@ function updateSyncCounter(){
   top.title=label;
   top.setAttribute("aria-label",label);
 }
-let factionRenderSnapshot=null;
 function syncFactionNavigation(){
   const access=tornGuideApi.factionAccess(),allowed=!!access.snapshot;
   const changed=factionRenderSnapshot!==access.snapshot;factionRenderSnapshot=access.snapshot;
