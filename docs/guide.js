@@ -158,9 +158,11 @@ function renderDirectory() {
   factionNavVisible=!!tornGuideApi.factionAccess().snapshot;
   const visibleTopics=Object.entries(topics).filter(([id])=>id!=="faction-management"||factionNavVisible);
   document.querySelector('[data-icon="home"]').innerHTML = icon("home");
-  byId("section-nav").innerHTML = visibleTopics.map(([id, topic]) =>
-    `<a class="nav-link" href="#${id}"><span class="icon">${icon(id)}</span>${topic.title}</a>`
-  ).join("");
+  const navById=new Map(visibleTopics);
+  byId("section-nav").innerHTML=tornGuideReference.groups.map(([label,ids])=>{
+    const links=ids.filter(id=>navById.has(id)).map(id=>`<a class="nav-link" href="#${id}"><span class="icon">${icon(id)}</span>${navById.get(id).title}</a>`).join("");
+    return links?`<div class="guide-nav-group" role="group" aria-label="${label}"><div class="guide-nav-label">${label}</div>${links}</div>`:"";
+  }).join("");
   byId("section-grid").innerHTML = visibleTopics.map(([id, topic]) =>
     `<a class="section-card" href="#${id}"><span class="icon">${icon(id)}</span>
       <span><strong>${topic.title}</strong><small>${topic.summary}</small></span>
@@ -264,8 +266,7 @@ function renderTopic(route) {
     <h1 id="topic-title" tabindex="-1">${topic.title}</h1><p>${topic.intro}</p></header>
     <div class="topic-grid">${route === "checklist"
       ? chapter("Your routine", (activeProfile ? "" : guest) + taskList)
-      : chapter("Getting started", `<ul>${topic.prompts.map((item) => `<li>${item}</li>`).join("")}</ul>`)
-        + chapter("Your notes", activeProfile ? notes : guest)}</div>`;
+      : chapter("Your notes", activeProfile ? notes : guest)}</div>`;
 
 
   if(route==="faction"){view.innerHTML+=tornFactionRoster.accessPanel();tornFactionRoster.wire(view);}
@@ -311,6 +312,7 @@ function renderRoute() {
   const route = hash === "quickstart" ? "checklist" : hash === "dashboard" ? "home" : (Object.hasOwn(topics, hash) || hash === "profile" ? hash : "home");
   const isTopic = Object.hasOwn(topics, route);
   const navRoute = isTopic ? route : "home";
+  tornGuideReference.setRoute(route);
   tornToolsGuide.updateBar(route);
   tornRightRail.render(route);
   byId("home-grid").hidden = route !== "profile" && (route !== "home" || tornGuideApi.isConnected());
@@ -529,6 +531,7 @@ function toggleSettings(){
 byId("setting-timezone").innerHTML=tornGuidePreferences.zones.map(([id,name])=>
   '<option value="'+id+'">'+name+'</option>').join("");
 tornGuidePreferences.init();
+tornGuideReference.init();
 tornBackupUI.wire();
 // Coalesced local-only revision capture. Do not infer an owner from a
 // disconnected profile; export/import still requires fresh API verification.

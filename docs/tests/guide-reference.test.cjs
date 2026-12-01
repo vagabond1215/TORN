@@ -1,0 +1,15 @@
+"use strict";
+const assert=require("node:assert/strict"),{groups,normalize,layout,content,available}=require("../guide-reference.js");
+assert.deepEqual(normalize(null),{open:false,placement:"center"});
+assert.deepEqual(normalize({open:"true",placement:"unknown"}),{open:false,placement:"center"});
+assert.equal(layout({open:true,placement:"right"},true).effective,"right");
+assert.equal(layout({open:true,placement:"right"},false).effective,"center");
+assert.equal(layout({open:false,placement:"right"},true).effective,"center");
+const catalog={stats:{title:"Stats",prompts:["Original training guidance"]},"faction-management":{title:"Faction Management"},faction:{title:"Faction",prompts:["Original faction guidance"]}};
+assert.deepEqual(content("stats",catalog),{title:"Stats",points:["Original training guidance"]});
+assert.equal(content("faction-management",catalog).title,"Faction Management");
+assert.equal(content("unknown",catalog).title,"Using the Guide");
+assert.equal(available(catalog).includes("faction-management"),false);
+assert.equal(available(catalog).includes("faction"),true);
+const ids=groups.flatMap(x=>x[1]);assert.equal(new Set(ids).size,ids.length);
+console.log("Reference tile: defaults, mobile placement, original prompts, public guide selector, unique grouped routes passed.");

@@ -191,7 +191,7 @@ const tornRightRail=(()=>{
     if(!connected)scheduleSnapshot=null;
     const showFocus=tornRoadmap.activitiesOpen();
     const showSections=connected&&sections.some(([id])=>!hiddenSections.has(id));
-    el.hidden=!showFocus&&!showSections;
+    el.hidden=!showFocus&&!showSections&&!tornGuideReference.inRail();
     let focus=el.querySelector("#home-activities");
     const owner=tornRoadmap.focusOwner();
     if(focus&&focus.dataset.focusOwner!==owner){focus.remove();focus=null;}
