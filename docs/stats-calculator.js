@@ -157,8 +157,22 @@ const tornStatPlanner = (() => {
     if(!collections) return null;
     return collections.map(({group,entries})=>{
       const matches=[];
+      // Active book perks may arrive as names, effect-only strings, or
+      // objects with a separate name and description. Deduplicate by effect.
+      if(group==="book"){
+        const books=[
+          ["Get Hard Or Go Home",/get hard or go home|all gym gains.*20\s*%|20\s*%.*all gym gains/i,20,null],
+          ["Gym Grunting - Shouting To Success",/gym grunting|strength gym gains.*30\s*%|30\s*%.*strength gym gains/i,30,"strength"],
+          ["Self Defense In The Workplace",/self defense in the workplace|defense gym gains.*30\s*%|30\s*%.*defense gym gains/i,30,"defense"],
+          ["Speed 3 - The Rejected Script",/speed 3.*rejected script|speed gym gains.*30\s*%|30\s*%.*speed gym gains/i,30,"speed"],
+          ["Limbo Lovers 101",/limbo lovers|dexterity gym gains.*30\s*%|30\s*%.*dexterity gym gains/i,30,"dexterity"]
+        ];
+        const lines=entries.map(entry=>typeof entry==="string"?entry:[entry?.name,entry?.effect,entry?.description].filter(Boolean).join(" "));
+        for(const [name,pattern,value,target] of books)if((!target||target===stat)&&lines.some(line=>pattern.test(line)))matches.push({text:name,value});
+        return {group,items:matches,total:matches.reduce((sum,item)=>sum+item.value,0)};
+      }
       for(const entry of entries) {
-        const text=typeof entry==="string"?entry:entry&&(entry.name||entry.effect||entry.description);
+        const text=typeof entry==="string"?entry:entry&&[entry.name,entry.effect,entry.description].filter(Boolean).join(" ");
         if(!text || !/(gym\s*(?:gains?|training)|(?:gains?|training).{0,12}gym)/i.test(text)) continue;
         const targets=[...String(text).matchAll(/\b(strength|defense|speed|dexterity)\b/gi)].map(m=>m[1].toLowerCase());
         if(targets.length && !targets.includes(stat)) continue;
@@ -512,34 +526,6 @@ const tornStatPlanner = (() => {
   }
   // Theoretical settings stay in the existing sequencer. Live uses precisely
   // the same build, constraints and weekly recommendation as Home/Calendar.
-  let comparisonMode="theoretical",comparisonOwner=null;
-  function loadComparisonMode(){
-    const owner=String(tornGuideApi.state.identity?.id??"guest");
-    if(owner===comparisonOwner)return;
-    comparisonOwner=owner;comparisonMode="theoretical";
-    try{if(localStorage.getItem("torn-city-guide:comparison-mode:"+owner)==="live")comparisonMode="live";}catch{}
-  }
-  function liveComparison(){
-    if(!tornGuideApi.isConnected())return '<p class="tc-notice">Connect your Torn account to compare live training recommendations.</p>';
-    const t=tornCrimeGuide.trainingRecommendationContext(),p=t.plan,program=p?.program;
-    const cash=v=>v==null?"Unavailable":"$"+nice(v);
-    const input=t.inputs,energy=input.energy,happy=input.happy;
-    const details='<p class="fine-print">Energy: '+(energy?nice(energy.current)+" / "+nice(energy.maximum):"Unavailable")+' · Happy: '+(happy?nice(happy.current)+" / "+nice(happy.maximum):"Unavailable")+' · Available training budget: '+cash(t.budget)+'</p>'+
-      '<p class="fine-print">Drug CD: '+(input.drug==null?"Unknown":nice(Math.ceil(input.drug/60))+" min")+' · Booster CD: '+(input.booster==null?"Unknown":nice(Math.ceil(input.booster/60))+" min")+' · Today’s refill: '+(input.refillUsed===null?"Unknown (excluded)":input.refillUsed?"Used":"Available")+'</p>'+
-      (t.reserves.warReserve||t.reserves.rehabReserve?'<p class="fine-print">War reserve: '+cash(t.reserves.warReserve)+' · Rehab reserve: '+cash(t.reserves.rehabReserve)+'</p>':"")+
-      '<p class="fine-print">Owned points: '+(input.points==null?"Unknown":nice(input.points))+' · Wallet: '+cash(input.wallet)+' · Regeneration: '+(energy?esc(energy.phaseSource==="API"?"Observed tick phase":"Estimated tick phase"):"Unknown")+'</p>'+
-      input.criticalIssues.map(x=>'<p class="fine-print">'+esc(x)+'</p>').join("")+
-      input.issues.map(x=>'<p class="fine-print">'+esc(x)+'</p>').join("")+
-      '<details class="fine-print" data-collapse-key="stats-input-sources"><summary>Input source status</summary><ul>'+Object.entries(input.sources).map(([key,v])=>'<li>'+esc(key.replace("inventory:","Inventory: "))+': '+esc(v.status)+(v.age!=null?' · '+nice(Math.floor(v.age/60000))+' min old':'')+'</li>').join("")+'</ul></details>';
-    let result;
-    if(t.session)result='<p><strong>'+esc(t.session.label)+'</strong> · '+t.session.index+' / '+t.session.actions.length+' actions confirmed. Active cycle is locked; <a href="#home">continue in Home</a>.</p>';
-    else if(t.activity.blocked)result='<p class="tc-notice">'+esc(t.activity.reason||"A scheduled activity blocks training.")+'</p>';
-    else if(!program)result='<p class="tc-notice">'+esc(p?.detail||"No live training sequence is currently available. Check build, account data, Focus and available budget.")+'</p>';
-    else result='<h3>'+esc(t.options.naturalOnly?"Natural training":"Optimal Budget")+' · '+esc(p.stat)+'</h3><p><strong>'+esc(program.label)+'</strong> · '+nice(program.horizonSeconds/3600,2)+'h projection · '+esc(p.gym?.name||"Current gym")+(p.gym?.estimated?" (reference values)":"")+'</p>'+
-      '<p>Projected gain: <strong>'+nice(program.gain)+'</strong> · Energy: '+nice(program.used)+' · Estimated cash cost: '+cash(program.cashCost)+'</p>'+
-      '<ol aria-label="Live projected training cycles">'+program.sequence.filter(x=>!x.partial).map(x=>'<li>'+esc(({natural:"Natural training",maxenergy:"Maximum Energy",mini:"Mini jump",low:"Low-stat jump",jump:"Happy jump",maxhappy:"99k Happy jump",custom:"Custom"})[x.id]||x.id)+'</li>').join("")+'</ol>';
-    return '<div class="tc-live-comparison">'+details+result+'<p class="fine-print">Same rolling seven-day objective and hard deadlines as Home; projections are estimates, not confirmed actions. <a href="#home">Home Energy</a> · <a href="#calendar">Calendar</a></p></div>';
-  }
   function render() {
     hydrateFromApi();
     const gym=selectedGym();
@@ -575,12 +561,9 @@ const tornStatPlanner = (() => {
       '</div></section>';
     }
     if(state.subpage==="compare"){
-      loadComparisonMode();
       markup+='<section class="panel tc-calc-panel tc-plan-panel"><div class="panel-content">'+
-      '<div class="tc-stat-tabs" role="group" aria-label="Comparison mode">'+["live","theoretical"].map(mode=>'<button type="button" class="tc-stat-tab '+(comparisonMode===mode?"is-selected":"")+'" data-tc-comparison="'+mode+'" aria-pressed="'+(comparisonMode===mode)+'">'+(mode==="live"?"Live":"Theoretical")+'</button>').join("")+'</div>'+
-      (comparisonMode==="live"?liveComparison():
-      '<p class="fine-print">Theoretical comparison: editable assumptions and projection windows; not the Home live recommendation.</p><div class="ts-plan-toolbar">'+'<div class="tc-stat-tabs" role="group" aria-label="Compare stat">'+statNames.map(stat=>'<button type="button" class="tc-stat-tab '+(state.compareStat===stat?"is-selected":"")+'" data-tc-pick="'+stat+'">'+shorthand[stat]+'</button>').join("")+'</div>'+tornTrainSequence.templateButtons()+'</div>'+
-      '<div id="tc-sequencer">'+tornTrainSequence.render({state,gym,trainBlock,effectsFor})+'</div>')+'</div></section>';
+      '<div class="ts-plan-toolbar">'+'<div class="tc-stat-tabs" role="group" aria-label="Compare stat">'+statNames.map(stat=>'<button type="button" class="tc-stat-tab '+(state.compareStat===stat?"is-selected":"")+'" data-tc-pick="'+stat+'" aria-pressed="'+(state.compareStat===stat)+'">'+shorthand[stat]+'</button>').join("")+'</div>'+tornTrainSequence.templateButtons()+'</div>'+
+      '<div id="tc-sequencer">'+tornTrainSequence.render({state,gym,trainBlock,effectsFor})+'</div></div></section>';
     }
     return markup;
   }
@@ -622,8 +605,6 @@ const tornStatPlanner = (() => {
     view.addEventListener("click",event=>{
       if(location.hash!=="#stats") return;
       if(event.target.closest("#tc-sequencer") || Object.keys(event.target.dataset||{}).some(key=>key.startsWith("ts"))) return;
-      const comparison=event.target.closest("[data-tc-comparison]");
-      if(comparison){loadComparisonMode();comparisonMode=comparison.dataset.tcComparison==="live"?"live":"theoretical";try{if(typeof tornTrainingRecovery==="undefined"||!tornTrainingRecovery.journalHeld(localStorage,comparisonOwner)){const key="torn-city-guide:comparison-mode:"+comparisonOwner;if(typeof tornAccountStorage!=="undefined")tornAccountStorage.trackedWrite(localStorage,comparisonOwner,key,comparisonMode);else localStorage.setItem(key,comparisonMode);}}catch{}view.innerHTML=render();view.querySelector('[data-tc-comparison="'+comparisonMode+'"]')?.focus();return;}
       if(event.target.closest("[data-tc-build-reset]")){loadBuild();buildTotal=0;saveBuild();view.innerHTML=render();return;}
       const tab=event.target.closest("[data-tc-view]");
       if(tab){

@@ -271,9 +271,9 @@ const tornTrainSequence=(()=>{
     const elapsed=Number.isFinite(stamp)&&stamp>0?Math.max(0,(Date.now()-stamp)/60000):0;
     p.startDrugMin=liveDrug?Math.max(0,cd.drug-elapsed):0;
     p.startBoosterMin=liveBooster?Math.max(0,cd.booster-elapsed):0;
-    const now=new Date();
-    p.tornClockMin=now.getUTCHours()*60+now.getUTCMinutes()+now.getUTCSeconds()/60;
-    p.resetAfterSec=900-(now.getUTCMinutes()%15*60+now.getUTCSeconds());
+    // Stable favorable comparison start (just after a quarter hour).
+    // Live weeklyPrograms/replayRemaining use their own actual clocks.
+    p.tornClockMin=720;p.resetAfterSec=900;
   }
   function cooldownControls(){
     const cd=readCooldowns();
@@ -287,6 +287,31 @@ const tornTrainSequence=(()=>{
     if(!collections||typeof collections!=="object")return [];
     return Object.values(collections).flatMap(value=>Array.isArray(value)?value:[]).map(v=>typeof v==="string"?v:v&&(v.name||v.effect||v.description)||"").filter(v=>/cooldown|voracity|metabolism|erotic dvd|candy/i.test(v));
   }
+  // Official training-relevant book catalog. Effect-only API perks are
+  // supported; ownership does not activate a simulated bonus.
+  const trainingBooks=[
+    ["Get Hard Or Go Home","+20% all gym gains",/get hard or go home|all gym gains.*20\s*%|20\s*%.*all gym gains/i],
+    ["Gym Grunting - Shouting To Success","+30% Strength gym gains",/gym grunting|strength gym gains.*30\s*%|30\s*%.*strength gym gains/i],
+    ["Self Defense In The Workplace","+30% Defense gym gains",/self defense in the workplace|defense gym gains.*30\s*%|30\s*%.*defense gym gains/i],
+    ["Speed 3 - The Rejected Script","+30% Speed gym gains",/speed 3.*rejected script|speed gym gains.*30\s*%|30\s*%.*speed gym gains/i],
+    ["Limbo Lovers 101","+30% Dexterity gym gains",/limbo lovers|dexterity gym gains.*30\s*%|30\s*%.*dexterity gym gains/i],
+    ["Higher Daddy, Higher!","+20% Energy regeneration",/higher daddy|energy regeneration.*20\s*%|20\s*%.*energy regeneration/i],
+    ["Ugly Energy","250 Energy cap and refill",/ugly energy|maximum energy.*250|energy.*refills.*100/i],
+    ["Because I'm Happy - The Pharrell Story","2× Happiness regeneration",/because i.m happy|doubles? happiness regeneration|100\s*%.*happiness regeneration/i],
+    ["Yes Please Diabetes","2× candy Happiness",/yes please diabetes|doubles? candy effects|100\s*%.*candy (?:effects|happiness)/i],
+    ["Self Control Is For Losers","−50% consumable cooldown",/self control is for losers|(?:consumable|candy).*cooldown.*50\s*%|50\s*%.*(?:consumable|candy).*cooldown/i],
+    ["Ignorance Is Bliss","No Happy reset · 99,999 ceiling",/ignorance\s+is\s+bliss|happiness\s+can\s+regenerate\s+above\s+maximum/i],
+    ["Fuelling Your Way To Failure","2× Energy drink effect · not simulated",/fuelling your way to failure|doubles? energy drink effects/i],
+    ["Hot Turkey","No drug addiction gain · not simulated",/hot turkey|gain no drug addiction/i],
+    ["Memories And Mammaries","Repeats previous book · effect must be reported",/memories and mammaries/i]
+  ];
+  function trainingBookStatus(){
+    const raw=tornGuideApi.state.data.perks,collections=raw?.perks??raw;
+    const lists=Object.entries(collections||{}).filter(([k,v])=>/^book(?:_?perks)?$/i.test(k)&&Array.isArray(v));
+    const entries=lists.flatMap(([,v])=>v).map(x=>typeof x==="string"?x:[x?.name,x?.effect,x?.description].filter(Boolean).join(" "));
+    return trainingBooks.map(([name,detail,pattern])=>{const source=entries.find(x=>pattern.test(x));return {name,label:"Book · "+name,detail,active:!!source,source,known:lists.length>0};});
+  }
+  const activeTrainingBook=name=>trainingBookStatus().some(x=>x.name===name&&x.active);
   function energyRules(){
     const live=ctx?.liveEnergy;
     if(live&&Number.isFinite(live.maximum)&&live.maximum>0){
@@ -300,7 +325,7 @@ const tornTrainSequence=(()=>{
     const status=String(profile?.donator_status||"").toLowerCase();
     const observed=Number(ctx?.state?.maxEnergy);
     const premium=known?status==="donator"||status==="subscriber":observed>=150;
-    return {cap:premium?150:100,minutes:premium?10:15,mode:"auto",label:known?(premium?profile.donator_status:"Standard"):"Estimated from energy bar"};
+    return {cap:activeTrainingBook("Ugly Energy")?250:premium?150:100,minutes:premium?10:15,step:activeTrainingBook("Higher Daddy, Higher!")?6:5,mode:"auto",label:known?(premium?profile.donator_status:"Standard"):"Estimated from energy bar"};
   }
   function nervePreview(config){
     const source=tornGuideApi.state.data.bars;
@@ -314,7 +339,7 @@ const tornTrainSequence=(()=>{
   function createEngine(overrides,planning=false){
     const cfg={...p,...overrides},base=ctx.state.statValues[ctx.state.compareStat];
     const bliss=tornHappinessBook().active; // Shared detection for default action generation and fixed-plan replay.
-    const stock=candyStock(),pool=stock.rows.map(x=>({...x,initialQty:x.qty})).sort((a,b)=>b.happy-a.happy||(a.price??Infinity)-(b.price??Infinity));
+    const stock=candyStock(),candyMultiplier=activeTrainingBook("Yes Please Diabetes")?2:1,happyStep=activeTrainingBook("Because I'm Happy - The Pharrell Story")?10:5,pool=stock.rows.map(x=>({...x,initialQty:x.qty})).sort((a,b)=>b.happy-a.happy||(a.price??Infinity)-(b.price??Infinity));
     const dvdInventory=inventoryRows("Booster");
     const dvdKnown=Array.isArray(dvdInventory)&&!tornGuideApi.state.inventoryErrors?.Booster;
     const dvdHeld=dvdKnown?dvdInventory.filter(x=>keyName(x.name??x.item?.name??itemList().find(i=>String(i.id)===String(x.id??x.item_id??x.item?.id))?.name)===keyName("Erotic DVD")).reduce((sum,x)=>sum+Math.max(0,Math.floor(n(x.amount??x.quantity))),0):null;
@@ -358,7 +383,7 @@ const tornTrainSequence=(()=>{
         const next=Math.min(until,eTick,hTick,drugTick),passed=next-v.time;
         v.time=next;v.drug=Math.max(0,v.drug-passed);v.booster=Math.max(0,v.booster-passed);
         if(next===eTick){if(v.energy<eCap)v.energy=Math.min(eCap,v.energy+regenStep);else v.lostRegen+=regenStep;}
-        if(next===hTick){const before=v.happy,start=snap();v.happy=bliss?Math.min(99999,before+5):before>ctx.state.maxHappy?ctx.state.maxHappy:Math.min(ctx.state.maxHappy,before+5);if(!bliss&&before>ctx.state.maxHappy)v.log.push({i:"•",type:"happyReset",parent:rowIndex,reason:"Quarter-hour reset",start,end:snap()});}
+        if(next===hTick){const before=v.happy,start=snap();v.happy=bliss?Math.min(99999,before+happyStep):before>ctx.state.maxHappy?ctx.state.maxHappy:Math.min(ctx.state.maxHappy,before+happyStep);if(!bliss&&before>ctx.state.maxHappy)v.log.push({i:"•",type:"happyReset",parent:rowIndex,reason:"Quarter-hour reset",start,end:snap()});}
         if(next===hTick||next===until||next%3600===0)point();
       }
     }
@@ -390,11 +415,11 @@ const tornTrainSequence=(()=>{
             if(planning)return true; // Inventory availability must not hide later editable actions.
             v.errors.push(stock.loaded?"Insufficient candy in inventory for the selected Max Happy tier.":"Candy inventory not loaded.");return false;
           }
-          candy.qty--;candyGain+=candy.happy;rowUsed[candy.name]=(rowUsed[candy.name]||0)+1;
+          candy.qty--;candyGain+=candy.happy*candyMultiplier;rowUsed[candy.name]=(rowUsed[candy.name]||0)+1;
         }
         const secs=type==="dvd"?21600*cfg.dvdCDMultiplier:1800*cfg.candyCDMultiplier;
         v.booster+=Math.round(secs);
-        v.happy=Math.min(99999,v.happy+(type==="dvd"?cfg.dvdHappy:candy.happy));
+        v.happy=Math.min(99999,v.happy+(type==="dvd"?cfg.dvdHappy:candy.happy*candyMultiplier));
         v.costs[type]++;
       }
       return true;
@@ -478,7 +503,7 @@ const tornTrainSequence=(()=>{
       else if(type==="refill"){
         v.days.add(tornDay());v.energy=eCap;v.costs.refill++;
       }else{v.errors.push("Unrecognized action: "+type);}
-      if(isBooster)rowInfo[i].happy=type==="dvd"?(v.costs.dvd-rowInfo[i].dvdBefore)*cfg.dvdHappy:Object.entries(rowUsed).reduce((sum,[name,q])=>sum+q*(pool.find(x=>x.name===name)?.happy??0),0);
+      if(isBooster)rowInfo[i].happy=type==="dvd"?(v.costs.dvd-rowInfo[i].dvdBefore)*cfg.dvdHappy:Object.entries(rowUsed).reduce((sum,[name,q])=>sum+q*(pool.find(x=>x.name===name)?.happy??0)*candyMultiplier,0);
       point();
       const executed=!v.errors.length&&!cutoff,end=snap();
       actionStates[i]={start,end,executed};
@@ -803,23 +828,23 @@ const tornTrainSequence=(()=>{
     const job=entries(/job|company/i),book=entries(/book/i);
     const known=!!collections&&Object.keys(collections).length>0;
     const detect=(list,name,percent)=>list.find(t=>name.test(t)||new RegExp("\\b"+percent+"\\s*%","i").test(t)&&/consumable|candy/i.test(t)&&/cooldown/i.test(t)&&!/increase|longer|maximum|capacity/i.test(t));
-    const grocery=detect(job,/fast metabolism/i,10),restaurant=detect(job,/professional metabolism/i,25),reading=detect(book,/self control is for losers/i,50);
+    const grocery=detect(job,/fast metabolism/i,10),restaurant=detect(job,/professional metabolism/i,25),reading=trainingBookStatus().find(x=>x.name==="Self Control Is For Losers")?.source;
     const tiles=[
       {label:"Grocery Store · 3★",detail:"Fast Metabolism · −10% candy CD",source:grocery,active:!!grocery&&!restaurant},
-      {label:"Restaurant · 10★",detail:"Professional Metabolism · −25% candy CD",source:restaurant,active:!!restaurant},
-      {label:"Book · Self Control Is For Losers",detail:"−50% candy CD",source:reading,active:!!reading}
+      {label:"Restaurant · 10★",detail:"Professional Metabolism · −25% candy CD",source:restaurant,active:!!restaurant}
     ];
     p.candyCDMultiplier=(restaurant?0.75:grocery?0.9:1)*(reading?0.5:1);
-    p.dvdCDMultiplier=1;
+    // Consumable (booster) cooldown, not drug cooldown.
+    p.dvdCDMultiplier=reading?0.5:1;
     const indecent=job.find(text=>/\bindecent\b/i.test(text)||/100\s*%.*(?:erotic dvd|dvd happiness)/i.test(text));
     p.dvdHappy=indecent?5000:2500;
     tiles.push({label:"Adult Novelties · 10★",detail:"Indecent · +100% DVD Happiness",source:indecent,active:!!indecent});
-    return {tiles,known,sources:{candy:tiles.filter(x=>x.active&&x.source!==indecent).map(x=>x.source),dvd:indecent?[indecent]:[]}};
+    return {tiles,known,sources:{candy:[...tiles.filter(x=>x.active&&x.source!==indecent).map(x=>x.source),...(reading?[reading]:[])],dvd:[...(indecent?[indecent]:[]),...(reading?[reading]:[])]}};
   }
   let cooldownEffects={tiles:[],sources:{candy:[],dvd:[]},known:false};
   function cooldownTiles(){
     const bliss=tornHappinessBook();
-    const tiles=[...cooldownEffects.tiles,{label:"Book · Ignorance Is Bliss",detail:"No Happy reset · 99,999 ceiling",source:bliss.source,active:bliss.active,known:bliss.known}];
+    const tiles=[...cooldownEffects.tiles,...trainingBookStatus().map(x=>x.name==="Ignorance Is Bliss"?{...x,source:bliss.source,active:bliss.active,known:bliss.known}:x)].sort((a,b)=>Number(b.active)-Number(a.active));
     return '<div class="ts-perk-tiles" aria-label="Training perk status">'+tiles.map(x=>{const status=x.label.startsWith("Book · ")?tornBookTileStatus(x.label.slice(7),x.active):x.active?"active":"";return '<div class="ts-perk-tile '+(status?"is-"+status:"")+'" title="'+$(x.source||x.detail)+'"><strong>'+$(x.label)+'</strong><small>'+$(x.detail)+'</small><small>'+ (status?status[0].toUpperCase()+status.slice(1):(x.known??cooldownEffects.known)?"Not detected":"Unknown")+'</small></div>';}).join("")+'</div>';
   }
   function happinessStatus(){
@@ -847,7 +872,7 @@ const tornTrainSequence=(()=>{
     const editor= configurable?'<div class="ts-row-editor" id="'+editorId+'" popover="auto" data-ts-editor="'+editorId+'" role="dialog" aria-label="'+$(names[a.type])+' settings"><div class="ts-row-editor-title"><strong>'+$(names[a.type])+'</strong><button type="button" class="ts-editor-close" popovertarget="'+editorId+'" popovertargetaction="hide" aria-label="Close settings">×</button></div>'+
       (booster?detail:'<label class="ts-editor-wait">Minutes <input type="number" min="0" max="10080" step=".01" value="'+a.minutes+'"'+attr+' data-ts-edit="minutes" aria-label="Minutes"></label>')+'</div>':"";
     return '<div class="ts-step"><select'+attr+' data-ts-edit="type" aria-label="Training action">'+types+'</select>'+
-      '<div class="ts-arrows">'+(configurable?'<button type="button" class="ts-row-gear" data-ts-gear="'+editorId+'" popovertarget="'+editorId+'" title="Action settings" aria-label="Edit '+$(names[a.type])+' settings"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/><path d="M10.4 2h3.2l.6 2.6 1.8.8 2.3-1.4 2.3 2.3-1.4 2.3.8 1.8 2.6.6v3.2l-2.6.6-.8 1.8 1.4 2.3-2.3 2.3-2.3-1.4-1.8.8-.6 2.6h-3.2l-.6-2.6-1.8-.8-2.3 1.4-2.3-2.3 1.4-2.3-.8-1.8-2.6-.6V11l2.6-.6.8-1.8-1.4-2.3L5.7 4 8 5.4l1.8-.8z" transform="translate(0 -0.6)"/></svg></button>':a.type==="refill"&&energyRefillUsedToday()?'<span class="ts-gear-spacer ts-refill-caution" tabindex="0" aria-label="Refill caution" aria-describedby="'+editorId+'-refill-note"><span aria-hidden="true">⚠</span><span id="'+editorId+'-refill-note" role="tooltip">Today’s Points Energy refill has already been used.</span></span>':'<span class="ts-gear-spacer" aria-hidden="true"></span>')+
+      '<div class="ts-arrows">'+(configurable?'<button type="button" class="ts-row-gear" data-ts-gear="'+editorId+'" popovertarget="'+editorId+'" title="Action settings" aria-label="Edit '+$(names[a.type])+' settings"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/><path d="M10.4 2h3.2l.6 2.6 1.8.8 2.3-1.4 2.3 2.3-1.4 2.3.8 1.8 2.6.6v3.2l-2.6.6-.8 1.8 1.4 2.3-2.3 2.3-2.3-1.4-1.8.8-.6 2.6h-3.2l-.6-2.6-1.8-.8-2.3 1.4-2.3-2.3 1.4-2.3-.8-1.8-2.6-.6V11l2.6-.6.8-1.8-1.4-2.3L5.7 4 8 5.4l1.8-.8z" transform="translate(0 -0.6)"/></svg></button>':a.type==="refill"&&!ctx.comparisonPlanner&&energyRefillUsedToday()?'<span class="ts-gear-spacer ts-refill-caution" tabindex="0" aria-label="Refill caution" aria-describedby="'+editorId+'-refill-note"><span aria-hidden="true">⚠</span><span id="'+editorId+'-refill-note" role="tooltip">Today’s Points Energy refill has already been used.</span></span>':'<span class="ts-gear-spacer" aria-hidden="true"></span>')+
       '<button type="button" title="Move up" aria-label="Move up" data-ts-op="up"'+attr+'>↑</button><button type="button" title="Move down" aria-label="Move down" data-ts-op="down"'+attr+'>↓</button><button type="button" title="Remove" aria-label="Remove" data-ts-op="remove"'+attr+'>×</button></div>'+editor+'</div>';
   }
   function timelineCells(state,previous=state){
@@ -1120,7 +1145,7 @@ const tornTrainSequence=(()=>{
     const list=id==="natural"&&!editedPlans.has(id)?cycleActions(id):steps[id];
     const offset=liveStart?0:startingTime[id],clockSeconds=Math.round(p.tornClockMin*60)+offset;
     const engine=createEngine({
-      limitSeconds:Math.max(0,end-offset),startEnergy:liveStart?"current":startingEnergy[id],midnightJump:midnightJumps.has(id),
+      limitSeconds:Math.max(0,end-offset),startEnergy:liveStart?(ctx.comparisonPlanner?"full":"current"):startingEnergy[id],midnightJump:midnightJumps.has(id),
 
       startDrugMin:Math.max(0,p.startDrugMin-offset/60),startBoosterMin:Math.max(0,p.startBoosterMin-offset/60),
       tornClockMin:clockSeconds/60,resetAfterSec:900-clockSeconds%900
@@ -1155,7 +1180,7 @@ const tornTrainSequence=(()=>{
   function mixedProjection(sequence,end,{fill=false,actionsFor=id=>steps[id],respectOffset=true,allowPartialDvd=false,refillUsedToday=false,skipUsedRefill=false,matchTemplateStart=false,repeatLast=false,partialBudget=null,partialOptions={},fullCyclesOnly=false,requireDrugClear=false,warXanaxSeconds=28800}={}){
     const first=sequence[0],offset=respectOffset?Math.min(end,startingTime[first]??0):0;
     const clockSeconds=Math.round(p.tornClockMin*60)+offset;
-    const engine=createEngine({limitSeconds:end-offset,startEnergy:matchTemplateStart?startingEnergy[first]:"current",allowPartialDvd,skipUsedRefill,requireDrugClear,warXanaxSeconds,
+    const engine=createEngine({limitSeconds:end-offset,startEnergy:matchTemplateStart?startingEnergy[first]:ctx.comparisonPlanner&&!fullCyclesOnly?"full":"current",allowPartialDvd,skipUsedRefill,requireDrugClear,warXanaxSeconds,
       refillUsedToday:refillUsedToday&&clockSeconds<86400,
       startDrugMin:Math.max(0,p.startDrugMin-offset/60),startBoosterMin:Math.max(0,p.startBoosterMin-offset/60),
       tornClockMin:clockSeconds/60,resetAfterSec:900-clockSeconds%900});
@@ -1359,7 +1384,7 @@ const tornTrainSequence=(()=>{
       cycleOverrideControls(slots,mixed)+'</div></div>';
   }
   function render(context,{keepClock=false}={}){
-    if(context)ctx=context;
+    if(context)ctx={...context,comparisonPlanner:true,state:{...context.state,happy:context.state.maxHappy}};
     if(!ctx)return "<p>Connect a stats calculator context first.</p>";
     loadPlanPreferences();if(!keepClock)loadLive();marketInputs();cooldownEffects=applyCooldownPerks();
     const active=activeTemplates();

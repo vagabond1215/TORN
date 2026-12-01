@@ -15,8 +15,8 @@ state.fetchedAt.refills=now-86400000;assert.equal(seq.liveInputs(state,now,proje
 state.fetchedAt.refills=now;delete state.data.refills.refills.energy_refill_used;assert.equal(seq.liveInputs(state,now,project).refillUsed,null);
 // Wiring guards: live mode must delegate, never use the chart optimizer.
 const calc=read("stats-calculator.js"),crime=read("crime-guide.js");
-assert.ok(calc.includes("tornCrimeGuide.trainingRecommendationContext()"));
-assert.ok(calc.includes('comparisonMode==="live"?liveComparison():'));
+assert.ok(!calc.includes("data-tc-comparison"));
+assert.ok(calc.includes("tornTrainSequence.render({state,gym,trainBlock,effectsFor})"));
 assert.ok(crime.includes("const context=liveOptimizationContext(prefs,now)"));
 assert.ok(crime.includes("liveInputs:inputs"));
 assert.ok(crime.includes("tornStatPlanner.homeTrainingAdvice(budget,prefs.risk,options)"));
