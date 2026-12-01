@@ -459,3 +459,7 @@ User accepted app shell design and requested sub-bar Guide toggle with center/ri
 
 ### Collapsible sidebar categories (2026-12-01)
 User requested distinct category titles and collapsible contents. Native details/summary groups, amber category accent (darker amber in light theme), chevrons and active-page marker on a collapsed group. Reuses existing device-local disclosure store with stable navigation keys; all groups open by default, existing saved choices survive navigation and permission-driven sidebar rebuilds. Home stays independent, no route or permission changes. Focused adapted markup fixture and syntax check passed; native visual/keyboard testing pending. No API/backend changes.
+
+
+### Faction log channels and default personal sync
+Six Torn-style channels on Faction page; automatic selected-channel restricted API recent news after explicit access verification, same idle lock/rate slot as personal log; session-only. Personal idle API defaults on per connected owner, Companion own log capture defaults on unless explicitly disabled. Companion 2.8.0 adds Crimes preview category; automatic faction DOM capture remains blocked by verified faction identity/layout and shared server auth. No server upload. Native API category schema and browser tests outstanding; selected channel can exhaust five-minute permission grant, manual refresh required. Smoke syntax and normalizer passed. No backend change.

@@ -230,11 +230,12 @@ const tornGuideApi=(()=>{
     const isCurrent=()=>epoch===accountEpoch&&secret===key&&state.identity?.id===id;
     return Object.freeze({playerId:String(id),isCurrent,isVerified:()=>isCurrent()&&idleVerifiedEpoch===accountEpoch});
   }
-  async function idleLogPage(cursor=null,authorization=null){
+  async function idleLogPage(cursor=null,authorization=null,factionJob=null){
     const id=state.identity?.id,key=secret,accountEpoch=epoch;
     if(!key||!Number.isSafeInteger(id)||id<=0)return {status:"disconnected"};
     if(authorization!==null&&(typeof authorization.isCurrent!=="function"||typeof authorization.verifyOnly!=="boolean"||authorization.verifyOnly&&cursor!==null))return {status:"stopped",reason:"Invalid idle log authorization"};
-    const allowed=()=>{try{return authorization===null||authorization.isCurrent()===true;}catch{return false;}};
+    const allowed=()=>{try{return (authorization===null||authorization.isCurrent()===true)&&(!factionJob||factionAccess().snapshot?.faction===factionJob.faction);}catch{return false;}};
+    if(factionJob&&(!Number.isSafeInteger(factionJob.faction)||!["main","attacking","funds","armoryAction","armoryDeposit","crimes","membership"].includes(factionJob.category)||cursor!==null))return {status:"stopped",reason:"Invalid faction news job"};
     if(!allowed())return {status:"changed"};
     if(cursor!==null&&(typeof cursor!=="string"||!/^\d{1,30}$/.test(cursor)))return {status:"stopped",reason:"Invalid pagination cursor"};
     if(typeof document==="undefined"||document.visibilityState!=="visible")return {status:"busy"};
@@ -263,12 +264,13 @@ const tornGuideApi=(()=>{
         }
         if(authorization?.verifyOnly)return {status:"verified"};
         if(!current())return {status:"changed"};
-        const payload=await request("user/log?limit=100"+(cursor===null?"":"&nanostamp="+cursor),key,{idle:true});
+        const path=factionJob?"faction/news?cat="+factionJob.category+"&limit=100&sort=DESC&striptags=true":"user/log?limit=100"+(cursor===null?"":"&nanostamp="+cursor);
+        const payload=await request(path,key,{idle:true});
         return current()?{status:"ok",payload}:{status:"changed"};
       }catch(error){
         if(!current())return {status:"changed"};
         if([1,2,7,10,13,16,18].includes(error.tornCode)||[401,403].includes(error.httpStatus))
-          return {status:"stopped",reason:"API key cannot read logs. Verify its permissions before resuming."};
+          return {status:"stopped",reason:factionJob?"API key cannot read this faction news category.":"API key cannot read logs. Verify its permissions before resuming."};
         if(error.tornCode===14)return {status:"stopped",reason:"Torn daily read limit reached; resume after reset."};
         if(error.interrupted)return {status:"busy"};
         idleBlockedUntil=Math.max(idleBlockedUntil,now()+10*mins);

@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Torn City Guide - Passive Visible Status Bridge
 // @namespace    https://vagabond1215.github.io/TORN/
-// @version      2.7.0
-// @description  Synchronize visible status bars, ranked market observations and opted-in personal activity logs locally; preview faction news recognition manually. Read-only, no API key or network calls.
+// @version      2.8.0
+// @description  Synchronize visible status bars, ranked market observations and opted-in personal activity logs locally; preview all six faction news channels manually. Read-only, no API key or network calls.
 // @match        https://www.torn.com/*
 // @match        https://torn.com/*
 // @match        https://vagabond1215.github.io/TORN/*
@@ -85,7 +85,7 @@
   if(window.top!==window)return;
   if(isGuide){
     // Version-only handshake: no player identity, account data or API requests.
-    const announceVersion=()=>window.dispatchEvent(new CustomEvent("torn-guide-companion-version",{detail:JSON.stringify({version:"2.7.0"})}));
+    const announceVersion=()=>window.dispatchEvent(new CustomEvent("torn-guide-companion-version",{detail:JSON.stringify({version:"2.8.0"})}));
     window.addEventListener("torn-guide-request-companion-version",announceVersion);
     announceVersion();
     let requestedLogOwner=null;
@@ -94,7 +94,7 @@
       const stored=GM_getValue(logPrefix+"rows:"+requestedLogOwner,null);
       const packet=stored?.playerId===requestedLogOwner?stored:null;
       window.dispatchEvent(new CustomEvent("torn-guide-log-snapshot",{detail:JSON.stringify({
-        version:1,playerId:requestedLogOwner,companionVersion:"2.7.0",capturedAt:packet?.capturedAt??null,
+        version:1,playerId:requestedLogOwner,companionVersion:"2.8.0",capturedAt:packet?.capturedAt??null,
         matched:packet?.matched??0,skipped:packet?.skipped??0,rows:Array.isArray(packet?.rows)?packet.rows.slice(0,logLimit):[]
       })}));
     }
@@ -123,10 +123,10 @@
       const meta=GM_getValue(archiveMeta,null);
       if(!meta?.buckets){
         const packet=GM_getValue(marketKey,null);
-        window.dispatchEvent(new CustomEvent("torn-guide-rw-snapshot",{detail:JSON.stringify({...((packet?.version===1&&Array.isArray(packet.rows))?packet:{version:1,rows:[]}),companionVersion:"2.7.0",bridgeAt:Date.now()})}));
+        window.dispatchEvent(new CustomEvent("torn-guide-rw-snapshot",{detail:JSON.stringify({...((packet?.version===1&&Array.isArray(packet.rows))?packet:{version:1,rows:[]}),companionVersion:"2.8.0",bridgeAt:Date.now()})}));
         return;
       }
-      window.dispatchEvent(new CustomEvent("torn-guide-rw-snapshot",{detail:JSON.stringify({version:2,kind:"meta",diagnostic:meta.diagnostic,companionVersion:"2.7.0",bridgeAt:Date.now(),buckets:meta.buckets})}));
+      window.dispatchEvent(new CustomEvent("torn-guide-rw-snapshot",{detail:JSON.stringify({version:2,kind:"meta",diagnostic:meta.diagnostic,companionVersion:"2.8.0",bridgeAt:Date.now(),buckets:meta.buckets})}));
       if(transferTimer!==null)clearTimeout(transferTimer);
       const pending=Object.entries(meta.buckets).filter(([id,rev])=>force||sent.get(id)!==rev);
       const next=()=>{
@@ -473,7 +473,7 @@
     const person=x=>{const n=text(x);return n&&n.length<=80?n:null;};
     const item=x=>{const n=text(x);return n&&n.length<=100?n:null;};
     function classifyNews(category,raw,now){
-      if(!["funds","armory","membership","attacking","main_news"].includes(category))return null;
+      if(!["funds","armory","membership","attacking","main_news","crimes"].includes(category))return null;
       const parsed=splitTime(raw,now);if(!parsed)return null;
       const {body,timestamp}=parsed;
       let match,kind="faction_news",details={};
@@ -530,7 +530,7 @@
       }
     }catch{return null;}
     if(q.step!=="your")return null;
-    return ({"1":"main_news","2":"attacking","3":"funds","4":"armory","6":"membership"})[q.type??"1"]??null;
+    return ({"1":"main_news","2":"attacking","3":"funds","4":"armory","5":"crimes","6":"membership"})[q.type??"1"]??null;
   }
   function factionPreviewCounts(root,category,visible,now){
     const counts={checked:0,timed:0,recognized:0,unreadable:0,other:0,limited:false,kinds:{}};
@@ -589,7 +589,7 @@
     if(!logActive())return;
     const id=extractOwnId(),panel=document.getElementById(logPanelId),status=panel?.querySelector("[data-log-status]");
     if(!id){if(status)status.textContent="Cannot verify your player ID; nothing captured.";return;}
-    if(!manual&&GM_getValue(logPrefix+"auto:"+id,false)!==true)return;
+    if(!manual&&GM_getValue(logPrefix+"auto:"+id,true)!==true)return;
     const obs=readVisibleLogRows(document,rendered),storageKey=logPrefix+"rows:"+id,old=GM_getValue(storageKey,null);
     const prior=old?.playerId===id?old.rows:[],rows=mergeLogRows(prior,obs.rows);
     const changed=JSON.stringify(rows)!==JSON.stringify(prior??[])||old?.matched!==obs.matched||old?.skipped!==obs.skipped;
@@ -616,7 +616,7 @@
       panel=document.createElement("section");panel.id=logPanelId;panel.dataset.player=String(id);
       panel.style.cssText="display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:8px;margin:8px 0;border:1px solid #777;border-radius:5px;font-size:12px";
       panel.innerHTML='<strong>Torn Guide · Log archive</strong><button type="button" data-log-capture>Capture loaded entries</button><label><input type="checkbox" data-log-auto> Auto-capture while focused</label><button type="button" data-log-clear>Clear archive</button><span data-log-status role="status">Only loaded, rendered entries are captured.</span>';
-      const auto=panel.querySelector("[data-log-auto]");auto.checked=GM_getValue(logPrefix+"auto:"+id,false)===true;
+      const auto=panel.querySelector("[data-log-auto]");auto.checked=GM_getValue(logPrefix+"auto:"+id,true)===true;
       panel.querySelector("[data-log-capture]").addEventListener("click",()=>publishLog(true));
       auto.addEventListener("change",()=>{if(!logActive()||extractOwnId()!==id)return;GM_setValue(logPrefix+"auto:"+id,auto.checked);if(auto.checked)publishLog(true);});
       panel.querySelector("[data-log-clear]").addEventListener("click",()=>{

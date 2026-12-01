@@ -271,7 +271,7 @@ function renderTopic(route) {
       : chapter("Your notes", activeProfile ? notes : guest)}</div>`;
 
 
-  if(route==="faction"){view.innerHTML+=tornFactionRoster.accessPanel();tornFactionRoster.wire(view);}
+  if(route==="faction"){view.innerHTML+=tornFactionRoster.accessPanel()+tornFactionLog.render();tornFactionRoster.wire(view);tornFactionLog.wire(view);}
   if (["money","war","attacking"].includes(route)) view.innerHTML += tornToolsGuide.contextLinks(route);
 
   if (route === "checklist") wireChecklist(view);
@@ -509,7 +509,7 @@ byId("remember-active").addEventListener("change",event=>{
   renderProfile();
 });
 window.addEventListener("torn-guide-sync",updateRefreshUI);
-setInterval(()=>{syncFactionNavigation();updateSyncCounter();updateHomeLiveBars();tornToolsGuide.tickStatus();tornRightRail.tick();tornMeritGuide.tick();tornRoadmap.tickOngoing();tornCrimeGuide.tickGrowth();tornActivityScheduler.tickTimeline();tornLogGuide.tick();updateInventoryAges();for(const el of document.querySelectorAll("[data-edu-deadline]"))el.textContent=tornTctClock.formatDuration((Number(el.dataset.eduDeadline)-Date.now())/1000);},1000); // local UI ticks; active Energy watcher independently rate-limits read-only API checks
+setInterval(()=>{syncFactionNavigation();updateSyncCounter();updateHomeLiveBars();tornToolsGuide.tickStatus();tornRightRail.tick();tornMeritGuide.tick();tornRoadmap.tickOngoing();tornCrimeGuide.tickGrowth();tornActivityScheduler.tickTimeline();tornFactionLog.tick();tornLogGuide.tick();updateInventoryAges();for(const el of document.querySelectorAll("[data-edu-deadline]"))el.textContent=tornTctClock.formatDuration((Number(el.dataset.eduDeadline)-Date.now())/1000);},1000); // local UI ticks; active Energy watcher independently rate-limits read-only API checks
 
 // The ellipsis is an unframed button; settings remain independent of API login.
 function syncSettingsControls(){
