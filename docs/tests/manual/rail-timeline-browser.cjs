@@ -194,7 +194,7 @@ async function desktop(context) {
 
   const { arrival, departure, reserved } = await page.evaluate(() => {
     const now = Date.now(), s = tornActivityScheduler.settings();
-    const rehab = tornActivityScheduler.rehabWindow({ now, health: { level: "recommended", penalty: 3 },
+    const rehab = tornActivityScheduler.rehabWindow({ now, health: { level: "preferred", penalty: 4 },
       manual: [], travelAvailable: true, s });
     const rows = tornActivityScheduler.schedule({ now, rehab, manual: [] });
     const proposal = rows.find(event => event.id === "rehab-proposal");

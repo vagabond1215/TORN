@@ -1474,7 +1474,7 @@ const tornCrimeGuide = (() => {
       if(!item||!item.id||unique.has(item.id)||!["ready","review"].includes(item.status))continue;
       if(item.requiresHome&&!home||item.category==="consumable"&&held)continue;
       if(item.interest&&!selected.has(item.interest))continue;
-      unique.set(item.id,item);
+      unique.set(item.id,!home&&item.category==="collection"?{...item,status:"review",detail:item.detail+" · verify access from current location"}:item);
     }
     const rank=x=>x.status==="ready"?0:1;
     return {mode,trip:trip??null,actions:[...unique.values()].sort((a,b)=>rank(a)-rank(b)||a.title.localeCompare(b.title))};
@@ -1501,7 +1501,7 @@ const tornCrimeGuide = (() => {
       if(training.health.fresh&&training.health.penalty>=4&&(training.rehab||fit))
         candidates.push({id:"rehab-window",category:"travel",title:"Review Switzerland rehab",detail:(training.rehab?"Proposed window "+tornActivityScheduler.time(training.rehab.start):"Estimated round trip fits next commitment")+" · verify race status, cash and return margin.",link:"#calendar",status:"review",requiresHome:true});
       if(interests.includes("Travel")&&(gap===null||gap>=60*60000)){
-        const xanax=count("Xanax","Drug"),needed=war?.active?Math.max(0,(war.remaining??0)-xanax):null;
+        const xanax=count("Xanax","Drug"),needed=war?.active&&Number.isFinite(xanax)&&Number.isFinite(war.remaining)?Math.max(0,war.remaining-xanax):null;
         candidates.push({id:"travel-review",category:"travel",title:needed>0?"Compare Xanax restock trip":"Compare merchandise travel routes",detail:window+" · verify race status, stock, prices, carrying capacity and return time; profit not verified.",link:"https://www.torn.com/travelagency.php",status:"review",requiresHome:true,interest:"Travel"});
       }
     }
