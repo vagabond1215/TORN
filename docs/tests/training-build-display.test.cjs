@@ -26,7 +26,7 @@ state.identity=null;assert.equal(planner.homeBuildProgress(),null);
 const seq=new Function("esc","tornActivityScheduler",src.slice(src.indexOf("  function growthPlanSequence("),src.indexOf("  function growthPeriodSummary("))+"\nreturn growthPlanSequence;")(esc,{time:()=>"09:00 TCT"});
 const program={source:"optimal-budget",sequence:[{id:"maxenergy"},{id:"natural",partial:true}]};
 const weekly=seq(program);
-assert.ok(weekly.includes("Current weekly program:")&&weekly.includes("Maximum Energy")&&weekly.includes("Natural Training"));
+assert.ok(weekly.includes("Current weekly program:")&&weekly.includes("Maximum Energy")&&!weekly.includes("Natural Training"));
 assert.ok(!/Seven-day projection|Replanned after each cycle|Following the Optimal Budget Plan/.test(weekly));
 assert.ok(seq({...program,deadline:1000}).includes("Bounded projection until 09:00 TCT"));
 const card=src.slice(src.indexOf("  function growthCard("),src.indexOf("  function refillStatus("));

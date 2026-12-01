@@ -2077,10 +2077,12 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
 .growth-current-bar{background:#859da6}
 .growth-stat.is-target .growth-current-bar{background:var(--accent)}
 .rec-tile[data-rec-group="growth"]{overflow:visible}
-.growth-metrics{display:grid;gap:.35rem;padding:.5rem 0;border-block:1px solid var(--border);font-size:.72rem;font-variant-numeric:tabular-nums}
-.growth-period{display:grid;grid-template-columns:3rem repeat(4,minmax(0,1fr));column-gap:.4rem;align-items:baseline;text-align:right}
-.growth-period>strong:first-child{text-align:left;white-space:nowrap}
-.growth-period>*{min-width:0;overflow-wrap:anywhere}
+.growth-metrics{display:grid;gap:.22rem;padding:.4rem 0;border-block:1px solid var(--border);font-size:.68rem;font-variant-numeric:tabular-nums}
+.growth-period{display:grid;grid-template-columns:minmax(1.35rem,.48fr) repeat(4,minmax(0,1fr));column-gap:.2rem;align-items:baseline;text-align:right}
+.growth-period>:first-child{text-align:left}
+.growth-period>*{min-width:0;white-space:nowrap}
+.growth-period-head{font-size:.61rem;color:var(--muted);font-weight:500}
+.growth-purchases{white-space:normal;overflow-wrap:anywhere}
 .growth-cost{position:relative;justify-self:end;text-decoration:underline dotted;text-underline-offset:.16em;cursor:help}
 .growth-purchases{display:none;position:absolute;z-index:2;bottom:calc(100% + .15rem);left:50%;transform:translateX(-50%);width:max-content;max-width:min(12rem,62vw);padding:.4rem .5rem;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:4px;box-shadow:0 2px 7px #0005;text-align:left}
 .growth-cost:hover .growth-purchases,.growth-cost:focus .growth-purchases{display:block}
@@ -2163,7 +2165,9 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
 .growth-execution .growth-step-next{color:var(--accent-strong);font-weight:700}
 .growth-execution li[data-session-row]{grid-template-columns:minmax(6rem,auto) minmax(0,1fr)}
 
-.growth-replay{display:grid;gap:.4rem;padding:.35rem 0}
+.growth-replay{display:grid;gap:.2rem;padding:.1rem 0 .3rem}
+.growth-replay-line{display:flex;flex-wrap:wrap;justify-content:space-between;gap:.2rem .5rem}
+.growth-remaining-items{overflow-wrap:anywhere}
 .growth-replay button{padding:.4rem .6rem;border:1px solid var(--border);border-radius:4px;background:var(--raised);color:var(--accent-strong);font:inherit;cursor:pointer}
 .growth-replay button:disabled{opacity:.5;cursor:not-allowed}
 
@@ -2204,9 +2208,12 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
 .rec-tile[data-rec-group="crime"] .rec-advice>li{grid-template-columns:minmax(0,1fr)}
 
 /* Home Energy: ordered Optimal Budget forecast, separate from active steps. */
-.growth-optimal-plan{display:grid;gap:.3rem;margin:.2rem 0 .6rem}
-.growth-optimal-plan ol{margin:0;padding-inline-start:1.65rem;max-height:12rem;overflow:auto;font-size:.8rem}
-.growth-optimal-plan li{padding:.12rem 0}
+.growth-optimal-plan{display:grid;gap:.25rem;margin:.15rem 0 .35rem}
+.growth-optimal-plan ol.growth-cycle-groups{list-style:none;margin:0;padding:0;font-size:.76rem}
+.growth-cycle-groups li{display:grid;grid-template-columns:minmax(1.65rem,auto) minmax(0,1fr) auto;gap:.35rem;align-items:baseline;padding:.13rem 0}
+.growth-cycle-range{color:var(--muted);font-variant-numeric:tabular-nums;font-size:.68rem}
+.growth-cycle-name{overflow-wrap:anywhere}
+.growth-cycle-count{font-variant-numeric:tabular-nums;color:var(--muted)}
 .growth-cycle-current{color:var(--accent-strong);font-weight:650}
 .growth-optimal-plan small{color:var(--muted)}
 

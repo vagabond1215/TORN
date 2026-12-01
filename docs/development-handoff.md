@@ -375,3 +375,7 @@ User prefers passive Companion verification before API where possible, especiall
 
 ### Inventory armor coverage display (2026-12-01)
 Compact armor header displays only the catalog's explicitly named Full Body coverage (TornItemArmorCoveragePartEnum, https://www.torn.com/swagger/openapi.json), not the first position or a sum of body regions. Keep detailed tooltip; show overall and labeled body-part progress bars in expanded Details, including explicitly reported zero values. Missing, conflicting and invalid data remain unknown; weapon attributes and existing refresh behavior unchanged. No new requests or storage changes. Focused adapted rendering fixture and JS syntax check passed; native browser appearance pending. Cache tags refreshed.
+
+
+### Compact Training Program Summary (2026-12-01)
+Group adjacent identical weekly cycles without changing order or forecast; remove nested list scrollbar. Keep current group highlighted and exact cycle counts/ranges. Remove duplicate active-session/label and cycle-lock explanatory text; condensed progress, ETA and pending consumables. Projection grid uses compact three-significant-digit values with full precision in accessible labels/tooltips, smaller nowrap cells, explicit Gain/Buy/Value/Energy headers. Keep missing periods as unknown. No training execution, forecast math, session data or API changes. Adapted focused summary and Build fixtures passed (existing Build fixture corrected to assert exclusion of partial cycles). Native browser sizing/appearance acceptance pending. Cache tags refreshed.

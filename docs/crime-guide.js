@@ -1118,28 +1118,55 @@ const tornCrimeGuide = (() => {
     if(!session)return "";
     const rows=sessionSchedule(session,Date.now(),notBefore),pending=session.actions.slice(session.index),costs={};
     for(const x of pending)if(["xanax","ecstasy","candy","dvd","refill"].includes(x.type))costs[x.type]=(costs[x.type]||0)+(x.quantity??1);
-    return '<div class="growth-replay"><strong class="growth-accent">'+esc(session.label.startsWith("LOW#")?"Low Stat Jump Training Program":session.label)+'</strong><small>'+session.index+' / '+session.actions.length+' steps confirmed</small><small>Estimated completion: <span data-growth-finish>'+esc(sessionTime(rows.at(-1)?.due))+'</span></small><small>'+Object.entries(costs).map(([name,q])=>esc(q+" "+name)).join(" · ")+'</small><small>Cycle locked. The next program is selected after this cycle.</small></div>';
+    const hasSequence=session.source==="optimal-budget"&&Array.isArray(session.sequence)&&session.sequence.some(cycle=>!cycle.partial);
+    return '<div class="growth-replay">'+(hasSequence?"":'<strong class="growth-accent">'+esc(session.label.startsWith("LOW#")?"Low-stat Jump":session.label)+'</strong>')+
+      '<div class="growth-replay-line"><small>'+session.index+'/'+session.actions.length+' confirmed</small><small>ETA: <span data-growth-finish>'+esc(sessionTime(rows.at(-1)?.due))+'</span></small></div>'+
+      (Object.keys(costs).length?'<small class="growth-remaining-items" title="Remaining consumables">'+Object.entries(costs).map(([name,q])=>esc(q+" "+name)).join(" · ")+'</small>':"")+'</div>';
   }
   function growthPlanSequence(program){
     if(program?.source!=="optimal-budget"||!Array.isArray(program.sequence)||!program.sequence.length)return "";
     const names={natural:"Natural Training",maxenergy:"Maximum Energy",mini:"Mini Jump",low:"Low-stat Jump",jump:"Happy Jump",maxhappy:"99k Happy Jump",custom:"Custom"};
-    return '<div class="growth-optimal-plan"><strong class="growth-accent">Current weekly program:</strong><ol aria-label="Projected seven-day training cycles">'+program.sequence.filter(cycle=>!cycle.partial).map((cycle,i)=>'<li'+(i===0?' class="growth-cycle-current" aria-current="step"':"")+'>'+esc(names[cycle.id]??cycle.id)+'</li>').join("")+'</ol>'+(program.deadline?'<small>'+esc("Bounded projection until "+tornActivityScheduler.time(program.deadline))+'</small>':"")+'</div>';
+    const cycles=program.sequence.filter(cycle=>!cycle.partial),groups=[];
+    if(!cycles.length)return "";
+    for(const [i,cycle] of cycles.entries()){
+      const last=groups.at(-1);
+      if(last?.id===cycle.id)last.count++;
+      else groups.push({id:cycle.id,first:i+1,count:1});
+    }
+    // Group adjacent identical cycles only; preserve the weekly order.
+    return '<div class="growth-optimal-plan"><strong class="growth-accent">Current weekly program:</strong><ol class="growth-cycle-groups" aria-label="Projected seven-day training cycles">'+groups.map((g,i)=>{
+      const name=names[g.id]??g.id,range=g.count===1?String(g.first):g.first+"–"+(g.first+g.count-1);
+      return '<li'+(i===0?' class="growth-cycle-current" aria-current="step"':"")+'><span class="growth-cycle-range">'+esc(range)+'</span><span class="growth-cycle-name">'+esc(name)+'</span>'+(g.count>1?'<span class="growth-cycle-count" aria-label="'+g.count+' cycles">×'+g.count+'</span>':"")+'</li>';
+    }).join("")+'</ol>'+(program.deadline?'<small>'+esc("Bounded projection until "+tornActivityScheduler.time(program.deadline))+'</small>':"")+'</div>';
   }
   function growthPeriodSummary(periods,fmt,confirmed){
     const estimates=tornTrainSequence.periodPurchases(periods??[1,7,28].map(days=>({days})),confirmed,{liveInputs:warTraining?.inputs,reserveXanax:warTraining?.options?.reserveXanax??0});
     const money=value=>value==null?"—":"$"+fmt(value);
-    return '<div class="growth-metrics" aria-label="Training projections">'+estimates.map(period=>{
+    // Compact large values for small tiles; exact figures remain available
+    // in the title, accessible name and purchase tooltip.
+    const compact=value=>{
+      if(value==null||!Number.isFinite(value))return "—";
+      const magnitude=Math.abs(value);
+      for(const [limit,suffix] of [[1e12,"T"],[1e9,"B"],[1e6,"M"],[1e3,"K"]]){
+        if(magnitude>=limit)return Number((value/limit).toPrecision(3))+suffix;
+      }
+      return fmt(value);
+    };
+    const shortMoney=value=>value==null?"—":"$"+compact(value);
+    const shortGain=value=>value==null?"—":"+"+compact(value);
+    const shortEnergy=value=>value==null?"—":compact(value);
+    return '<div class="growth-metrics" aria-label="Training projections"><div class="growth-period growth-period-head"><span>Days</span><span>Gain</span><span title="Estimated purchases">Buy</span><span title="Consumed item value">Value</span><span title="Energy used">Energy</span></div>'+estimates.map(period=>{
       const {days,gain,value,energy,cost,items}=period;
       const purchaseList=!items?"Purchase estimate unavailable":items.length
         ?items.map(item=>fmt(item.quantity)+" × "+item.name+(item.price==null?" (price unavailable)":"")).join(", ")
         :"No purchases needed";
       const tooltipId="growth-purchases-"+days;
-      return '<div class="growth-period"><strong>'+days+' Day</strong>'+
-        '<strong class="growth-accent" aria-label="Stat gain '+esc(fmt(gain))+'">'+(gain==null?"—":"+"+fmt(gain))+'</strong>'+
-        '<span class="growth-cost" tabindex="0" aria-label="Purchase cost '+esc(money(cost))+'" aria-describedby="'+tooltipId+'">'+money(cost)+
-        '<span class="growth-purchases" id="'+tooltipId+'" role="tooltip">'+esc(purchaseList)+'</span></span>'+
-        '<span aria-label="Consumed value '+esc(money(value))+'">'+money(value)+'</span>'+
-        '<span>'+ (energy==null?"—":fmt(energy)+" E")+'</span></div>';
+      return '<div class="growth-period"><strong>'+days+'d</strong>'+
+        '<strong class="growth-accent" title="'+esc(gain==null?"Unavailable":"+"+fmt(gain))+'" aria-label="Stat gain '+esc(fmt(gain))+'">'+shortGain(gain)+'</strong>'+
+        '<span class="growth-cost" tabindex="0" aria-label="Purchase cost '+esc(money(cost))+'" aria-describedby="'+tooltipId+'">'+shortMoney(cost)+
+        '<span class="growth-purchases" id="'+tooltipId+'" role="tooltip">'+esc(money(cost)+" · "+purchaseList)+'</span></span>'+
+        '<span title="'+esc(money(value))+'" aria-label="Consumed value '+esc(money(value))+'">'+shortMoney(value)+'</span>'+
+        '<span title="'+esc(energy==null?"Unavailable":fmt(energy)+" E")+'" aria-label="Energy '+esc(fmt(energy))+'">'+shortEnergy(energy)+'</span></div>';
     }).join("")+'</div>';
   }
   function timeUntilBarFull(key){
@@ -1258,7 +1285,7 @@ const tornCrimeGuide = (() => {
     warTraining=training;
     const war=energyWarAdvice(training);
     if(war?.active&&!training.activity.statusBlocked)return '<div class="growth-card">'+setup+(showCounter?warCounter(war):"")+(activeSession?'<small>'+(war.stale?"Training session retained; verify war schedule before replanning.":"Training session held; reconciling before war preparation.")+'</small>':"")+pausedTrainingDetails(training,activeSession)+'</div>';
-    if(training.activity.blocked)return '<div class="growth-card">'+setup+'<div class="growth-warning">Training paused · '+esc(training.activity.reason??"reserved activity")+'</div>'+(activeSession?'<small>Active session retained · '+activeSession.index+' / '+activeSession.actions.length+' steps confirmed.</small>':"")+pausedTrainingDetails(training,activeSession)+'</div>';
+    if(training.activity.blocked)return '<div class="growth-card">'+setup+'<div class="growth-warning">Paused · '+esc(training.activity.reason==="Player traveling"?"Traveling":training.activity.reason??"reserved activity")+'</div>'+pausedTrainingDetails(training,activeSession)+'</div>';
     if(activeSession&&sessionDeadlineConflict(activeSession,training.activity))return '<div class="growth-card">'+setup+'<div class="growth-warning">Current cycle conflicts with '+esc(training.activity.reason??"a scheduled activity")+'. Confirming completed actions and replanning the remainder.</div>'+recoveryPanel()+'</div>';
     if(training.activity.deadline!=null)setup+='<small data-activity-cutoff="'+training.activity.deadline+'">Training cutoff: '+esc(tornActivityScheduler.time(training.activity.deadline))+' · '+esc(training.activity.reason??"activity")+'</small>';
     if(war)setup+='<small data-war-switch="'+war.first+'">Ranked war starts '+esc(new Date(war.start).toISOString().slice(0,16).replace("T"," ")+" TCT")+(war.mode?" · "+esc(war.mode):"")+'</small>';
