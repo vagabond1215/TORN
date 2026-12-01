@@ -29,7 +29,7 @@ const tornFactionLog=(()=>{
     if(candidates.length===1&&dom.filter(d=>d.id===x.id).length===1){pairs.set(i,candidates[0]);matched.add(candidates[0]);used.add(i);}
   });
   for(const [k,ai] of ag){const di=dg.get(k)??[];if(ai.length===1&&di.length===1&&!matched.has(ai[0])&&!used.has(di[0])&&(!dom[di[0]].id||dom[di[0]].id===api[ai[0]].id)){pairs.set(di[0],ai[0]);matched.add(ai[0]);}}
-  return [...api.flatMap((x,i)=>matched.has(i)?[]:[{...x,displaySource:"API"}]),...dom.map((x,i)=>({...x,displaySource:pairs.has(i)?"API + Companion":"Companion"}))].sort((a,b)=>b.at-a.at||String(a.id??"").localeCompare(String(b.id??"")));
+  return [...api.flatMap((x,i)=>matched.has(i)?[]:[{...x,displaySource:"API"}]),...dom.map((x,i)=>{const a=pairs.has(i)?api[pairs.get(i)]:null;return a?{...x,id:a.id,apiSource:a.source??null,displaySource:"API + Companion"}:{...x,displaySource:"Companion"};})].sort((a,b)=>b.at-a.at||String(a.id??"").localeCompare(String(b.id??"")));
  }
  function rowsFor(channel,map,q="",local=[]){
   const sources=channels.find(x=>x[0]===channel)?.[2]??[];

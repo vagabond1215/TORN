@@ -24,4 +24,16 @@ assert.equal(guide.reconcile(api,capture.rows).find(x=>x.id==="n1").displaySourc
 assert.equal(guide.reconcile([{id:"a",at,text:"Same"}],capture.rows.filter(x=>x.text==="Same")).length,3);
 assert.equal(guide.reconcile([{id:"other",at,text:capture.rows[0].text}],[capture.rows[0]]).length,2);
 assert.equal(guide.reconcile([{id:"a",at,text:"Same"}],[{id:null,at,text:"Same"}]).length,1);
+const anonymous={id:null,at,text:"Same",source:"companion"};
+const stable={id:"a",at,text:"Same",source:"membership"};
+const merged=guide.reconcile([stable],[anonymous]);
+assert.equal(merged.length,1);
+assert.equal(merged[0].id,"a");
+assert.equal(merged[0].apiSource,"membership");
+assert.equal(merged[0].displaySource,"API + Companion");
+assert.equal(anonymous.id,null);
+assert.equal(guide.reconcile([stable,{...stable,id:"b"}],[anonymous]).length,3);
+assert.equal(guide.reconcile([stable],[anonymous,{...anonymous}]).length,3);
+assert.equal(guide.reconcile([stable],[{...anonymous,id:"different"}]).length,2);
+assert.equal(guide.reconcile([stable],[{...anonymous,id:"a",text:"Different"}]).length,2);
 console.log("Faction archive identity, visible timestamps, multiplicity, scoped bridge and conservative API matching passed.");
