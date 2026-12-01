@@ -2748,6 +2748,8 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
 /* Local SVG flag artwork: no dependence on platform flag emoji fonts. */
 .rail-destination-flag{display:inline-block;width:14px;height:11px;object-fit:contain;vertical-align:-2px;flex:none;max-width:none}
 .rail-duration-label .rail-destination-flag{width:10px;height:8px;vertical-align:middle;margin:1px 0}
+.rail-travel-label{display:inline-flex;align-items:center;max-width:100%;gap:2px}
+.rail-travel-label>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
 
 /* Filled = at/above cap (or hard restriction); outline = below cap. */
 .rail-time-bar.is-hard,.rail-time-bar.is-cumulative{--rail-restricted-fill:color-mix(in srgb,var(--activity-color,var(--accent)) 57%,var(--surface));background:var(--rail-restricted-fill)}
@@ -2824,8 +2826,12 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
    requires it. Keep the TCT rulers and descriptor columns inside the rail. */
 .rail-time-scroll{container-type:inline-size;overflow-x:hidden;max-width:100%;box-sizing:border-box}
 .rail-time-canvas{width:100%;max-width:100%;min-width:0;--center-width:var(--ideal-center-width,8px);--lane-pitch:13px}
-.rail-time-bar{width:12px}
+.rail-time-bar{width:12px;container-type:inline-size}
 .rail-duration-label{line-height:10px}
+@container (width < 9px){
+  /* Thin lanes still open the full duration details. */
+  .rail-duration-label{display:none}
+}
 @supports (width:1cqw){
   .rail-time-canvas{--lane-pitch:min(13px,calc(max(30cqw,100cqw - 160px) / var(--lane-slots)));--center-width:min(var(--ideal-center-width,8px),calc(var(--lane-slots) * var(--lane-pitch) + 2px))}
   .rail-time-bar{left:calc(50% + var(--lane-position) * var(--lane-pitch));width:calc(var(--lane-pitch) - min(1px,var(--lane-pitch) / 4));min-width:0;border-width:min(1px,calc(var(--lane-pitch) / 4))}

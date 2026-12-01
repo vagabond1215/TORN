@@ -16,7 +16,7 @@ The legacy userscript uses synchronous GM_getValue/GM_setValue, with no proven a
 
 ## Future dependencies
 
-1. Run native producer acceptance with synthetic data and independent tabs. Test reload, competing writer, exact-state conflict, lifecycle, quota, capacity and corruption refusal. No actual Torn capture.
+1. Native same-origin Chrome acceptance passed on 2026-11-30 with two independent tabs and synthetic data. Exact-state races, clean restart, quota, interruption, versionchange, corruption and both logical limits were exercised. Near-capacity writes took 404–420 ms for the final batches and 352–472 ms for limit writes in this run. [Native results](native-validation-2026-11-27.md#b-isolated-producer-persistence)
 2. Identify supported producer-owned transactional storage and authenticated transport for desktop extension and Torn PDA; explicitly review sandbox/origin and manager isolation. If no safe boundary exists, stop rather than using non-atomic GM writes. A public-ID DOM bridge cannot grant authority. No credentials in fixtures.
 3. Define reviewed migration from retained legacy observations, detect old-writer divergence, consent lifecycle and purge lineage. Missing/erased database must not trigger silent legacy fallback. No deletion of legacy rows.
 4. Trusted transfer acknowledgment must bind exact selected canonical identities, producer generation, destination state and purge lineage. Direct presence is only a point-in-time observation; do not infer trusted cross-origin acknowledgment from it.

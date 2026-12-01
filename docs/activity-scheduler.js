@@ -703,7 +703,7 @@ const tornActivityScheduler=(()=>{
   // arbitrary event text. Full country names remain in accessible details.
   const railFlags={"switzerland":"🇨🇭","united kingdom":"🇬🇧","uk":"🇬🇧","great britain":"🇬🇧","japan":"🇯🇵","china":"🇨🇳","mexico":"🇲🇽","canada":"🇨🇦","argentina":"🇦🇷","south africa":"🇿🇦","uae":"🇦🇪","united arab emirates":"🇦🇪","cayman islands":"🇰🇾","hawaii":"🇺🇸"};
   const railFlagAssets={"🇨🇭":"ch","🇬🇧":"gb","🇯🇵":"jp","🇨🇳":"cn","🇲🇽":"mx","🇨🇦":"ca","🇦🇷":"ar","🇿🇦":"za","🇦🇪":"ae","🇰🇾":"ky","🇺🇸":"us"};
-  function railLabelHtml(label,event){
+  function railLabelHtml(label,event,keepFlag=false){
     // Only substitute a known destination's token in a recognized travel
     // label. The full original title remains in the control and popup.
     const travel=railTravelLabel(event);
@@ -711,7 +711,9 @@ const tornActivityScheduler=(()=>{
     const token=Object.keys(railFlagAssets).find(flag=>travel.endsWith(flag));
     if(!token||!label.includes(token))return esc(label);
     const code=railFlagAssets[token],country=event.title.replace(/^(Fly to|Arrive in|Travel to) /i,"");
-    return label.split(token).map(esc).join('<img class="rail-destination-flag" src="assets/flags/'+code+'.svg" alt="'+esc(country)+'" width="14" height="11" draggable="false">');
+    const flag='<img class="rail-destination-flag" src="assets/flags/'+code+'.svg" alt="'+esc(country)+'" width="14" height="11" draggable="false">';
+    if(keepFlag&&label===travel)return '<span class="rail-travel-label"><span>'+esc(label.slice(0,-token.length).trimEnd())+'</span>'+flag+'</span>';
+    return label.split(token).map(esc).join(flag);
   }
   function railTravelLabel(e){
     if(e.kind!=="travel")return null;
@@ -871,7 +873,7 @@ const tornActivityScheduler=(()=>{
     const button=(events,label,cls,style="",role="")=>{
       const id="rail-"+seq++,e=events[0],key=JSON.stringify([role,events.map(x=>[x.id,x.start,x.end])]);
       templates.push('<template data-activity-timeline-content="'+id+'">'+railPopup(events)+'</template>');
-      return '<button type="button" class="'+cls+'" style="'+style+'" data-activity-timeline-item="'+id+'" data-activity-event-key="'+esc(key)+'" aria-haspopup="dialog" aria-pressed="false" title="'+esc(events.map(x=>x.title+(x.railSteps?" · "+x.programLabel:"")+" · "+time(x.railAt??x.start)+(x.railBar&&x.end>x.start?" to "+time(x.end):"")).join("\n"))+'" aria-label="'+esc(events.map(x=>x.title+(x.railSteps?" · "+x.programLabel:"")+" · "+time(x.start)+(x.end>x.start?" to "+time(x.end):"")).join("; "))+'">'+(role==="duration"?'<span class="rail-duration-label">'+railLabelHtml(label,e)+'</span>':role==="point"&&Array.isArray(e.railSteps)?'<span class="rail-cycle-line">Training</span><span class="rail-cycle-line">Cycle</span>':role==="point"&&e.rehabCash?'<span class="rail-cycle-line">'+esc(railCashLabel(e.rehabCash.cost))+'</span><span class="rail-cycle-line">for rehab</span>':role==="point"&&e.railRehabStop?'<span class="rail-cycle-line">Rehab</span><span class="rail-cycle-line">&amp; stock up</span>':railLabelHtml(label,e))+'</button>';
+      return '<button type="button" class="'+cls+'" style="'+style+'" data-activity-timeline-item="'+id+'" data-activity-event-key="'+esc(key)+'" aria-haspopup="dialog" aria-pressed="false" title="'+esc(events.map(x=>x.title+(x.railSteps?" · "+x.programLabel:"")+" · "+time(x.railAt??x.start)+(x.railBar&&x.end>x.start?" to "+time(x.end):"")).join("\n"))+'" aria-label="'+esc(events.map(x=>x.title+(x.railSteps?" · "+x.programLabel:"")+" · "+time(x.start)+(x.end>x.start?" to "+time(x.end):"")).join("; "))+'">'+(role==="duration"?'<span class="rail-duration-label">'+railLabelHtml(label,e)+'</span>':role==="point"&&Array.isArray(e.railSteps)?'<span class="rail-cycle-line">Training</span><span class="rail-cycle-line">Cycle</span>':role==="point"&&e.rehabCash?'<span class="rail-cycle-line">'+esc(railCashLabel(e.rehabCash.cost))+'</span><span class="rail-cycle-line">for rehab</span>':role==="point"&&e.railRehabStop?'<span class="rail-cycle-line">Rehab</span><span class="rail-cycle-line">&amp; stock up</span>':railLabelHtml(label,e,role==="point"))+'</button>';
     };
     let body="";
     if(view==="timeline"){
