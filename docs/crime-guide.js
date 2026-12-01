@@ -1123,7 +1123,7 @@ const tornCrimeGuide = (() => {
   function growthPlanSequence(program){
     if(program?.source!=="optimal-budget"||!Array.isArray(program.sequence)||!program.sequence.length)return "";
     const names={natural:"Natural Training",maxenergy:"Maximum Energy",mini:"Mini Jump",low:"Low-stat Jump",jump:"Happy Jump",maxhappy:"99k Happy Jump",custom:"Custom"};
-    return '<div class="growth-optimal-plan"><strong class="growth-accent">Following the Optimal Budget Plan:</strong><ol aria-label="Projected seven-day training cycles">'+program.sequence.map((cycle,i)=>'<li'+(i===0?' class="growth-cycle-current" aria-current="step"':"")+'>'+esc(names[cycle.id]??cycle.id)+(cycle.partial?' <small>(partial)</small>':"")+'</li>').join("")+'</ol><small>'+(program.deadline?esc("Bounded projection until "+tornActivityScheduler.time(program.deadline)):"Seven-day projection")+' · Replanned after each cycle.</small></div>';
+    return '<div class="growth-optimal-plan"><strong class="growth-accent">Current weekly program:</strong><ol aria-label="Projected seven-day training cycles">'+program.sequence.map((cycle,i)=>'<li'+(i===0?' class="growth-cycle-current" aria-current="step"':"")+'>'+esc(names[cycle.id]??cycle.id)+(cycle.partial?' <small>(partial)</small>':"")+'</li>').join("")+'</ol>'+(program.deadline?'<small>'+esc("Bounded projection until "+tornActivityScheduler.time(program.deadline))+'</small>':"")+'</div>';
   }
   function growthPeriodSummary(periods,fmt,confirmed){
     const estimates=tornTrainSequence.periodPurchases(periods??[1,7,28].map(days=>({days})),confirmed,{liveInputs:warTraining?.inputs,reserveXanax:warTraining?.options?.reserveXanax??0});
@@ -1236,11 +1236,19 @@ const tornCrimeGuide = (() => {
       (session?'<p>'+esc(session.label)+' · '+esc(session.stat)+' · '+session.index+' / '+session.actions.length+' confirmed</p><small>Backup created: '+esc(sessionTime(stage.backupCreatedAt))+' · Last confirmation: '+esc(session.lastConfirmed==null?"Unknown":sessionTime(session.lastConfirmed))+' · Estimated cycle cost: '+esc(session.cycleSpend==null?"Unknown":"$"+number(session.cycleSpend))+'</small>':'<p>'+esc(stage?.error??"Recovery state unavailable")+'</p>')+
       '<p>Open Settings → Data &amp; Backup to inspect recovery evidence or release the hold without resuming.</p></div></div>';
   }
+  function growthBuildContent(plan){
+    const p=plan?.stats?.length?plan:tornStatPlanner.homeBuildProgress();
+    if(!p?.stats?.length)return '<p class="fine-print">Build data unavailable. Select a build in Stats → Gym and load battle stats.</p>';
+    const fmt=v=>v==null?"Unavailable":number(Math.round(v)),perc=v=>Number.isFinite(v)?v.toFixed(1)+"%":"Unavailable";
+    const max=Math.max(1,...p.stats.map(s=>s.target));
+    const stats=p.stats.map(s=>'<div class="growth-stat '+(s.key===p.statKey?"is-target":"")+'"><div class="growth-stat-label"><strong>'+esc(s.label)+'</strong><span>'+fmt(s.current)+' / '+fmt(s.target)+'</span></div><div class="growth-stat-track" title="Current '+fmt(s.current)+'; build target '+fmt(s.target)+'"><span class="growth-target-bar" style="width:'+Math.min(100,s.target/max*100)+'%"></span><span class="growth-current-bar" style="width:'+Math.min(100,s.current/max*100)+'%"></span></div></div>').join("");
+    return '<div class="growth-build-content"><div class="growth-row"><strong>'+esc(p.build)+'</strong></div>'+stats+'<small>'+fmt(p.remaining)+' remaining to build target · '+perc(p.modifier)+' modeled gain modifier</small></div>';
+  }
   function pausedTrainingDetails(training,session){
-    if(!session)return growthDetails([["summary","Summary",'<p class="fine-print">Training plan remains paused until readiness is verified.</p>'],["steps","Steps",'<p class="fine-print">No retained cycle.</p>'],["build","Build",'<a href="#stats">View stat build</a>']]);
+    if(!session)return growthDetails([["summary","Summary",'<p class="fine-print">Training plan remains paused until readiness is verified.</p>'],["steps","Steps",'<p class="fine-print">No retained cycle.</p>'],["build","Build",growthBuildContent(training.plan)]]);
     const fmt=v=>v==null?"Unavailable":number(Math.round(v)),names={xanax:"Xanax",ecstasy:"Ecstasy",candy:"Candy",dvd:"Erotic DVD",refill:"Points refill"};
     const resume=training.returnWindow?.at??Date.now();
-    return growthDetails([["summary","Summary",growthPlanSequence(session)+replayPanel(session,fmt,resume)+growthPeriodSummary(session.periods,fmt,session.actions.slice(0,session.index))],["steps","Steps",'<small>Conditional timing; verify readiness before acting.</small><div class="growth-execution"><ol>'+sessionSteps(session,names,fmt,resume)+'</ol></div>'],["build","Build",'<a href="#stats">View stat build and targets</a>']]);
+    return growthDetails([["summary","Summary",growthPlanSequence(session)+replayPanel(session,fmt,resume)+growthPeriodSummary(session.periods,fmt,session.actions.slice(0,session.index))],["steps","Steps",'<small>Conditional timing; verify readiness before acting.</small><div class="growth-execution"><ol>'+sessionSteps(session,names,fmt,resume)+'</ol></div>'],["build","Build",growthBuildContent(training.plan)]]);
   }
   function growthCard(training,prefs,showCounter=true){
     if(trainingRecoveryHeld())return recoveryHoldPanel();
@@ -1250,16 +1258,16 @@ const tornCrimeGuide = (() => {
     warTraining=training;
     const war=energyWarAdvice(training);
     if(war?.active&&!training.activity.statusBlocked)return '<div class="growth-card">'+setup+(showCounter?warCounter(war):"")+(activeSession?'<small>'+(war.stale?"Training session retained; verify war schedule before replanning.":"Training session held; reconciling before war preparation.")+'</small>':"")+pausedTrainingDetails(training,activeSession)+'</div>';
-    if(training.activity.blocked)return '<div class="growth-card">'+setup+'<div class="growth-warning">Training paused · '+esc(training.activity.reason??"reserved activity")+'</div>'+(activeSession?'<small>Active session retained · '+activeSession.index+' / '+activeSession.actions.length+' steps confirmed.</small>':"")+'<a href="#calendar">View calendar</a>'+pausedTrainingDetails(training,activeSession)+'</div>';
+    if(training.activity.blocked)return '<div class="growth-card">'+setup+'<div class="growth-warning">Training paused · '+esc(training.activity.reason??"reserved activity")+'</div>'+(activeSession?'<small>Active session retained · '+activeSession.index+' / '+activeSession.actions.length+' steps confirmed.</small>':"")+pausedTrainingDetails(training,activeSession)+'</div>';
     if(activeSession&&sessionDeadlineConflict(activeSession,training.activity))return '<div class="growth-card">'+setup+'<div class="growth-warning">Current cycle conflicts with '+esc(training.activity.reason??"a scheduled activity")+'. Confirming completed actions and replanning the remainder.</div>'+recoveryPanel()+'</div>';
     if(training.activity.deadline!=null)setup+='<small data-activity-cutoff="'+training.activity.deadline+'">Training cutoff: '+esc(tornActivityScheduler.time(training.activity.deadline))+' · '+esc(training.activity.reason??"activity")+'</small>';
     if(war)setup+='<small data-war-switch="'+war.first+'">Ranked war starts '+esc(new Date(war.start).toISOString().slice(0,16).replace("T"," ")+" TCT")+(war.mode?" · "+esc(war.mode):"")+'</small>';
-    if(activeSession&&!p?.stats){const fmt=v=>v==null?"Unavailable":number(Math.round(v));const names={xanax:"Xanax",ecstasy:"Ecstasy",candy:"Candy",dvd:"Erotic DVD",refill:"Points refill"};return '<div class="growth-card">'+setup+gymMembership(activeSession.gym)+(showCounter?sessionPanel(p??{},training,names,fmt):"")+growthDetails([["summary","Summary",growthPlanSequence(activeSession)+replayPanel(activeSession,fmt)+growthPeriodSummary(activeSession.periods,fmt,activeSession.actions.slice(0,activeSession.index))],["steps","Steps",'<div class="growth-execution"><ol>'+sessionSteps(activeSession,names,fmt)+'</ol></div>'],["build","Build",'<p class="fine-print">Build data unavailable. <a href="#stats">View Stats</a></p>']])+'</div>';}
-    if(p?.needsBuild)return setup+'<div class="growth-warning">Choose a stat build before receiving training recommendations. <a href="#stats">Select build</a></div>';
-    if(!p?.stats)return setup+'<p class="fine-print">'+esc(p?.detail??"Load battle stats and choose a build in Stats.")+'</p><a href="#stats">View Stats</a>';
+    if(activeSession&&!p?.stats){const fmt=v=>v==null?"Unavailable":number(Math.round(v));const names={xanax:"Xanax",ecstasy:"Ecstasy",candy:"Candy",dvd:"Erotic DVD",refill:"Points refill"};return '<div class="growth-card">'+setup+gymMembership(activeSession.gym)+(showCounter?sessionPanel(p??{},training,names,fmt):"")+growthDetails([["summary","Summary",growthPlanSequence(activeSession)+replayPanel(activeSession,fmt)+growthPeriodSummary(activeSession.periods,fmt,activeSession.actions.slice(0,activeSession.index))],["steps","Steps",'<div class="growth-execution"><ol>'+sessionSteps(activeSession,names,fmt)+'</ol></div>'],["build","Build",growthBuildContent(p)]])+'</div>';}
+    if(p?.needsBuild||!p?.stats){
+      const summary='<p class="fine-print">'+esc(p?.detail??"Load battle stats and choose a build in Stats → Gym.")+'</p>';
+      return '<div class="growth-card">'+setup+growthDetails([["summary","Summary",summary],["steps","Steps",'<p class="fine-print">No training steps available.</p>'],["build","Build",growthBuildContent(p)]])+'</div>';
+    }
     const prog=p.program,fmt=v=>v==null?"Unavailable":number(Math.round(v)),perc=v=>Number.isFinite(v)?v.toFixed(1)+"%":"Unavailable";
-    const max=Math.max(1,...p.stats.map(s=>s.target));
-    const stats=p.stats.map(s=>'<div class="growth-stat '+(s.key===p.statKey?"is-target":"")+'"><div class="growth-stat-label"><strong>'+esc(s.label)+'</strong><span>'+fmt(s.current)+' / '+fmt(s.target)+'</span></div><div class="growth-stat-track" title="Current '+fmt(s.current)+'; build target '+fmt(s.target)+'"><span class="growth-target-bar" style="width:'+Math.min(100,s.target/max*100)+'%"></span><span class="growth-current-bar" style="width:'+Math.min(100,s.current/max*100)+'%"></span></div></div>').join("");
     const chips=p.perks.map(x=>'<span class="growth-perk" title="'+esc(x.items.map(y=>y.text).join("; "))+'">'+esc(x.group==="book"?"Book active":x.group.charAt(0).toUpperCase()+x.group.slice(1))+' '+(x.total>0?"+":"")+perc(x.total)+'</span>');
     if(p.bliss)chips.push('<span class="growth-perk">Ignorance Is Bliss</span>');
     if(training.educationRisk)chips.push('<span class="growth-warning">Education risk · no drugs</span>');
@@ -1267,7 +1275,7 @@ const tornCrimeGuide = (() => {
     const execution=plannedSteps(prog?.cycleExecution??prog?.execution??[],names,fmt);
     const timer=showCounter?sessionPanel(p,training,names,fmt):"";
     const instruction=gymMembership(p.gym??activeSession?.gym);
-    const build='<div class="growth-build-content"><div class="growth-row"><strong>'+esc(p.build)+'</strong><a href="#stats">View</a></div>'+stats+'<small>'+fmt(p.remaining)+' remaining to build target · '+perc(p.modifier)+' modeled gain modifier</small></div>';
+    const build=growthBuildContent(p);
     const perkChips=chips.length?'<div class="growth-perks">'+chips.join("")+'</div>':"";
     const summary=activeSession?growthPlanSequence(activeSession)+replayPanel(activeSession,fmt)+growthPeriodSummary(activeSession.periods,fmt,activeSession.actions.slice(0,activeSession.index)):
       prog?'<div class="growth-plan">'+(prog.source==="optimal-budget"?growthPlanSequence(prog):'<strong class="growth-accent growth-program-title">'+esc(prog.label)+'</strong>')+growthPeriodSummary(prog.periods,fmt)+'</div>':

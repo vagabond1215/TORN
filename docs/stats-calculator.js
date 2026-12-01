@@ -393,18 +393,36 @@ const tornStatPlanner = (() => {
     try{const saved=JSON.parse(localStorage.getItem("torn-city-guide:build:"+owner));if(buildOptions.some(x=>x[0]===saved?.choice))buildChoice=saved.choice;buildTotal=clamp(saved?.total,0,1e15);}catch{}
   }
   function saveBuild(){if(typeof tornTrainingRecovery!=="undefined"&&tornTrainingRecovery.journalHeld(localStorage,buildOwner))return;try{const key="torn-city-guide:build:"+buildOwner,value=JSON.stringify({choice:buildChoice,total:buildTotal});if(typeof tornAccountStorage!=="undefined")tornAccountStorage.trackedWrite(localStorage,buildOwner,key,value);else localStorage.setItem(key,value);}catch{}}
+  // Display-only targets use the same ratios as the optimizer, independently
+  // of travel, cooldown and other readiness gates. No simulated stat fallback.
+  function homeBuildSnapshot(){
+    loadBuild();
+    if(!buildChoice)return null;
+    const actual=statNames.map(apiStatValue);
+    if(actual.some(x=>x===null))return null;
+    const option=buildOptions.find(x=>x[0]===buildChoice)||buildOptions[0],weights=option[2],sum=weights.reduce((a,b)=>a+b,0),shares=weights.map(x=>x/sum);
+    const total=Math.max(buildTotal||actual.reduce((a,b)=>a+b,0)*1.1,1,...actual.map((v,i)=>v/shares[i]));
+    const rows=statNames.map((stat,i)=>({stat,remaining:Math.max(0,Math.ceil(total*shares[i])-actual[i]),progress:actual[i]/Math.max(1,total*shares[i]),effects:effectsFor(stat,{live:true})}));
+    const book=row=>row.effects.groups.find(g=>g.group==="book")?.total||0;
+    const next=rows.filter(x=>x.remaining>0).sort((a,b)=>a.progress-b.progress||book(b)-book(a)||b.effects.multiplier-a.effects.multiplier)[0];
+    const stats=rows.map((row,i)=>({key:row.stat,label:shorthand[row.stat],current:actual[i],target:Math.ceil(total*shares[i]),progress:row.progress}));
+    return {actual,option,rows,next,book,stats};
+  }
+  function homeBuildProgress(){
+    if(!tornGuideApi.state.identity?.id)return null;
+    const snapshot=homeBuildSnapshot();if(!snapshot)return null;
+    const {option,next,stats}=snapshot;
+    return {build:option[1],statKey:next?.stat??null,stats,remaining:next?.remaining??0,modifier:next?.effects.sourceAvailable?(next.effects.multiplier-1)*100:null};
+  }
   function homeTrainingAdvice(budget,risk,options={}){
     loadBuild();
     if(!buildChoice)return {needsBuild:true,detail:"Select a stat build in Stats → Gym."};
     const inputs=options.liveInputs;
     if(inputs?.criticalIssues?.length)return {detail:inputs.criticalIssues.join(" · ")};
-    const actual=statNames.map(apiStatValue);
-    if(actual.some(x=>x===null))return {detail:"Battle stat response incomplete; refresh to verify."};
-    const option=buildOptions.find(x=>x[0]===buildChoice)||buildOptions[0],weights=option[2],sum=weights.reduce((a,b)=>a+b,0),shares=weights.map(x=>x/sum);
-    const total=Math.max(buildTotal||actual.reduce((a,b)=>a+b,0)*1.1,1,...actual.map((v,i)=>v/shares[i]));
-    const rows=statNames.map((stat,i)=>({stat,remaining:Math.max(0,Math.ceil(total*shares[i])-actual[i]),progress:actual[i]/Math.max(1,total*shares[i]),effects:effectsFor(stat,{live:true})}));
-    const active=inputs&&!inputs.sources?.gymCatalog?.ready?activeGym(fallback):activeGym(),book=row=>row.effects.groups.find(g=>g.group==="book")?.total||0;
-    const next=rows.filter(x=>x.remaining>0).sort((a,b)=>a.progress-b.progress||book(b)-book(a)||b.effects.multiplier-a.effects.multiplier)[0];
+    const snapshot=homeBuildSnapshot();
+    if(!snapshot)return {detail:"Battle stat response incomplete; refresh to verify."};
+    const {actual,option,rows,next,book,stats}=snapshot;
+    const active=inputs&&!inputs.sources?.gymCatalog?.ready?activeGym(fallback):activeGym();
     if(!next)return {stat:"your selected build",detail:"Current target reached; set the next milestone."};
     const bars=rawBars(),live=tornGuideApi.state;
     const project=key=>{
@@ -415,7 +433,7 @@ const tornStatPlanner = (() => {
     const energy=options.liveInputs?options.liveInputs.energy:project("energy"),happy=options.liveInputs?options.liveInputs.happy:project("happy");
     const programs=!options.skipPrograms&&(budget!=null||options.naturalOnly)&&active&&energy&&happy&&active[next.stat]>0?
       tornTrainSequence.weeklyPrograms({state:{...state,statValues:Object.fromEntries(statNames.map((stat,i)=>[stat,actual[i]])),compareStat:next.stat,currentEnergy:energy.current,maxEnergy:energy.maximum,happy:happy.current,maxHappy:happy.maximum},gym:active,trainBlock,effectsFor:stat=>effectsFor(stat,{live:true})},budget,risk,options):[];
-    return {stat:readable[next.stat],statKey:next.stat,build:option[1],remaining:next.remaining,gym:active?{name:active.name,energy:active.energy,estimated:!!active.offline}:null,stats:rows.map((row,i)=>({key:row.stat,label:shorthand[row.stat],current:actual[i],target:Math.ceil(total*shares[i]),progress:row.progress})),perks:next.effects.groups.filter(g=>g.total!==0).map(g=>({group:g.group,total:g.total,items:g.items})),modifier:next.effects.sourceAvailable?(next.effects.multiplier-1)*100:null,bliss:tornHappinessBook().active,happy:bars?.happy?.current??null,maxHappy:bars?.happy?.maximum??null,program:programs[0]??null,detail:option[1]+" · "+nice(next.remaining)+" remaining to target"+(active?" · Current gym "+active.name+(active.offline?" (reference values)":""):" · Active gym unavailable")+(next.effects.sourceAvailable?" · "+nice((next.effects.multiplier-1)*100,1)+"% modeled gain modifier":" · Perks not loaded")+(book(next)>0?" · Active gym-gain book":"")+(tornHappinessBook().active?" · Ignorance Is Bliss active":"")};
+    return {stat:readable[next.stat],statKey:next.stat,build:option[1],remaining:next.remaining,gym:active?{name:active.name,energy:active.energy,estimated:!!active.offline}:null,stats,perks:next.effects.groups.filter(g=>g.total!==0).map(g=>({group:g.group,total:g.total,items:g.items})),modifier:next.effects.sourceAvailable?(next.effects.multiplier-1)*100:null,bliss:tornHappinessBook().active,happy:bars?.happy?.current??null,maxHappy:bars?.happy?.maximum??null,program:programs[0]??null,detail:option[1]+" · "+nice(next.remaining)+" remaining to target"+(active?" · Current gym "+active.name+(active.offline?" (reference values)":""):" · Active gym unavailable")+(next.effects.sourceAvailable?" · "+nice((next.effects.multiplier-1)*100,1)+"% modeled gain modifier":" · Perks not loaded")+(book(next)>0?" · Active gym-gain book":"")+(tornHappinessBook().active?" · Ignorance Is Bliss active":"")};
   }
   function replayTrainingSession(session,options={}){
     const stat=session.statKey??statNames.find(x=>readable[x]===session.stat),gym=activeGym(),bars=rawBars(),st=tornGuideApi.state;
@@ -696,7 +714,7 @@ const tornStatPlanner = (() => {
     const candy=niceCandyBudget({happy,booster:inputs.booster,stock,cap,secondsPerCandy:Math.round(1800*reduction)});
     return {...out,...unlocked,gym,happy,candy,energy:Number.isFinite(energy)?energy:null,multipliers:Object.fromEntries(statNames.map(stat=>[stat,effectsFor(stat,{live:true}).multiplier])),cached:["gym","perks"].some(k=>source(k).status==="cached")||out.statsCached,referenceGym:!!gym?.offline};
   }
-  return {render,wire,syncLiveBars,homeTrainingAdvice,homeCandyAdvice,replayTrainingSession,niceLiveInputs,
+  return {render,wire,syncLiveBars,homeTrainingAdvice,homeBuildProgress,homeCandyAdvice,replayTrainingSession,niceLiveInputs,
     simulate:()=>{
       const context={state,gym:selectedGym(),trainBlock,effectsFor};
       return {
