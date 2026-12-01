@@ -36,7 +36,8 @@ assert.ok(markup.indexOf(">Use 49 Candy</button>")<markup.indexOf(">Refill Energ
 assert.ok(markup.includes("DRUG")&&markup.includes("BOOSTER")&&markup.includes("Medical cooldown"));
 const flight=rr.find(e=>e.id==="rehab-proposal-out");
 assert.equal(flight.title,"Fly to Switzerland");assert.equal(flight.end,now+6*H);assert.equal(flight.railColor,"flight");
-assert.equal(rr.find(e=>e.id==="rehab-proposal-rehab").start,flight.end);
+const rehabPoint=rr.find(e=>e.id==="rehab-proposal-rehab");
+assert.equal(rehabPoint.start,flight.end+60000);assert.equal(rehabPoint.end,rehabPoint.start);assert.equal(rehabPoint.railBar,false);
 assert.ok(!sc.renderRailSchedule(rr,now,"agenda",24).includes("Later event"));
 assert.ok(sc.renderRailSchedule(rr,now,"agenda",24,2).includes("Later event"));
 assert.ok(!sc.render(rr,{now,full:true,view:"timeline"}).includes('data-activity-view="timeline"'));
@@ -200,3 +201,26 @@ const joined=sc.railEvents([{id:"same",kind:"personal",title:"Same time",start:n
 const jl=sc.railLayout(joined,now),jp=sc.railDescriptorLayout(jl,now,480);
 assert.ok(sc.railEdgeGuides(jl,jp,now,480).some(g=>g.marks.some(m=>m.role==="point")&&g.marks.some(m=>m.role==="start")));
 console.log("Exact same-side point, start/end, cap and clipped guides; labels below anchors; coincident guides passed.");
+
+// Real proposal: display a short stop without reducing the approved reservation.
+const s=sc.settings(),trip=sc.rehabWindow({now,health:{level:"recommended",penalty:3},manual:[],travelAvailable:true,s});
+const proposal=sc.schedule({now,rehab:trip,manual:[]}).find(e=>e.id==="rehab-proposal");
+assert.equal(proposal.end,trip.end);assert.equal(proposal.returnStart-proposal.arrival,120000);
+assert.equal(proposal.end-proposal.tripEnd,(s.rehabMinutes-2)*60000);
+const itinerary=sc.railEvents([proposal],now),outbound=itinerary.find(e=>e.id.endsWith("-out")),stop=itinerary.find(e=>e.railRehabStop),inbound=itinerary.find(e=>e.id.endsWith("-back"));
+assert.equal(stop.start,outbound.end+60000);assert.equal(inbound.start,stop.start+60000);assert.equal(inbound.end,proposal.tripEnd);
+assert.equal(inbound.railReservedUntil,proposal.end);assert.ok(!stop.railBar);
+for(const hours of [12,24,36,48]){
+  const lay=sc.railLayout(itinerary,now,hours),pack=sc.railDescriptorLayout(lay,now,Math.max(480,hours*20));
+  assert.equal(pack.trees.flatMap(t=>t.items).find(x=>x.event.railRehabStop).side,"right");
+  const marks=sc.railEdgeGuides(lay,pack,now,480).flatMap(g=>g.marks.map(m=>({...m,side:g.side,at:g.at})));
+  assert.ok(marks.filter(m=>m.event.railColor==="flight").every(m=>m.side==="left"));
+  assert.ok(marks.some(m=>m.event.railRehabStop&&m.side==="right"&&m.at===stop.start));
+  const html=sc.renderRailSchedule(itinerary,now,"timeline",hours);
+  assert.ok(html.includes("Rehab &amp; stock up")&&html.includes("&amp; stock up</span>")&&html.includes("Scheduling reservation until")&&html.includes("do not wait"));
+}
+const agenda=sc.renderRailSchedule(itinerary,now,"agenda");assert.ok(agenda.includes("Rehab &amp; stock up")&&agenda.includes("Scheduling reservation until"));
+const mixed=sc.railEvents([proposal,{id:"other",kind:"personal",title:"Other",start:stop.start-1,end:stop.start-1},{id:"after",kind:"personal",title:"After",start:stop.start+1,end:stop.start+1}],now);
+const mixedPack=sc.railDescriptorLayout(sc.railLayout(mixed,now),now,480).trees.flatMap(t=>t.items);
+for(const side of ["left","right"]){const col=mixedPack.filter(x=>x.side===side);for(let i=1;i<col.length;i++)assert.ok(col[i].y>=col[i-1].y+col[i-1].height);}
+console.log("Two-minute proposed itinerary, separate rehab point and flight guides, full reservation preserved, Agenda and label collision passed.");
