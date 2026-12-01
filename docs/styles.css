@@ -2836,3 +2836,9 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
   .rail-time-canvas{--lane-pitch:min(13px,calc(max(30cqw,100cqw - 160px) / var(--lane-slots)));--center-width:min(var(--ideal-center-width,8px),calc(var(--lane-slots) * var(--lane-pitch) + 2px))}
   .rail-time-bar{left:calc(50% + var(--lane-position) * var(--lane-pitch));width:calc(var(--lane-pitch) - min(1px,var(--lane-pitch) / 4));min-width:0;border-width:min(1px,calc(var(--lane-pitch) / 4))}
 }
+
+/* Vertical flag and text are centered independent flex items. */
+.rail-duration-label.is-flagged{display:flex;flex-direction:row;align-items:center;justify-content:center;gap:1px;max-width:100%;max-height:100%;overflow:hidden;line-height:10px}
+.rail-duration-label.is-flagged .rail-duration-text{display:block;flex:0 0 auto;line-height:10px;white-space:nowrap}
+.rail-duration-label.is-flagged .rail-destination-flag{display:block;flex:0 0 auto;width:9px;height:8px;margin:0;vertical-align:initial;object-fit:contain}
+@container (width < 9px){.rail-duration-label.is-flagged{display:none}}

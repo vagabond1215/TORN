@@ -652,9 +652,50 @@ const tornActivityScheduler=(()=>{
     const cap=Number((t.cap.seconds/3600).toFixed(3))+"h";
     return '<div class="rail-cooldown-detail"><strong>Cooldown cap: '+esc(cap)+(t.cap.estimated?" (estimated)":"")+'</strong><small>'+esc(t.alreadyBelow?"Below cap at displayed snapshot":"Below cap at "+time(t.at))+'</small><small>'+esc("Full cooldown ends "+time(e.end))+'</small><small>'+esc(t.cap.source+". Below cap does not guarantee item eligibility.")+'</small></div>';
   }
+  // Read-only itinerary from the same owner-scoped travel data as the
+  // header. Expiry does not confirm arrival; a newer home profile wins.
+  function railLiveTravel(state,now,s=settings()){
+    const stamp=Number(state.fetchedAt?.travel||0),raw=state.data?.travel,travel=raw?.travel??raw;
+    if(!state.identity?.id||!travel||state.errors?.travel||!Number.isFinite(stamp)||stamp<=0||stamp>now+1000)return null;
+    const destination=typeof travel.destination==="string"?travel.destination:travel.destination?.name;
+    const country=typeof destination==="string"?destination.trim():"",normalized=country.toLowerCase();
+    const remainingRaw=travel.time_left??travel.remaining??travel.remaining_seconds;
+    const remaining=remainingRaw==null||remainingRaw===""?null:Number(remainingRaw);
+    const arrival=absolute(travel.arrival_at??travel.arrival??travel.until??travel.timestamp??travel.arrives_at)??(Number.isFinite(remaining)&&remaining>=0?stamp+remaining*1000:null);
+    const profileStamp=Number(state.fetchedAt?.profile||0),profile=state.data?.profile?.profile??state.data?.profile;
+    const profileState=String(profile?.status?.state??"").toLowerCase();
+    const profileFresh=profileStamp>0&&profileStamp<=now+1000&&now-profileStamp<=15*60000&&!state.errors?.profile;
+    if(profileFresh&&profileStamp>=stamp&&["okay","ok"].includes(profileState))return {suppressProposal:false,suppressFlight:true,rows:[]};
+    const reportedFlight=(remaining===null||Number.isFinite(remaining)&&remaining>0)&&Number.isFinite(arrival)&&arrival>stamp;
+    const flying=reportedFlight&&arrival>now,awaiting=reportedFlight&&arrival<=now;
+    const abroad=remaining===0&&profileFresh&&profileState==="abroad"&&normalized==="switzerland"&&now-stamp<=15*60000;
+    if(!flying&&!abroad&&!awaiting)return null;
+    const known=normalized==="torn"?"Torn":Object.hasOwn(railFlags,normalized)?country:null;
+    const stale=now-stamp>15*60000||state.cachedSources?.travel===true;
+    const rows=flying?[{id:"api-flight",kind:"travel",title:known?"Fly to "+known:"Travel arrival",start:now,end:arrival,railBar:true,railColor:"flight",railGuideSide:"left",source:stale?"Cached API · verify flight":"API · arrival countdown",detail:"Remaining duration only; original start unknown",stale}]:[];
+    // Recent last-known positive penalty may support a labeled forecast
+    // during a long flight; never present it as current addiction points.
+    const iconStamp=Number(state.fetchedAt?.icons||0),icons=state.data?.icons?.icons;
+    const iconUsable=icons&&iconStamp>0&&iconStamp<=now+1000&&now-iconStamp<=4*H&&!state.errors?.icons;
+    const texts=iconUsable?Object.values(icons).map(x=>typeof x==="string"?x:[x?.title,x?.name,x?.description,x?.text].filter(Boolean).join(" ")):[];
+    const penalty=iconUsable?addiction(true,texts,s).penalty:null;
+    if(normalized==="switzerland"&&(flying||abroad)&&Number.isFinite(penalty)&&penalty>0){
+      const land=flying?arrival:now,rehabAt=land+60000,returnStart=land+120000,minutes=travelTimes[s.travel];
+      if(Number.isFinite(minutes)){
+        const tripEnd=returnStart+Math.floor(Math.ceil(2*minutes*1.03)/2)*60000;
+        const stop={arrival:land,rehabAt,returnStart,tripEnd,reservedUntil:tripEnd,live:true,abroad,penalty,stale:stale||now-iconStamp>15*60000||state.cachedSources?.icons===true};
+        const source="Forecast · manual actions only";
+        rows.push({id:"live-switzerland-rehab",kind:"rehab",title:"Rehab & stock up",start:rehabAt,end:rehabAt,railBar:false,railRehabStop:stop,source,stale:stop.stale},
+          {id:"live-switzerland-return",kind:"travel",title:"Fly to Torn",start:returnStart,end:tripEnd,railBar:true,railColor:"flight",railGuideSide:"left",source,detail:"Return estimate using configured "+s.travel+" travel mode",railReturnMode:s.travel,stale:stop.stale});
+      }
+    }
+    if(awaiting)rows.push({id:"live-flight-verify",kind:"travel",title:"Verify arrival",start:now,end:now,railBar:false,source:"Cached travel countdown expired",stale:true});
+    return {suppressProposal:true,suppressFlight:true,rows};
+  }
   function railEvents(list,now,timers=[],status=null,war=null,caps=railCooldownCaps()){
+    const live=railLiveTravel(tornGuideApi.state,now);
     const ids=new Set(timers.map(t=>"api-"+t.id));
-    const rows=list.filter(e=>e&&!ids.has(e.id)&&Object.hasOwn(kinds,e.kind)&&typeof e.title==="string"&&Number.isFinite(e.start)&&Number.isFinite(e.end)&&e.end>=e.start&&e.end>=now).map(e=>({...e}));
+    const rows=list.filter(e=>e&&!ids.has(e.id)&&!(live?.suppressProposal&&e.id==="rehab-proposal")&&!(live?.suppressFlight&&e.id==="api-flight")&&Object.hasOwn(kinds,e.kind)&&typeof e.title==="string"&&Number.isFinite(e.start)&&Number.isFinite(e.end)&&e.end>=e.start&&e.end>=now).map(e=>({...e}));
     const proposal=rows.findIndex(e=>e.id==="rehab-proposal"&&Number.isFinite(e.arrival)&&Number.isFinite(e.returnStart)&&e.start<e.arrival&&e.arrival<=e.returnStart&&e.returnStart<e.end);
     if(proposal>=0){
       const e=rows[proposal];
@@ -669,10 +710,11 @@ const tornActivityScheduler=(()=>{
         {...e,id:e.id+"-rehab",title:"Rehab & stock up",start:stop.rehabAt,end:stop.rehabAt,railBar:false,railRehabStop:stop,detail:"Estimated manual stop"},
         {...e,id:e.id+"-back",kind:"travel",title:"Fly to Torn",start:e.returnStart,end:tripEnd,railBar:true,railColor:"flight",railGuideSide:"left",railReservedUntil:e.end,detail:"Estimated return"});
     }
+    if(live)rows.push(...live.rows);
     const liveBars=new Set(["drug","booster","medical","flight"]);
     const long=new Set(["education","collection"]);
     for(const t of timers){
-      if(!Number.isFinite(t.at)||t.at<=now)continue;
+      if(!Number.isFinite(t.at)||t.at<=now||t.id==="flight"&&live?.suppressFlight)continue;
       const bar=liveBars.has(t.id),kind=t.id==="flight"?"travel":bar?"health":t.id==="education"?"education":t.id==="rw"||t.id==="raid"?"war":t.id==="oc"?"oc":"collection";
       rows.push({id:"api-"+t.id,kind,title:t.title??t.label??t.id,start:bar?now:t.at,end:t.at,railBar:bar,railColor:t.id,cooldownCap:["medical","booster"].includes(t.id)?caps?.[t.id]:undefined,source:t.note??"Timer estimate",detail:bar?"Remaining duration only; original start unknown. "+(t.note??""):t.note});
     }
@@ -703,7 +745,7 @@ const tornActivityScheduler=(()=>{
   // arbitrary event text. Full country names remain in accessible details.
   const railFlags={"switzerland":"🇨🇭","united kingdom":"🇬🇧","uk":"🇬🇧","great britain":"🇬🇧","japan":"🇯🇵","china":"🇨🇳","mexico":"🇲🇽","canada":"🇨🇦","argentina":"🇦🇷","south africa":"🇿🇦","uae":"🇦🇪","united arab emirates":"🇦🇪","cayman islands":"🇰🇾","hawaii":"🇺🇸"};
   const railFlagAssets={"🇨🇭":"ch","🇬🇧":"gb","🇯🇵":"jp","🇨🇳":"cn","🇲🇽":"mx","🇨🇦":"ca","🇦🇷":"ar","🇿🇦":"za","🇦🇪":"ae","🇰🇾":"ky","🇺🇸":"us"};
-  function railLabelHtml(label,event,keepFlag=false){
+  function railLabelHtml(label,event,keepFlag=false,vertical=false){
     // Only substitute a known destination's token in a recognized travel
     // label. The full original title remains in the control and popup.
     const travel=railTravelLabel(event);
@@ -712,6 +754,7 @@ const tornActivityScheduler=(()=>{
     if(!token||!label.includes(token))return esc(label);
     const code=railFlagAssets[token],country=event.title.replace(/^(Fly to|Arrive in|Travel to) /i,"");
     const flag='<img class="rail-destination-flag" src="assets/flags/'+code+'.svg" alt="'+esc(country)+'" width="14" height="11" draggable="false">';
+    if(vertical)return label.split(token).map(part=>part.trim()?'<span class="rail-duration-text">'+esc(part.trim())+'</span>':"").join(flag);
     if(keepFlag&&label===travel)return '<span class="rail-travel-label"><span>'+esc(label.slice(0,-token.length).trimEnd())+'</span>'+flag+'</span>';
     return label.split(token).map(esc).join(flag);
   }
@@ -818,7 +861,7 @@ const tornActivityScheduler=(()=>{
     const flag=railTravelLabel(e)&&Object.keys(railFlagAssets).find(token=>full.endsWith(token));
     const compact=flag?flag:short[e.railColor]??full,length=bar.height*canvasHeight/100;
     const complete=full+" · "+shortTime(e.end)+(bar.clipped?" ↓":"");
-    const fit=text=>text===flag?17<=length:Array.from(text).length*5.6+6<=length;
+    const fit=text=>flag&&text.includes(flag)?Array.from(text.replace(flag,"").trim()).length*5.6+12+6<=length:Array.from(text).length*5.6+6<=length;
     return {text:fit(complete)?complete:fit(full)?full:fit(compact)?compact:"",full};
   }
   function railCashLabel(cost){
@@ -846,16 +889,17 @@ const tornActivityScheduler=(()=>{
       if(e.railRehabStop){
         const s=e.railRehabStop;
         return '<div class="rail-popup-heading">Rehab &amp; stock up</div><div class="rail-cooldown-detail">'+
-          '<small>'+esc(time(s.arrival)+" · Arrive in Switzerland")+'</small>'+
+          '<small>'+esc(s.abroad?"Already in Switzerland":time(s.arrival)+" · Arrive in Switzerland")+'</small>'+
           '<small>'+esc(time(s.rehabAt)+" · Rehab and purchase items")+'</small>'+
           '<small>'+esc(time(s.returnStart)+" · Depart for Torn")+'</small>'+
           '<small>'+esc(time(s.tripEnd)+" · Estimated return")+'</small>'+
           (s.reservedUntil>s.tripEnd?'<small>'+esc("Scheduling reservation until "+time(s.reservedUntil))+'</small>':"")+
+          (s.live?'<small>'+esc((s.stale?"Last known":"Observed")+" addiction penalty: "+s.penalty+"%. Return is estimated using your configured travel mode; verify live status.")+'</small>':"")+
           '<small>Illustrative minute spacing only. Complete manual actions promptly; do not wait for these timestamps.</small></div>';
       }
       if(e.railBar&&e.kind==="travel"){
         const same=dateLabel(e.start)===dateLabel(e.end),timing=same?dateLabel(e.start)+" · "+shortTime(e.start)+"–"+shortTime(e.end)+" TCT":time(e.start)+" → "+time(e.end);
-        return '<div class="activity-timeline-detail-row activity-travel"><strong>'+railLabelHtml(railAction(e),e)+'</strong><span>'+esc(timing)+'</span>'+(/proposal|forecast|estimate|calculated/i.test(e.source??"")?'<small>Estimated</small>':"")+(Number.isFinite(e.railReservedUntil)&&e.railReservedUntil>e.end?'<small>'+esc("Scheduling reservation until "+time(e.railReservedUntil))+'</small>':"")+'</div>';
+        return '<div class="activity-timeline-detail-row activity-travel"><strong>'+railLabelHtml(railAction(e),e)+'</strong><span>'+esc(timing)+'</span>'+(/proposal|forecast|estimate|calculated/i.test(e.source??"")?'<small>Estimated</small>':"")+(Number.isFinite(e.railReservedUntil)&&e.railReservedUntil>e.end?'<small>'+esc("Scheduling reservation until "+time(e.railReservedUntil))+'</small>':"")+(e.railReturnMode?'<small>'+esc("Configured travel mode: "+e.railReturnMode)+'</small>':"")+(e.stale?'<small>Cached evidence · verify status</small>':"")+'</div>';
       }
       if(e.railBar)return timelineDetail(e)+railCooldownDetail(e);return '<div class="rail-popup-date">'+esc(dateLabel(e.railAt??e.start))+' · TCT</div><div class="rail-popup-action activity-'+esc(e.kind)+'"><time>'+shortTime(e.railAt??e.start)+'</time><span>'+railLabelHtml(railAction(e),e)+'</span></div>'+(e.stale||e.recoveryReview?'<small>Verify before acting</small>':/forecast|proposal|tentative|projected|estimated/i.test(e.source??"")?'<small>Estimate · not confirmed</small>':"");}
     const ordered=events.map((e,i)=>({e,i})).sort((a,b)=>(a.e.railAt??a.e.start)-(b.e.railAt??b.e.start)||(a.e.kind==="training"&&b.e.kind==="training"&&Number.isInteger(a.e.sequence)&&Number.isInteger(b.e.sequence)?a.e.sequence-b.e.sequence:a.i-b.i)).map(x=>x.e);
@@ -873,7 +917,7 @@ const tornActivityScheduler=(()=>{
     const button=(events,label,cls,style="",role="")=>{
       const id="rail-"+seq++,e=events[0],key=JSON.stringify([role,events.map(x=>[x.id,x.start,x.end])]);
       templates.push('<template data-activity-timeline-content="'+id+'">'+railPopup(events)+'</template>');
-      return '<button type="button" class="'+cls+'" style="'+style+'" data-activity-timeline-item="'+id+'" data-activity-event-key="'+esc(key)+'" aria-haspopup="dialog" aria-pressed="false" title="'+esc(events.map(x=>x.title+(x.railSteps?" · "+x.programLabel:"")+" · "+time(x.railAt??x.start)+(x.railBar&&x.end>x.start?" to "+time(x.end):"")).join("\n"))+'" aria-label="'+esc(events.map(x=>x.title+(x.railSteps?" · "+x.programLabel:"")+" · "+time(x.start)+(x.end>x.start?" to "+time(x.end):"")).join("; "))+'">'+(role==="duration"?'<span class="rail-duration-label">'+railLabelHtml(label,e)+'</span>':role==="point"&&Array.isArray(e.railSteps)?'<span class="rail-cycle-line">Training</span><span class="rail-cycle-line">Cycle</span>':role==="point"&&e.rehabCash?'<span class="rail-cycle-line">'+esc(railCashLabel(e.rehabCash.cost))+'</span><span class="rail-cycle-line">for rehab</span>':role==="point"&&e.railRehabStop?'<span class="rail-cycle-line">Rehab</span><span class="rail-cycle-line">&amp; stock up</span>':railLabelHtml(label,e,role==="point"))+'</button>';
+      return '<button type="button" class="'+cls+'" style="'+style+'" data-activity-timeline-item="'+id+'" data-activity-event-key="'+esc(key)+'" aria-haspopup="dialog" aria-pressed="false" title="'+esc(events.map(x=>x.title+(x.railSteps?" · "+x.programLabel:"")+" · "+time(x.railAt??x.start)+(x.railBar&&x.end>x.start?" to "+time(x.end):"")).join("\n"))+'" aria-label="'+esc(events.map(x=>x.title+(x.railSteps?" · "+x.programLabel:"")+" · "+time(x.start)+(x.end>x.start?" to "+time(x.end):"")).join("; "))+'">'+(role==="duration"?'<span class="rail-duration-label'+(railTravelLabel(e)&&Object.keys(railFlagAssets).some(flag=>label.includes(flag))?' is-flagged':'')+'">'+railLabelHtml(label,e,false,true)+'</span>':role==="point"&&Array.isArray(e.railSteps)?'<span class="rail-cycle-line">Training</span><span class="rail-cycle-line">Cycle</span>':role==="point"&&e.rehabCash?'<span class="rail-cycle-line">'+esc(railCashLabel(e.rehabCash.cost))+'</span><span class="rail-cycle-line">for rehab</span>':role==="point"&&e.railRehabStop?'<span class="rail-cycle-line">Rehab</span><span class="rail-cycle-line">&amp; stock up</span>':railLabelHtml(label,e,role==="point"))+'</button>';
     };
     let body="";
     if(view==="timeline"){
@@ -972,5 +1016,5 @@ const tornActivityScheduler=(()=>{
       if(saveEvent({id:"manual-"+Date.now(),title:String(f.get("title")),kind:f.get("kind"),start,end,blocking:f.has("blocking")}))onChange();else e.target.querySelector('[role="status"]').textContent="Check the times and storage availability.";
     });
   }
-  return {settings,events,saveEvent,removeEvent,warWindow,warPreparation,addiction,addictionSnapshot,budget,rehabEstimate,rehabCostEstimate,rehabDuration,limits,conflicts,rehabWindow,rehabSnapshot,reconcileRehab,spendLedger,recordSpend,weeklySpend,activityFresh,externalEvents,warAttackSummary,schedule,timelineControlSettings,saveTimelineControls,timelineWindow,timelineLayout,renderTimeline,renderModeTimeline,tickTimeline,dailyItemValues,railCooldownCaps,railCooldownThreshold,railCooldownFill,railEvents,railLayout,railDescriptorLayout,railEdgeGuides,railDurationLabel,renderRailSchedule,timelineInteraction,render,settingsDialog,manualForm,expenseForm,wire,time,kinds};
+  return {settings,events,saveEvent,removeEvent,warWindow,warPreparation,addiction,addictionSnapshot,budget,rehabEstimate,rehabCostEstimate,rehabDuration,limits,conflicts,rehabWindow,rehabSnapshot,reconcileRehab,spendLedger,recordSpend,weeklySpend,activityFresh,externalEvents,warAttackSummary,schedule,timelineControlSettings,saveTimelineControls,timelineWindow,timelineLayout,renderTimeline,renderModeTimeline,tickTimeline,dailyItemValues,railCooldownCaps,railCooldownThreshold,railCooldownFill,railLiveTravel,railEvents,railLayout,railDescriptorLayout,railEdgeGuides,railDurationLabel,renderRailSchedule,timelineInteraction,render,settingsDialog,manualForm,expenseForm,wire,time,kinds};
 })();

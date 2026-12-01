@@ -235,3 +235,23 @@ const manyMarkup=sc.renderRailSchedule(manyBars,now,"timeline",12);
 assert.ok(manyMarkup.includes('data-duration-lanes="12"')&&manyMarkup.includes('--lane-slots:12')&&manyMarkup.includes('--lane-position:'));
 assert.equal((manyMarkup.match(/class="rail-time-bar /g)||[]).length,12);
 console.log("Tightly packed duration geometry and responsive lane contract passed.");
+
+// Actual outbound flight takes precedence over the earlier proposal.
+const liveApi={state:{identity:{id:1},data:{travel:{travel:{destination:"Switzerland",time_left:5400}},icons:{icons:{addiction:{description:"Battle stats reduced by 1% due to addiction"}}}},fetchedAt:{travel:now,icons:now},errors:{}}};
+const liveSc=new Function("tornGuideApi","localStorage",fs.readFileSync(path.join(__dirname,"..","activity-scheduler.js"),"utf8")+"\nreturn tornActivityScheduler;")(liveApi,{getItem:()=>null});
+const liveRows=()=>liveSc.railEvents([proposal],now,[{id:"flight",at:now+5400000,title:"Travel arrival"}]);
+let live=liveRows(),flightLive=live.find(x=>x.id==="api-flight"),rehabLive=live.find(x=>x.id==="live-switzerland-rehab"),backLive=live.find(x=>x.id==="live-switzerland-return");
+assert.equal(flightLive.title,"Fly to Switzerland");assert.equal(flightLive.end,now+5400000);assert.equal(rehabLive.start,flightLive.end+60000);assert.equal(backLive.start,flightLive.end+120000);assert.equal(backLive.end-backLive.start,Math.floor(Math.ceil(2*166*1.03)/2)*60000);
+assert.ok(!live.some(x=>x.id.startsWith("rehab-proposal")));assert.equal(live.filter(x=>x.id==="api-flight").length,1);
+const liveHtml=liveSc.renderRailSchedule(live,now,"timeline",12);assert.ok(liveHtml.includes("is-flagged")&&liveHtml.includes("rail-duration-text")&&liveHtml.includes("Observed addiction penalty: 1%"));
+liveApi.state.data.travel.travel={destination:"Torn",time_left:3600};live=liveRows();assert.equal(live.find(x=>x.id==="api-flight").title,"Fly to Torn");assert.ok(!live.some(x=>x.id==="live-switzerland-rehab"||x.id==="live-switzerland-return"));
+liveApi.state.data.travel.travel={destination:"Japan",time_left:3600};assert.ok(!liveRows().some(x=>x.railRehabStop));
+liveApi.state.data.travel.travel={destination:{name:"Switzerland"},arrival_at:(now+5400000)/1000};assert.ok(liveRows().some(x=>x.railRehabStop));
+liveApi.state.data.icons.icons={};assert.ok(!liveRows().some(x=>x.id==="live-switzerland-rehab"));
+liveApi.state.data.icons.icons={addiction:{description:"Battle stats reduced by 2% due to addiction"}};
+liveApi.state.data.travel.travel={destination:"Switzerland",time_left:0};liveApi.state.data.profile={profile:{status:{state:"Abroad"}}};liveApi.state.fetchedAt.profile=now;assert.ok(liveRows().some(x=>x.railRehabStop?.abroad));
+liveApi.state.data.profile.profile.status.state="Okay";assert.ok(!liveRows().some(x=>x.id==="live-switzerland-rehab"));
+liveApi.state.data.profile.profile.status.state="Traveling";liveApi.state.data.travel.travel={destination:"Switzerland",time_left:10};const expired=liveSc.railEvents([],now+11000);assert.ok(expired.some(x=>x.id==="live-flight-verify")&&!expired.some(x=>x.railRehabStop));
+liveApi.state.data.travel.travel={destination:"Switzerland",time_left:5400};liveApi.state.fetchedAt.icons=now-60*60000;assert.ok(liveRows().find(x=>x.railRehabStop)?.stale);
+liveApi.state.errors.icons="Unavailable";assert.ok(!liveRows().some(x=>x.railRehabStop));
+console.log("Live flight supersedes proposal; positive addiction, minimal stop, returning/other country, zero addiction, confirmed abroad, stale evidence and expiry safeguards passed.");
