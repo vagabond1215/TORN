@@ -15,8 +15,9 @@ const tornLogGuide=(()=>{
      const at=x?.timestamp*1000,details=x?.details;
      if(typeof x?.id!=="string"||!x.id||x.id.length>200||!Number.isSafeInteger(at)||at<Date.UTC(2004,0,1)||at>now+300000||
        typeof details?.title!=="string"||!details.title.trim()||details.title.length>300||typeof details.category!=="string"||details.category.length>150)throw Error("Invalid log record");
-     const fields=Object.entries(x.data??{}).filter(([k,v])=>/^(item|item_id|item_name|quantity|amount|cost|price|money|energy|nerve|happy|happiness|stat|gym|points|drug|booster|medical|duration)$/i.test(k)&&(typeof v==="number"&&Number.isFinite(v)||typeof v==="string"&&v.length<=120&&!/api.?key|password|token|secret|cookie|authorization/i.test(v))).map(([k,v])=>k+": "+v);
-     return {id:x.id,at,text:(details.category+" · "+details.title+(fields.length?" · "+fields.join(", "):"")).slice(0,1200)};
+     const data=Object.fromEntries(Object.entries(x.data??{}).filter(([k,v])=>/^(item|item_id|item_name|quantity|amount|cost|price|money|energy|energy_used|nerve|nerve_used|happy|happiness|happy_used|stat|gym|points|drug|booster|medical|duration|trains|gain)$/i.test(k)&&(typeof v==="number"&&Number.isFinite(v)||typeof v==="string"&&v.length<=120&&!/api.?key|password|token|secret|cookie|authorization/i.test(v))));
+     const event={id:x.id,at,title:details.title,category:details.category,data};
+     return {...event,text:describeApi(event)};
    });
    const raw=payload?._metadata?.nanostamp;
    const cursor=typeof raw==="string"&&/^\d{1,30}$/.test(raw)?raw:null;
@@ -76,14 +77,82 @@ const tornLogGuide=(()=>{
    const count=x=>Number.isInteger(x)&&x>=0&&x<=cap?x:0;
    return {playerId:id,rows,capturedAt:stamp,matched:count(p.matched),skipped:count(p.skipped)};
  }
- // Never infer cross-source identity from timestamp/text alone.
+ // Structured API records do not contain Torn's rendered sentence. Keep
+ // their stable identity and selected facts; don't invent missing values.
+ const numeric=(...v)=>{for(const x of v){if(typeof x==="number"&&Number.isFinite(x)&&x>=0)return x;if(typeof x==="string"&&/^\d+(?:\.\d+)?$/.test(x)&&Number.isFinite(Number(x)))return Number(x);}return null;};
+ const fmt=x=>Number(x).toLocaleString("en-US",{maximumFractionDigits:6});
+ function apiKind(row){
+   const title=String(row.title??"").trim().toLowerCase(),category=String(row.category??"").trim().toLowerCase(),d=row.data??{};
+   let m;
+   if(category==="gym"&&(m=title.match(/^gym train (strength|defense|speed|dexterity)$/)))return {kind:"gym:"+m[1],energy:numeric(d.energy_used,d.energy),happy:numeric(d.happy_used,d.happy,d.happiness),trains:numeric(d.trains),gain:numeric(d.gain)};
+   if(category==="drugs"&&title==="item use xanax"&&(d.item==null&&d.item_id==null||numeric(d.item,d.item_id)===206))return {kind:"xanax"};
+   if(category==="crimes"){
+     const nerve=numeric(d.nerve_used,d.nerve);
+     if(title==="crime success burglary scout target")return {kind:"crime:scout:success",nerve};
+     if(title==="crime success")return {kind:"crime:ordinary:success",nerve};
+     if(/^crime fail(?: \(new\))?$/.test(title))return {kind:"crime:ordinary:fail",nerve};
+   }
+   return null;
+ }
+ function companionKind(row){
+   const text=String(row.text??"").replace(/\s+/g," ").trim().toLowerCase(),num=x=>numeric(x?.replace(/,/g,""));let m;
+   if((m=text.match(/^you used ([\d,]+) energy and ([\d,]+) happiness training your (strength|defense|speed|dexterity) ([\d,]+) times? in .+? increasing it by ([\d,.]+) to [\d,.]+\.?$/)))return {kind:"gym:"+m[3],energy:num(m[1]),happy:num(m[2]),trains:num(m[4]),gain:num(m[5])};
+   if(/^you used (?:some |a |one )?xanax(?: gaining\b|\.?$)/.test(text))return {kind:"xanax"};
+   if((m=text.match(/^you used ([\d,]+) nerve (successfully|and failed) (.+)$/))){
+     const action=m[3],outcome=m[2]==="successfully"?"success":"fail";
+     // Distinguish the specific scout log title from general crime outcomes.
+     if(/^scouting for a (?:commercial|residential) burglary target\b/.test(action))return {kind:"crime:scout:"+outcome,nerve:num(m[1])};
+     if(/^(?:casing|burgling|shoplifting|pickpocketing|searching|graffiti|spraying|stealing|hustling)\b/.test(action))return {kind:"crime:ordinary:"+outcome,nerve:num(m[1])};
+   }
+   return null;
+ }
+ function describeApi(row){
+   const k=apiKind(row),d=row.data??{},title=row.title??"Activity";
+   if(k?.kind==="xanax")return "You used Xanax.";
+   if(k?.kind.startsWith("gym:")){
+     const stat=k.kind.split(":")[1],gym=numeric(d.gym),facts=[];
+     if(k.energy!==null)facts.push(fmt(k.energy)+" energy");
+     if(k.happy!==null)facts.push(fmt(k.happy)+" happiness");
+     if(k.gain!==null)facts.push("gain "+fmt(k.gain));
+     return ("You trained "+stat+(k.trains!==null?" "+fmt(k.trains)+(k.trains===1?" time":" times"):"")+(gym!==null?" at gym #"+fmt(gym):"")+(facts.length?" ("+facts.join(", ")+")":"")+".").slice(0,1200);
+   }
+   if(k?.kind.startsWith("crime:")){
+     const scout=k.kind.includes(":scout:"),failed=k.kind.endsWith(":fail");
+     return "You "+(failed?"failed at ":"successfully completed ")+(scout?"a burglary scouting attempt":"a crime")+(k.nerve!==null?" using "+fmt(k.nerve)+" nerve":"")+".";
+   }
+   // Unknown log types: readable title and explicit selected facts only.
+   // No guessed item names, quantities, outcomes or fabricated game text.
+   const labels={item:"Item",item_id:"Item ID",item_name:"Item",quantity:"Quantity",amount:"Amount",cost:"Cost",price:"Price",money:"Money",energy:"Energy",energy_used:"Energy used",nerve:"Nerve",nerve_used:"Nerve used",happy:"Happiness",happiness:"Happiness",happy_used:"Happiness used",stat:"Stat",gym:"Gym ID",points:"Points",drug:"Drug",booster:"Booster",medical:"Medical",duration:"Duration",trains:"Trains",gain:"Gain"};
+   const facts=Object.entries(d).filter(([name])=>Object.hasOwn(labels,name)).map(([name,value])=>labels[name]+": "+(typeof value==="number"?fmt(value):value));
+   return (title+(facts.length?" ("+facts.join(", ")+")":"")).slice(0,1200);
+ }
+ function compatible(a,b){
+   if(!a||!b||a.kind!==b.kind)return false;
+   for(const field of ["energy","happy","trains","gain","nerve"])if(a[field]!=null&&b[field]!=null&&a[field]!==b[field])return false;
+   return true;
+ }
+ // Display-only reconciliation. Exact UTC second + compatible semantic
+ // activity + mutually unique candidate, never timestamps alone. Preserve
+ // ambiguous same-second events and both original source archives.
  function unifiedRows(companion=[],api=[]){
-   const key=x=>JSON.stringify([x.at,x.text.replace(/\s+/g," ").trim()]);
-   const companionKeys=new Set(companion.map(key)),apiKeys=new Set(api.map(key));
+   const byTime=new Map(),apiEdges=new Map(),domEdges=new Map();
+   const second=x=>Math.floor(x.at/1000);
+   companion.forEach((x,i)=>{const k=second(x),entry={i,kind:companionKind(x)};if(!byTime.has(k))byTime.set(k,[]);byTime.get(k).push(entry);});
+   api.forEach((x,i)=>{
+     const kind=apiKind(x);
+     if(!kind)return;
+     for(const entry of byTime.get(second(x))??[]){
+       if(!compatible(kind,entry.kind))continue;
+       if(!apiEdges.has(i))apiEdges.set(i,[]);apiEdges.get(i).push(entry.i);
+       if(!domEdges.has(entry.i))domEdges.set(entry.i,[]);domEdges.get(entry.i).push(i);
+     }
+   });
+   const pairs=new Map(),matchedApi=new Set();
+   for(const [i,edges] of apiEdges)if(edges.length===1&&domEdges.get(edges[0])?.length===1){pairs.set(edges[0],i);matchedApi.add(i);}
    return [
-     ...api.map((x,i)=>({...x,source:"api",possibleOverlap:companionKeys.has(key(x)),order:i})),
-     ...companion.map((x,i)=>({...x,source:"companion",possibleOverlap:apiKeys.has(key(x)),order:i}))
-   ].sort((a,b)=>b.at-a.at||(a.source===b.source?0:a.source==="api"?-1:1)||a.order-b.order).map(({order,...row})=>row);
+     ...api.flatMap((x,i)=>matchedApi.has(i)?[]:[{...x,source:"api",possibleOverlap:apiEdges.has(i),order:i}]),
+     ...companion.map((x,i)=>pairs.has(i)?{...x,source:"both",apiId:api[pairs.get(i)].id,possibleOverlap:false,order:i}:{...x,source:"companion",possibleOverlap:domEdges.has(i),order:i})
+   ].sort((a,b)=>b.at-a.at||(a.source===b.source?0:a.source==="api"?1:b.source==="api"?-1:a.source==="both"?-1:1)||a.order-b.order).map(({order,...row})=>row);
  }
  function rehabHistory(now=Date.now()){
    const id=owner();
@@ -115,9 +184,9 @@ const tornLogGuide=(()=>{
    const id=ensureOwner(),companion=packet?.rows??[],api=archive?.rows??[],rows=unifiedRows(companion,api),matches=filterRows(rows,query,day),pages=Math.max(1,Math.ceil(matches.length/pageSize));page=Math.min(page,pages-1);
    const companionStatus=!id?"Connect the Torn API to verify which player's local archive may be shown.":packet?packet.capturedAt?"Captured "+time(packet.capturedAt)+" · "+packet.matched+" rows recognized in last capture"+(packet.skipped?" · "+packet.skipped+" unreadable skipped":""):"Companion connected; no log entries captured yet.":"No log archive received. Update the companion script, open your Torn Log and capture loaded entries.";
    const status=workerStatus+(archive?.warning?" · "+archive.warning:"")+(archive?.headAt?" · Latest checked "+time(archive.headAt):"");
-   const format=n=>n.toLocaleString("en-US"),overlaps=matches.filter(x=>x.possibleOverlap).length;
-   return '<div class="log-actions" role="group" aria-label="API log collection"><button type="button" data-log-api-toggle '+(!id?"disabled":"")+'>'+(enabled?"Pause API idle sync":"Enable API idle sync")+'</button><button type="button" data-log-api-clear '+(!id||!api.length?"disabled":"")+'>Clear API records</button></div><small class="fine-print">API sync starts automatically for a connected account; pause at any time. Up to one shared request per idle minute in a visible Guide tab. Full-access or authorized custom log key required. Both sources appear in one activity history. Currently, API records are held only for this session and companion records persist in the userscript manager. Each retains up to 2,000 newest entries; older entries may be discarded. Durable storage and external Log backups are not yet enabled.</small><div class="log-source-status" data-log-sync-status role="status"><p><strong>API:</strong> '+esc(status)+'</p><p><strong>Companion:</strong> '+esc(companionStatus)+'</p></div><p class="log-count">'+format(matches.length)+' matching / '+format(rows.length)+' source records <span class="log-source-counts">· API '+format(api.length)+' · Companion '+format(companion.length)+'</span></p><p class="fine-print">Sources can contain the same activity; records are not verified unique.'+(overlaps?' '+format(overlaps)+' matching rows have identical time and description across sources.':'')+'</p>'+
-     (matches.length?'<div class="log-table-scroll"><table class="log-table"><thead><tr><th scope="col">Date / time (TCT)</th><th scope="col">Activity</th><th scope="col">Source</th></tr></thead><tbody>'+matches.slice(page*pageSize,(page+1)*pageSize).map(x=>'<tr><td><time datetime="'+new Date(x.at).toISOString()+'">'+esc(time(x.at).replace(" TCT",""))+'</time></td><td class="log-description">'+esc(x.text)+'</td><td class="log-row-source">'+(x.source==="api"?"API":"Companion")+(x.possibleOverlap?'<small class="log-overlap">Possible overlap</small>':'')+'</td></tr>').join("")+'</tbody></table></div>':'<p class="fine-print">No matching entries in the combined archive.</p>')+
+   const format=n=>n.toLocaleString("en-US"),overlaps=matches.filter(x=>x.possibleOverlap).length,merged=rows.filter(x=>x.source==="both").length;
+   return '<div class="log-actions" role="group" aria-label="API log collection"><button type="button" data-log-api-toggle '+(!id?"disabled":"")+'>'+(enabled?"Pause API idle sync":"Enable API idle sync")+'</button><button type="button" data-log-api-clear '+(!id||!api.length?"disabled":"")+'>Clear API records</button></div><small class="fine-print">API sync starts automatically for a connected account; pause at any time. Up to one shared request per idle minute in a visible Guide tab. Full-access or authorized custom log key required. Both sources appear in one activity history. Currently, API records are held only for this session and companion records persist in the userscript manager. Each retains up to 2,000 newest entries; older entries may be discarded. Durable storage and external Log backups are not yet enabled.</small><div class="log-source-status" data-log-sync-status role="status"><p><strong>API:</strong> '+esc(status)+'</p><p><strong>Companion:</strong> '+esc(companionStatus)+'</p></div><p class="log-count">'+format(matches.length)+' matching / '+format(rows.length)+' displayed records <span class="log-source-counts">· API '+format(api.length)+' · Companion '+format(companion.length)+' · Matched '+format(merged)+'</span></p><p class="fine-print">Matched events use the original Companion description. API-only descriptions are summaries of available fields, not verbatim Torn text.'+(overlaps?' '+format(overlaps)+' rows have ambiguous matches and remain separate.':'')+'</p>'+
+     (matches.length?'<div class="log-table-scroll"><table class="log-table"><thead><tr><th scope="col">Date / time (TCT)</th><th scope="col">Activity</th><th scope="col">Source</th></tr></thead><tbody>'+matches.slice(page*pageSize,(page+1)*pageSize).map(x=>'<tr><td><time datetime="'+new Date(x.at).toISOString()+'">'+esc(time(x.at).replace(" TCT",""))+'</time></td><td class="log-description">'+esc(x.text)+'</td><td class="log-row-source">'+(x.source==="both"?"API + Companion":x.source==="api"?"API summary":"Companion")+(x.possibleOverlap?'<small class="log-overlap">Possible overlap</small>':'')+'</td></tr>').join("")+'</tbody></table></div>':'<p class="fine-print">No matching entries in the combined archive.</p>')+
      '<div class="log-pagination"><button type="button" data-log-page="prev" '+(page===0?"disabled":"")+'>Previous</button><small>Page '+(page+1)+' / '+pages+'</small><button type="button" data-log-page="next" '+(page+1>=pages?"disabled":"")+'>Next</button></div>';
  }
  function render(){
@@ -157,5 +226,5 @@ const tornLogGuide=(()=>{
  window.addEventListener("focus",request);
  document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")request();});
  window.addEventListener("load",()=>{if(location.hash==="#log")setTimeout(request,1500);},{once:true});
- return {render,wire,request,validate,rehabHistory,rehabPayments,unifiedRows,filterRows,tick,decodeApiPage,mergeApiRows,newArchive,nextApiTask,applyApiPage};
+ return {render,wire,request,validate,rehabHistory,rehabPayments,unifiedRows,filterRows,tick,decodeApiPage,mergeApiRows,newArchive,nextApiTask,applyApiPage,apiKind,companionKind,describeApi};
 })();
