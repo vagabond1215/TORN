@@ -10,7 +10,8 @@ const tornFactionManagementModel=(()=>{
     if(total>0n&&denominator===0n)throw Error("Unallocated pool");
     const result=weights.map(x=>({id:x.id,amount:denominator?total*x.w/denominator:0n,remainder:denominator?total*x.w%denominator:0n}));
     let left=total-result.reduce((s,x)=>s+x.amount,0n);
-    const ranked=[...result].sort((a,b)=>a.remainder>b.remainder?-1:a.remainder<b.remainder?1:a.id<b.id?-1:a.id>b.id?1:0);
+    const tie=(a,b)=>/^[1-9]\d*$/.test(a)&&/^[1-9]\d*$/.test(b)?(BigInt(a)<BigInt(b)?-1:BigInt(a)>BigInt(b)?1:0):a<b?-1:a>b?1:0;
+    const ranked=[...result].sort((a,b)=>a.remainder>b.remainder?-1:a.remainder<b.remainder?1:tie(a.id,b.id));
     for(const x of ranked){if(left===0n)break;x.amount++;left--;}
     return result.map(x=>({id:x.id,amount:Number(x.amount)}));
   }
@@ -34,6 +35,43 @@ const tornFactionManagementModel=(()=>{
     out.management=Object.values(out).some(Boolean);
     return out;
   }
-  return {allocate,payoutPreview,capabilities};
+  // Read-only adapter for the actual GET /api/budget and GET /api/torn
+  // response shapes. This is not an authorization boundary: the caller
+  // must obtain these from an authenticated, verified Ledger session.
+  // Never send this preview to the legacy deposit endpoint as settlement.
+  function ledgerWarPreview({factionId,warId,budget,warStatus,gross,taxBpsOverride}){
+    const positive=(x,name)=>{if(!Number.isSafeInteger(x)||x<=0)throw Error("Invalid "+name);return x;};
+    positive(factionId,"faction ID");positive(warId,"war ID");
+    if(budget?.faction?.id!==factionId)throw Error("Ledger faction mismatch");
+    if(!Array.isArray(budget.accounts)||!Array.isArray(budget.policies)||!Array.isArray(warStatus?.pendingWars))throw Error("Incomplete Ledger snapshot");
+    const matches=warStatus.pendingWars.filter(x=>x?.warId===warId);
+    if(matches.length!==1||matches[0].factionId!==factionId||matches[0].status!=="pending")throw Error("War is not a unique pending war in this faction");
+    const war=matches[0],policies=budget.policies.filter(x=>x?.sourceKey==="war");
+    if(policies.length!==1)throw Error("Missing or ambiguous war policy");
+    const policy=policies[0];
+    for(const bps of [policy.taxBps,war.reviewedTaxBps]){integer(bps,"Ledger tax basis points");if(bps>10000)throw Error("Invalid Ledger tax");}
+    // Existing pending-war review rate overrides the general policy. An
+    // explicit override or reviewed amount is a draft, not an approval.
+    const cutBps=taxBpsOverride??war.reviewedTaxBps;
+    positive(gross,"reviewed gross proceeds");
+    if(!Array.isArray(war.members))throw Error("Missing war participants");
+    const allMembers=war.members.map(x=>{
+      positive(x.id,"member ID");integer(x.attacks,"attacks");
+      if(typeof x.name!=="string"||!x.name.trim())throw Error("Missing member name");
+      return {id:String(x.id),name:x.name,weight:x.attacks};
+    });
+    if(new Set(allMembers.map(x=>x.id)).size!==allMembers.length)throw Error("Duplicate war participant");
+    const members=allMembers.filter(x=>x.weight>0);
+    const budgets=budget.accounts.map(x=>{
+      positive(x.id,"account ID");integer(x.balance,"account balance");
+      if(typeof x.name!=="string"||!x.name.trim())throw Error("Missing account name");
+      return {id:String(x.id),name:x.name,weight:x.allocationBps};
+    });
+    const preview=payoutPreview({gross,expenses:0,cutBps,cutBase:"gross",budgets,members});
+    return {factionId,warId,mode:"legacy-attack-count",cutBase:"gross",cutBps,policyTaxBps:policy.taxBps,reviewOnly:true,...preview,
+      budgets:preview.budgets.map((x,i)=>({...x,name:budgets[i].name})),
+      members:preview.members.map((x,i)=>({...x,name:members[i].name,attacks:members[i].weight}))};
+  }
+  return {allocate,payoutPreview,capabilities,ledgerWarPreview};
 })();
 if(typeof module!=="undefined")module.exports=tornFactionManagementModel;

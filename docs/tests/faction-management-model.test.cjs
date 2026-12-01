@@ -1,5 +1,5 @@
 "use strict";
-const assert=require("node:assert/strict"),{allocate,payoutPreview,capabilities}=require("../faction-management-model.js");
+const assert=require("node:assert/strict"),{allocate,payoutPreview,capabilities,ledgerWarPreview}=require("../faction-management-model.js");
 const input={gross:1000000000,expenses:50000000,cutBps:2000,cutBase:"net",budgets:[{id:"supplies",weight:5000},{id:"growth",weight:3000},{id:"reserve",weight:2000}],members:[{id:"1",weight:50},{id:"2",weight:30},{id:"3",weight:20}]};
 const p=payoutPreview(input);assert.equal(p.cut,190000000);assert.equal(p.pool,760000000);assert.equal(p.budgets.reduce((s,x)=>s+x.amount,0),p.cut);assert.equal(p.members.reduce((s,x)=>s+x.amount,0)+p.cut+p.expenses,p.gross);
 assert.deepEqual(allocate(2,[{id:"b",weight:1},{id:"a",weight:1},{id:"c",weight:1}]),[{id:"b",amount:1},{id:"a",amount:1},{id:"c",amount:0}]);
@@ -11,3 +11,20 @@ assert.equal(capabilities({...context,connection:"session-B"},{attacks:grant},no
 assert.equal(capabilities(context,{attacks:grant},now+100).management,false);
 assert.equal(capabilities(context,{attacks:{...grant,verified:false}},now).management,false);
 console.log("Faction management prototype: conserved integer payouts, invalid policy rejection and scoped expiring grants passed.");
+
+const budget={faction:{id:52984,name:"Example"},accounts:[{id:2,name:"Supplies",allocationBps:5000,balance:100},{id:10,name:"Reserve",allocationBps:5000,balance:200}],policies:[{sourceKey:"war",taxBps:2000}]};
+const warStatus={pendingWars:[{warId:77,factionId:52984,status:"pending",grossEstimate:999,reviewedTaxBps:3000,members:[{id:10,name:"Ten",attacks:1},{id:2,name:"Two",attacks:1},{id:3,name:"Zero",attacks:0}]}]};
+const before=JSON.stringify({budget,warStatus}),request={factionId:52984,warId:77,budget,warStatus,gross:5};
+let legacy=ledgerWarPreview(request);
+assert.equal(legacy.cut,1);assert.equal(legacy.pool,4);assert.equal(legacy.cutBps,3000);assert.equal(legacy.policyTaxBps,2000);
+assert.deepEqual(legacy.budgets,[{id:"2",amount:1,name:"Supplies"},{id:"10",amount:0,name:"Reserve"}]);
+assert.deepEqual(legacy.members,[{id:"10",amount:2,name:"Ten",attacks:1},{id:"2",amount:2,name:"Two",attacks:1}]);
+legacy=ledgerWarPreview({...request,gross:6,taxBpsOverride:2000});assert.equal(legacy.cut,1);assert.equal(legacy.pool,5);assert.equal(legacy.members[1].amount,3);
+assert.equal(JSON.stringify({budget,warStatus}),before);
+assert.throws(()=>ledgerWarPreview({...request,factionId:9}));assert.throws(()=>ledgerWarPreview({...request,gross:undefined}));
+assert.throws(()=>ledgerWarPreview({...request,warStatus:{pendingWars:[{...warStatus.pendingWars[0],status:"recorded"}]}}));
+assert.throws(()=>ledgerWarPreview({...request,warStatus:{pendingWars:[{...warStatus.pendingWars[0],members:[]}]}}));
+assert.throws(()=>ledgerWarPreview({...request,warStatus:{pendingWars:[{...warStatus.pendingWars[0],members:[...warStatus.pendingWars[0].members,warStatus.pendingWars[0].members[0]]}]}}));
+assert.throws(()=>ledgerWarPreview({...request,budget:{...budget,accounts:[{...budget.accounts[0],allocationBps:10001}]}}));
+assert.equal(allocate(Number.MAX_SAFE_INTEGER,[{id:"2",weight:5000},{id:"10",weight:5000}]).reduce((s,x)=>s+x.amount,0),Number.MAX_SAFE_INTEGER);
+console.log("Ledger snapshot adapter: legacy policy and numeric tie-break parity, explicit proceeds, nonmutation, faction isolation and invalid-input rejection passed.");
