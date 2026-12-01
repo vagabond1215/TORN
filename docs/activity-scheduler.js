@@ -262,7 +262,7 @@ const tornActivityScheduler=(()=>{
   function apiEvents(now=Date.now()){
     if(typeof tornTctClock==="undefined")return [];
     const map={point:"collection",addiction:"health",company:"collection",companyStar:"collection",bank:"collection",flight:"travel",education:"education",virus:"event",oc:"oc",drug:"health",booster:"health",medical:"health"};
-    return tornTctClock.entries().filter(x=>map[x.id]&&Number.isFinite(x.at)&&x.at>=now).map(x=>({id:"api-"+x.id,kind:map[x.id],title:x.title,start:x.at,end:x.at,source:x.note?.includes("API")?"API / cached":"Timer estimate",detail:x.note,blocking:false}));
+    return tornTctClock.entries().filter(x=>map[x.id]&&Number.isFinite(x.at)&&x.at>=now).map(x=>({id:"api-"+x.id,kind:map[x.id],title:x.title,start:x.at,end:x.at,source:x.note?.includes("API")||x.note?.includes("cached")?"API":"Timer estimate",detail:x.note?.replace("From cached user/","From user/").replace("Last API snapshot; timer counts down locally","Timer counts down locally"),blocking:false}));
   }
   function schedule({now=Date.now(),war=null,preparation=null,health=null,rehab=null,training=[],manual=events(),limit=null}={}){
     const list=[...manual.filter(x=>x.end>=now).map(x=>x.recoveryReview?{...x,detail:"Restored reservation · review manually; remove and recreate if still needed"}:x),...apiEvents(now),...externalEvents(now)];
@@ -271,13 +271,13 @@ const tornActivityScheduler=(()=>{
         if(war.cutoff>=now)list.push({id:"war-cutoff",kind:"war",title:"Training cutoff / stack begins",start:war.cutoff,end:war.cutoff,source:"Calculated deadline"});
         const prep=preparation??warPreparation(war,null,null,false,now);
         for(const [i,dose] of (prep?.doses??[]).entries()){
-          if(dose.at>=now)list.push({id:"war-dose-"+i,kind:"war",title:"War stack · Xanax "+(i+1)+" of "+prep.doses.length,start:dose.at,end:dose.at,drugCooldownSeconds:!war.stale&&Number.isFinite(war.cd)&&war.cd>0?war.cd/1000:null,source:prep.tentative?"Tentative; verify live cooldown":"Projected from current account state",detail:dose.energy==null?"":dose.energy+" E projected"});
+          if(dose.at>=now)list.push({id:"war-dose-"+i,kind:"war",title:"War stack · Xanax "+(i+1)+" of "+prep.doses.length,start:dose.at,end:dose.at,drugCooldownSeconds:!war.stale&&Number.isFinite(war.cd)&&war.cd>0?war.cd/1000:null,source:prep.tentative?"Tentative":"Projected from account state",detail:dose.energy==null?"":dose.energy+" E projected"});
         }
         if(prep?.clearAt!=null&&prep.clearAt>=now&&prep.clearAt<=war.start)
           list.push({id:"war-clear",kind:"war",title:"Projected drug cooldown clear",start:prep.clearAt,end:prep.clearAt,source:prep.tentative?"Target":prep.bufferReduced?"Estimated · clearance buffer reduced":"Estimated"});
         if(!prep?.tentative&&!prep?.doses?.length&&prep?.label)list.push({id:"war-status",kind:"war",title:prep.label,start:now,end:now,source:"Current preparation status"});
       }
-      if(war.source!=="Manual Calendar war")list.push({id:"war-start",kind:"war",title:war.stale?"Last known ranked war schedule":war.phase==="active"?"Ranked war active":"Ranked war begins",start:war.start,end:war.end>now?war.end:war.start,source:war.source??"Faction API"});
+      if(war.source!=="Manual Calendar war")list.push({id:"war-start",kind:"war",title:war.phase==="active"?"Ranked war active":"Ranked war begins",stale:!!war.stale,start:war.start,end:war.end>now?war.end:war.start,source:war.source??"Faction API"});
     }
     if(rehab){
       const flightMinutes=travelTimes[rehab.type],roundTrip=Number.isFinite(flightMinutes)?Math.ceil(2*flightMinutes*1.03):null;
@@ -309,7 +309,6 @@ const tornActivityScheduler=(()=>{
   const timelineIcons={training:"⚡",rehab:"✚",travel:"✈",war:"⚔",chain:"↔",oc:"◆",racing:"⚑",education:"▤",event:"▣",personal:"◉",health:"✚",collection:"◷"};
   function timelineStatus(e){
     if(e.recoveryReview)return "Review required";
-    if(e.stale||/last known|stale/i.test(e.source??"")||/last known/i.test(e.title))return "Last known · verify";
     if(e.blocking===true)return "Training reservation";
     if(/proposal|tentative|forecast|projected|estimated|target|calculated/i.test(e.source??""))return "Tentative / calculated";
     return "Scheduled / informational";
@@ -318,7 +317,7 @@ const tornActivityScheduler=(()=>{
   function timelineDrugCooldowns(rows,now,liveDrugSeconds){
     const intervals=[];
     if(Number.isFinite(liveDrugSeconds)&&liveDrugSeconds>0)
-      intervals.push({id:"timeline-drug-current",kind:"health",title:"Drug cooldown · remaining",start:now,end:now+liveDrugSeconds*1000,source:"Recent API snapshot",detail:"Remaining cooldown from the current view time; original dose time is unknown. Refresh to verify.",cooldown:true,blocking:false});
+      intervals.push({id:"timeline-drug-current",kind:"health",title:"Drug cooldown · remaining",start:now,end:now+liveDrugSeconds*1000,source:"Recent API snapshot",detail:"Remaining cooldown from the current view time; original dose time is unknown.",cooldown:true,blocking:false});
     for(const e of rows){
       const seconds=e.drugCooldownSeconds;
       if(e.start!==e.end||e.start<now||!Number.isFinite(seconds)||seconds<=0||e.stale||e.recoveryReview)continue;
@@ -352,14 +351,14 @@ const tornActivityScheduler=(()=>{
     const redundant=new Set(["api-drug","api-booster","api-medical","war-clear","war-status"]);
     const rows=list.filter(e=>e&&!redundant.has(e.id)&&Object.hasOwn(kinds,e.kind)&&typeof e.title==="string"&&valid(e.start)&&valid(e.end)&&e.end>=e.start).map(e=>({...e}));
     if(war&&valid(war.cutoff)&&valid(war.start)&&war.cutoff<war.start&&war.start>start&&war.cutoff<end)
-      rows.push({id:"timeline-war-prep",kind:"war",title:war.stale?"Last known war preparation":"War preparation",start:war.cutoff,end:war.start,blocking:true,stale:!!war.stale,source:war.stale?"Last known schedule":"Calculated training reservation",detail:"Training cutoff to ranked war start; not a confirmed dose schedule"});
+      rows.push({id:"timeline-war-prep",kind:"war",title:"War preparation",start:war.cutoff,end:war.start,blocking:true,stale:!!war.stale,source:"Calculated training reservation",detail:"Training cutoff to ranked war start; not a confirmed dose schedule"});
     if(war&&valid(war.start)){
       const row=rows.find(e=>e.id==="war-start");
       if(row){row.blocking=true;row.stale=!!war.stale;
         if(!(valid(war.end)&&war.end>war.start)){
           row.originalStart=war.start;row.start=row.end=Math.max(now,war.start);
           row.detail=[row.detail,"War end not supplied"].filter(Boolean).join(" · ");
-          if(war.start<=now)row.title=war.stale?"Last known ranked war · end unknown":"Ranked war active · end unknown";
+          if(war.start<=now)row.title="Ranked war active · end unknown";
         }
       }
     }
@@ -421,12 +420,12 @@ const tornActivityScheduler=(()=>{
       return '<button type="button" class="'+cls+'" style="'+style+'" data-activity-timeline-item="'+id+'" data-activity-event-key="'+esc(eventKey)+'" aria-haspopup="dialog" aria-pressed="false" aria-label="'+esc(label)+'">'+body+'</button>';
     };
     const spans=layout.spans.slice().sort((a,b)=>a.event.start-b.event.start||a.lane-b.lane).map(i=>{
-      const e=i.event,cls="activity-time-span activity-"+e.kind+(e.blocking?" is-blocking":" is-advisory")+(e.cooldown?" is-cooldown":"")+(e.stale||e.recoveryReview?" is-review":"")+(i.clippedStart?" continues-left":"")+(i.clippedEnd?" continues-right":"");
+      const e=i.event,cls="activity-time-span activity-"+e.kind+(e.blocking?" is-blocking":" is-advisory")+(e.cooldown?" is-cooldown":"")+(e.recoveryReview?" is-review":"")+(i.clippedStart?" continues-left":"")+(i.clippedEnd?" continues-right":"");
       return button([e],'<span aria-hidden="true">'+timelineIcons[e.kind]+'</span><span class="activity-time-span-title">'+esc(e.cooldown?"Drug CD":e.title)+'</span>',cls,"--x:"+pct(i.left)+";--w:"+pct(i.right-i.left)+";--lane:"+i.lane);
     }).join("");
     const markers=layout.annotations.map(a=>{
       const events=a.items.map(i=>i.event),e=events[0],cluster=events.length>1,label=cluster?events.length+" events":e.title;
-      const cls="activity-time-pin activity-"+(cluster?"event":e.kind)+" is-"+a.side+" post-"+a.post+(a.label?" has-label":"")+(cluster?" is-cluster":"")+(a.items.some(i=>i.range)?" is-range-flag":"")+(events.some(x=>x.recoveryReview||x.stale)?" is-review":"")+(events.some(x=>x.blocking===true)?" is-reserved":"");
+      const cls="activity-time-pin activity-"+(cluster?"event":e.kind)+" is-"+a.side+" post-"+a.post+(a.label?" has-label":"")+(cluster?" is-cluster":"")+(a.items.some(i=>i.range)?" is-range-flag":"")+(events.some(x=>x.recoveryReview)?" is-review":"")+(events.some(x=>x.blocking===true)?" is-reserved":"");
       const anchors=cluster?a.items.filter(i=>i.x!==a.x).map(i=>'<i class="activity-pin-anchor is-'+a.side+' activity-'+i.event.kind+'" style="--x:'+pct(i.x)+'" aria-hidden="true"></i>').join(""):"";
       const body='<span class="activity-time-pin-icon" aria-hidden="true">'+(cluster?String(events.length):a.items[0].range?"↔":timelineIcons[e.kind])+'</span>'+(a.label?'<span class="activity-time-pin-label">'+esc(label)+'</span>':"");
       return anchors+button(events,body,cls,"--x:"+pct(a.x)+";--flag-width:"+a.labelWidth+"px");
@@ -700,7 +699,7 @@ const tornActivityScheduler=(()=>{
     if(!flying&&!abroad&&!awaiting)return null;
     const known=normalized==="torn"?"Torn":Object.hasOwn(railFlags,normalized)?country:null;
     const stale=now-stamp>15*60000||state.cachedSources?.travel===true;
-    const rows=flying?[{id:"api-flight",kind:"travel",title:known?"Fly to "+known:"Travel arrival",start:now,end:arrival,railBar:true,railColor:"flight",railGuideSide:"left",source:stale?"Cached API · verify flight":"API · arrival countdown",detail:"Remaining duration only; original start unknown",stale}]:[];
+    const rows=flying?[{id:"api-flight",kind:"travel",title:known?"Fly to "+known:"Travel arrival",start:now,end:arrival,railBar:true,railColor:"flight",railGuideSide:"left",source:"API · arrival countdown",detail:"Remaining duration only; original start unknown",stale}]:[];
     // Recent last-known positive penalty may support a labeled forecast
     // during a long flight; never present it as current addiction points.
     const iconStamp=Number(state.fetchedAt?.icons||0),icons=state.data?.icons?.icons;
@@ -708,7 +707,7 @@ const tornActivityScheduler=(()=>{
     const texts=iconUsable?Object.values(icons).map(x=>typeof x==="string"?x:[x?.title,x?.name,x?.description,x?.text].filter(Boolean).join(" ")):[];
     const penalty=iconUsable?addiction(true,texts,s).penalty:null;
     if(route&&(flying||abroad)){
-      const swiss=route.destination==="Switzerland",needsRehab=swiss&&Number.isFinite(penalty)&&penalty>=3;
+      const swiss=route.destination==="Switzerland",needsRehab=swiss&&Number.isFinite(penalty)&&penalty>0;
       const land=flying?arrival:now,rehabAt=land+60000,returnStart=land+120000,minutes=route.minutes;
       if(Number.isFinite(minutes)){
         const tripEnd=returnStart+Math.floor(Math.ceil(2*minutes*1.03)/2)*60000;
@@ -718,7 +717,7 @@ const tornActivityScheduler=(()=>{
           {id:swiss?"live-switzerland-return":"live-travel-return",kind:"travel",title:"Fly to Torn",start:returnStart,end:tripEnd,railBar:true,railColor:"flight",railGuideSide:"left",source,detail:"Return estimate using configured "+s.travel+" travel mode",railReturnMode:s.travel,railReturnForecast:true,stale:stop.stale});
       }
     }
-    if(awaiting)rows.push({id:"live-flight-verify",kind:"travel",title:"Verify arrival",start:now,end:now,railBar:false,source:"Cached travel countdown expired",stale:true});
+    if(awaiting)rows.push({id:"live-flight-verify",kind:"travel",title:"Verify arrival",start:now,end:now,railBar:false,source:"Arrival countdown ended",stale:true});
     return {suppressProposal:true,suppressFlight:true,rows};
   }
   // A projected return is a planning anchor, never arrival confirmation
@@ -783,7 +782,7 @@ const tornActivityScheduler=(()=>{
     if(status&&["hospital","jail"].includes(status.kind)&&Number.isFinite(status.until)&&status.until>now)
       rows.push({id:"rail-"+status.kind,kind:"health",title:status.kind==="hospital"?"Hospital":"Jail",start:now,end:status.until,railBar:true,railColor:status.kind,blocking:true,source:"Profile API snapshot",detail:"Remaining restriction; original start unknown."});
     if(war&&Number.isFinite(war.cutoff)&&Number.isFinite(war.start)&&war.cutoff<war.start&&war.start>now)
-      rows.push({id:"rail-war-prep",kind:"war",title:war.stale?"Last known war preparation":"War preparation",start:war.cutoff,end:war.start,blocking:true,stale:!!war.stale,source:"Calculated training reservation"});
+      rows.push({id:"rail-war-prep",kind:"war",title:"War preparation",start:war.cutoff,end:war.start,blocking:true,stale:!!war.stale,source:"Calculated training reservation"});
     rows.push(...timelineDrugCooldowns(rows,now,null).map(e=>({...e,railBar:true,railColor:"drug"})));
     return rows.map(e=>{
       // Nonblocking long-duration items are endpoints; manual reservations
@@ -956,19 +955,19 @@ const tornActivityScheduler=(()=>{
           '<small>'+esc(time(s.returnStart)+" · Depart for Torn")+'</small>'+
           '<small>'+esc(time(s.tripEnd)+" · Estimated return")+'</small>'+
           (s.reservedUntil>s.tripEnd?'<small>'+esc("Scheduling reservation until "+time(s.reservedUntil))+'</small>':"")+
-          (s.live?'<small>'+esc((Number.isFinite(s.penalty)?(s.stale?"Last known":"Observed")+" addiction penalty: "+s.penalty+"%. ":"Addiction unverified. ")+"Return is estimated using your configured travel mode; verify live status.")+'</small>':"")+
+          (s.live?'<small>'+esc((s.destination==="Switzerland"&&Number.isFinite(s.penalty)?"Addiction penalty: "+s.penalty+"%. ":"")+"Return based on configured travel mode.")+'</small>':"")+
           '<small>Illustrative minute spacing only. Complete manual actions promptly; do not wait for these timestamps.</small></div>';
       }
       if(e.railBar&&e.kind==="travel"){
         const same=dateLabel(e.start)===dateLabel(e.end),timing=same?dateLabel(e.start)+" · "+shortTime(e.start)+"–"+shortTime(e.end)+" TCT":time(e.start)+" → "+time(e.end);
         return '<div class="activity-timeline-detail-row activity-travel"><strong>'+railLabelHtml(railAction(e),e)+'</strong><span>'+esc(timing)+'</span>'+(/proposal|forecast|estimate|calculated/i.test(e.source??"")?'<small>Estimated</small>':"")+(Number.isFinite(e.railReservedUntil)&&e.railReservedUntil>e.end?'<small>'+esc("Scheduling reservation until "+time(e.railReservedUntil))+'</small>':"")+(e.railReturnMode?'<small>'+esc("Configured travel mode: "+e.railReturnMode)+'</small>':"")+'</div>';
       }
-      if(e.railBar)return timelineDetail(e)+railCooldownDetail(e);return '<div class="rail-popup-date">'+esc(dateLabel(e.railAt??e.start))+' · TCT</div><div class="rail-popup-action activity-'+esc(e.kind)+'"><time>'+shortTime(e.railAt??e.start)+'</time><span>'+railLabelHtml(railAction(e),e)+'</span></div>'+(e.stale||e.recoveryReview?'<small>Verify before acting</small>':/forecast|proposal|tentative|projected|estimated/i.test(e.source??"")?'<small>Estimate · not confirmed</small>':"");}
+      if(e.railBar)return timelineDetail(e)+railCooldownDetail(e);return '<div class="rail-popup-date">'+esc(dateLabel(e.railAt??e.start))+' · TCT</div><div class="rail-popup-action activity-'+esc(e.kind)+'"><time>'+shortTime(e.railAt??e.start)+'</time><span>'+railLabelHtml(railAction(e),e)+'</span></div>'+(e.recoveryReview?'<small>Recovery review required</small>':/forecast|proposal|tentative|projected|estimated/i.test(e.source??"")?'<small>Estimate · not confirmed</small>':"");}
     const ordered=events.map((e,i)=>({e,i})).sort((a,b)=>(a.e.railAt??a.e.start)-(b.e.railAt??b.e.start)||(a.e.kind==="training"&&b.e.kind==="training"&&Number.isInteger(a.e.sequence)&&Number.isInteger(b.e.sequence)?a.e.sequence-b.e.sequence:a.i-b.i)).map(x=>x.e);
     let date="";
     return '<div class="rail-popup-heading">'+esc(railClusterLabel(ordered))+' · TCT</div>'+ordered.map(e=>{
       const at=e.railAt??e.start,day=dateLabel(at),heading=day!==date?'<div class="rail-popup-date">'+esc(day)+'</div>':"";date=day;
-      const qualifier=timelineStatus(e)==="Tentative / calculated"?" · estimate":e.stale||e.recoveryReview?" · verify":"";
+      const qualifier=timelineStatus(e)==="Tentative / calculated"?" · estimate":e.recoveryReview?" · recovery review":"";
       return heading+'<div class="rail-popup-action activity-'+esc(e.kind)+'"><time>'+shortTime(at)+'</time><span>'+esc(railAction(e)+qualifier)+'</span></div>';
     }).join("");
   }
@@ -999,7 +998,7 @@ const tornActivityScheduler=(()=>{
         const label=railDurationLabel(b,canvasHeight);
         const fill=railCooldownFill(b,now,layout.end);
         const hard=["drug","jail","hospital","flight"].includes(b.event.railColor)||b.event.kind==="travel";
-        return button([b.event],label.text,"rail-time-bar "+colorClass(b.event)+(b.event.stale||b.event.recoveryReview?" is-review":"")+(b.clipped?" is-clipped":"")+(label.text?"":" is-short")+(fill!==null?" is-cumulative"+(b.event.cooldownCap.estimated?" is-cap-estimate":""):hard?" is-hard":""),
+        return button([b.event],label.text,"rail-time-bar "+colorClass(b.event)+(b.event.recoveryReview?" is-review":"")+(b.clipped?" is-clipped":"")+(label.text?"":" is-short")+(fill!==null?" is-cumulative"+(b.event.cooldownCap.estimated?" is-cap-estimate":""):hard?" is-hard":""),
           "--top:"+b.top+"%;--duration:"+b.height+"%;--lane-offset:"+laneOffset(b.lane)+"px;--lane-position:"+lanePosition(b.lane)+(fill!==null?";--cap-fill:"+fill.toFixed(5)+"%":""),"duration");
       }).join("");
       // All point and duration boundary guides begin at the same outer

@@ -243,7 +243,7 @@ const liveRows=()=>liveSc.railEvents([proposal],now,[{id:"flight",at:now+5400000
 let live=liveRows(),flightLive=live.find(x=>x.id==="api-flight"),rehabLive=live.find(x=>x.id==="live-switzerland-rehab"),backLive=live.find(x=>x.id==="live-switzerland-return");
 assert.equal(flightLive.title,"Fly to Switzerland");assert.equal(flightLive.end,now+5400000);assert.equal(rehabLive.start,flightLive.end+60000);assert.equal(backLive.start,flightLive.end+120000);assert.equal(backLive.end-backLive.start,Math.floor(Math.ceil(2*166*1.03)/2)*60000);
 assert.ok(!live.some(x=>x.id.startsWith("rehab-proposal")));assert.equal(live.filter(x=>x.id==="api-flight").length,1);
-const liveHtml=liveSc.renderRailSchedule(live,now,"timeline",12);assert.ok(liveHtml.includes("is-flagged")&&liveHtml.includes("rail-duration-text")&&liveHtml.includes("Observed addiction penalty: 4%"));
+const liveHtml=liveSc.renderRailSchedule(live,now,"timeline",12);assert.ok(liveHtml.includes("is-flagged")&&liveHtml.includes("rail-duration-text")&&liveHtml.includes("Addiction penalty: 4%"));
 liveApi.state.data.travel.travel={destination:"Torn",time_left:3600};live=liveRows();assert.equal(live.find(x=>x.id==="api-flight").title,"Fly to Torn");assert.ok(!live.some(x=>x.id==="live-switzerland-rehab"||x.id==="live-switzerland-return"));
 liveApi.state.data.travel.travel={destination:"Japan",time_left:3600};assert.ok(liveRows().some(x=>x.railRehabStop?.destination==="Japan"&&x.railRehabStop.needsRehab===false));
 liveApi.state.data.travel.travel={destination:{name:"Switzerland"},arrival_at:(now+5400000)/1000};assert.ok(liveRows().some(x=>x.railRehabStop));
@@ -290,7 +290,7 @@ assert.deepEqual(liveSc.travelOpportunities(now,now+2*H,routeSettings).map(x=>x.
 assert.equal(liveSc.travelOpportunities(now,now+24*H,routeSettings).length,11);
 assert.equal(liveSc.travelOpportunities(now,Infinity,routeSettings).length,0);
 liveApi.state.data.travel.travel={destination:"Switzerland",time_left:5400};
-for(const p of [0,1,2,3,4,5]){liveApi.state.data.icons.icons={addiction:{description:"Battle stats reduced by "+p+"% due to addiction"}};const rows=liveRows();assert.equal(rows.some(x=>x.id==="live-switzerland-rehab"),p>=3);assert.ok(rows.some(x=>x.railReturnForecast));}
+for(const p of [0,1,2,3,4,5]){liveApi.state.data.icons.icons={addiction:{description:"Battle stats reduced by "+p+"% due to addiction"}};const rows=liveRows();assert.equal(rows.some(x=>x.id==="live-switzerland-rehab"),p>0);assert.ok(rows.some(x=>x.railReturnForecast));}
 console.log("Eleven destination timing estimates, conservative fit, generic return, and preventive rehab threshold passed.");
 
 // Suppress the redundant cached-evidence travel popup label, not the underlying stale state.
@@ -298,3 +298,27 @@ const staleTravel={id:"cached-flight-popup",kind:"travel",title:"Fly to Torn",st
 const cachedMarkup=sc.renderRailSchedule([staleTravel],now,"timeline",12);
 assert.ok(cachedMarkup.includes("Fly to Torn"));
 assert.ok(!cachedMarkup.includes("Cached evidence · verify status"));
+
+// Dedicated rehab travel requires >=3%; opportunistic Swiss rehab requires
+// any positive known penalty, including already-abroad observations.
+for(const p of [0,1,2,3,4,5]){
+  const h=liveSc.addiction(true,["Reduced by "+p+"% due to addiction"],liveSc.settings());
+  assert.equal(!!liveSc.rehabWindow({now,health:h,manual:[],travelAvailable:true}),p>=3);
+}
+liveApi.state.data.travel.travel={destination:"Switzerland",time_left:0};
+liveApi.state.data.profile.profile.status.state="Abroad";
+liveApi.state.fetchedAt.profile=now;
+liveApi.state.data.icons.icons={addiction:{description:"Battle stats reduced by 1% due to addiction"}};
+assert.ok(liveRows().some(x=>x.id==="live-switzerland-rehab"&&x.railRehabStop.abroad));
+liveApi.state.data.travel.travel={destination:"Switzerland",time_left:5400};
+liveApi.state.data.profile.profile.status.state="Traveling";
+liveApi.state.cachedSources={travel:true,icons:true};
+const cachedRows=liveRows();
+assert.ok(cachedRows.find(x=>x.id==="api-flight").stale);
+assert.ok(cachedRows.some(x=>x.id==="live-switzerland-rehab"));
+for(const view of ["timeline","agenda"]){
+  const markup=liveSc.renderRailSchedule(cachedRows,now,view,12);
+  assert.ok(!/Cached API|Cached evidence|verify flight|Last known addiction|Verify before acting/.test(markup));
+}
+assert.ok(!cachedMarkup.includes("is-review"));
+console.log("Separate rehab thresholds and quiet stale presentation; freshness retained.");

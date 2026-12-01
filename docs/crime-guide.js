@@ -1183,7 +1183,7 @@ const tornCrimeGuide = (() => {
     if(!Number.isFinite(start)||start<=0||end>0&&end<=now||Number(war?.winner)>0)return null;
     const mode=typeof war.template?.mode==="string"?war.template.mode:null;
     const freshness=tornTrainSequence.liveSourceState(state,"factionWars",now);
-    return {start,end:end>0?end:null,mode,stale:!freshness.ready,source:freshness.ready?"Faction API":"Last known faction API ("+freshness.status+")"};
+    return {start,end:end>0?end:null,mode,stale:!freshness.ready,source:"Faction API"};
   }
   function warStackAdvice(war,settings,live,held,avoidDrugs,now){
     return tornActivityScheduler.warPreparation(war,live,held,avoidDrugs,now);
@@ -1521,7 +1521,7 @@ const tornCrimeGuide = (() => {
       const trip=model.trip,stop=model.travel.rows.find(x=>x.railRehabStop),back=model.travel.rows.find(x=>x.railReturnForecast);
       const flying=trip.id==="api-flight",due=flying?trip.end:null,status=flying?trip.title:trip.id==="live-flight-verify"?"Verify arrival":"In "+(stop?.railRehabStop?.destination??"destination");
       const next=stop?(stop.railRehabStop.needsRehab===false?"Review purchases and return":"Rehab & stock up"):flying?"Verify arrival before acting":"Refresh travel status";
-      return '<div class="growth-next-step" '+(due!==null?'data-action-due="'+due+'"':"")+'><small>Travel · '+esc(trip.source??"Verify status")+'</small><strong class="growth-next-clock growth-stage">'+esc(status)+'</strong><strong class="growth-next-clock" data-action-clock>'+esc(due===null?"Verify":tornTctClock.formatDuration((due-model.now)/1000))+'</strong><span>Next: '+esc(next)+'</span>'+(back?'<small>Estimated return: '+esc(tornActivityScheduler.time(back.end))+'</small>':"")+'<a href="#calendar">View itinerary</a></div>';
+      return '<div class="growth-next-step" '+(due!==null?'data-action-due="'+due+'"':"")+'><small>Travel</small><strong class="growth-next-clock growth-stage">'+esc(status)+'</strong><strong class="growth-next-clock" data-action-clock>'+esc(due===null?"Verify":tornTctClock.formatDuration((due-model.now)/1000))+'</strong><span>Next: '+esc(next)+'</span>'+(back?'<small>Estimated return: '+esc(tornActivityScheduler.time(back.end))+'</small>':"")+'<a href="#calendar">View itinerary</a></div>';
     }
     return '<div class="growth-next-step"><small>Primary focus · '+esc(training.prefs.priority)+'</small><strong class="growth-stage">'+esc(training.activity.blocked?"Verify activity readiness":"Review available actions")+'</strong><small>'+esc(training.activity.blocked?training.activity.reason??"Activity is blocked":"Compatible actions are listed below; all gameplay remains manual.")+'</small></div>';
   }

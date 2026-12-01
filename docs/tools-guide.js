@@ -188,7 +188,6 @@ const tornToolsGuide=(()=>{
    const age=key=>now-Number(state.fetchedAt?.[key]||0);
    const present=key=>connected&&Number(state.fetchedAt?.[key]||0)>0&&age(key)>=-1000&&!state.errors?.[key]&&data(key)!=null;
    const fresh=key=>present(key)&&age(key)<ttlStatus[key];
-   const old=key=>fresh(key)?"":" · Cached; refresh to verify";
    const unknown=(id,label,href)=>({id,label,href,value:"—",tone:"unknown",tip:label+" unavailable; refresh status or check API access"});
    const item=(id,label,value,tip,href,tone="normal")=>({id,label,value,tip,href,tone});
    const duration=at=>tornTctClock.formatDuration((at-now)/1000);
@@ -205,15 +204,15 @@ const tornToolsGuide=(()=>{
    const flight=present("travel")&&remaining!==0&&arrival!=null&&arrival>travelStamp;
    const noFlight=fresh("travel")&&(remaining===0||arrival!=null&&arrival<=travelStamp);
    if(flight&&arrival>now){
-     items.push(activity("travel","Travel",flightLabel+(returning?" - ":" ")+duration(arrival),flightLabel+" · Arrival countdown from last API snapshot"+old("travel"),"#calendar",fresh("travel")?"normal":"stale"));
+     items.push(activity("travel","Travel",flightLabel+(returning?" - ":" ")+duration(arrival),flightLabel+" · Arrival countdown","#calendar",fresh("travel")?"normal":"stale"));
    }else if(flight&&arrival<=now){
      items.push(activity("travel","Travel","Verify arrival","Estimated arrival passed; refresh to confirm arrival","#calendar","stale"));
    }else{
      const races=data("races");
      const pending=present("races")&&Array.isArray(races)?races.filter(x=>["open","in_progress"].includes(x.status)).sort((a,b)=>(a.status==="in_progress"?0:1)-(b.status==="in_progress"?0:1)||(timeValue(a.schedule?.start)??Infinity)-(timeValue(b.schedule?.start)??Infinity)):[];
      const race=pending[0],start=timeValue(race?.schedule?.start),end=timeValue(race?.schedule?.end);
-     if(race?.status==="open"&&start!=null&&start>now)items.push(activity("racing","Racing","Race starts - "+duration(start),(race.title||"Race")+" · Until start"+old("races"),"#racing",fresh("races")?"normal":"stale"));
-     else if(race?.status==="in_progress"&&end!=null&&end>now)items.push(activity("racing","Racing","Racing - "+duration(end),(race.title||"Race")+" · Until reported finish"+old("races"),"#racing",fresh("races")?"normal":"stale"));
+     if(race?.status==="open"&&start!=null&&start>now)items.push(activity("racing","Racing","Race starts - "+duration(start),(race.title||"Race")+" · Until start","#racing",fresh("races")?"normal":"stale"));
+     else if(race?.status==="in_progress"&&end!=null&&end>now)items.push(activity("racing","Racing","Racing - "+duration(end),(race.title||"Race")+" · Until reported finish","#racing",fresh("races")?"normal":"stale"));
      else if(race?.status==="in_progress"&&end==null&&fresh("races"))items.push(activity("racing","Racing","Racing",(race.title||"Race")+" · No finish time supplied","#racing"));
      else if(race)items.push(activity("racing","Racing","Verify race","Race start or finish needs a fresh API snapshot","#racing","stale"));
      else if(noFlight&&fresh("races")&&Array.isArray(races))items.push(activity("racing","Racing","Not Racing","No active flight or scheduled race reported","#racing","ready"));
@@ -228,7 +227,7 @@ const tornToolsGuide=(()=>{
      const label=id[0].toUpperCase()+id.slice(1)+" cooldown",raw=cooldowns?.[id],left=nonnegative(raw&&typeof raw==="object"?raw.remaining??raw.time_left??raw.seconds:raw);
      if(!present("cooldowns")||left==null){items.push(unknown(id,label,"#calendar"));continue;}
      const at=Number(state.fetchedAt.cooldowns)+left*1000;
-     items.push(item(id,label,duration(at),label+" · From last API snapshot"+old("cooldowns"),"#calendar",!fresh("cooldowns")?"stale":at<=now?"ready":"normal"));
+     items.push(item(id,label,duration(at),label,"#calendar",!fresh("cooldowns")?"stale":at<=now?"ready":"normal"));
    }
    return items;
  }

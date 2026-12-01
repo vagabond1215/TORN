@@ -31,3 +31,9 @@ assert.ok(markup.includes('aria-expanded="false"'));
 assert.ok(markup.indexOf('data-quick-status="activity"')<markup.indexOf('data-quick-status="addiction"'));
 for(const id of ["activity","addiction","drug","booster","medical"]){const start=markup.indexOf('data-quick-status="'+id+'"'),end=markup.indexOf("</a>",start),node=markup.slice(start,end);assert.ok(node.includes("<svg")&&node.includes("<path d=\"M")||node.includes("<svg")&&node.includes("<path d=\"m"));assert.ok(!node.includes("&lt;path"));}
 console.log("Quick status countdown, shared addiction, unknown/stale states and bookmark menu markup passed.");
+
+state.data.travel.travel={destination:"Switzerland",time_left:5400};
+rows=t.quickStatusModel(state,health,now+16*60000);
+assert.equal(v("activity").tone,"stale");
+assert.ok(!/cached|refresh to verify/i.test(v("activity").tip));
+assert.ok(!/cached|refresh to verify/i.test(t.quickStatusModel({...state,errors:{}},health,now+16*60000).find(x=>x.id==="drug").tip));

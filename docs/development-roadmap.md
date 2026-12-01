@@ -364,3 +364,7 @@ User revised preventive rehab threshold to 3% because another Xanax may raise th
 
 ### Travel popup display cleanup (2026-11-30)
 Removed the redundant visible `Cached evidence · verify status` line from flight detail popups at user request. Retain underlying freshness state, arrival verification, estimated itinerary labels and existing scheduling/eligibility safeguards. Updated cache tag; adapted rail regression passed, native visual check pending. No new API, persistence, or gameplay changes.
+
+
+### Quiet activity presentation and separate rehab thresholds (2026-11-30)
+User clarified two policies: dedicated rehab trip recommendation/reserve begins at 3% penalty; if already traveling to or confirmed abroad in Switzerland, recommend rehab at ANY known positive penalty (zero/unknown remains shopping/return only). Drug restriction unchanged. Removed repetitive cached/last-known/verify labels and stale-only dashed markers in activity Timeline/Agenda, Actions travel heading and quick-status tooltips; single Guide-wide footer disclaimer covers API delays, cached observations, estimates and changes. Estimated versus committed actions, actual expired-arrival/unknown data blockers, recovery and drug restrictions remain explicit. Underlying freshness, eligibility, no-confirmation and recovery safeguards retained. Adapted scheduler, rail, quick-status and action selection fixtures passed; native visual/integrated validation pending. No new API calls or protected persistence changes. Earlier Swiss 3% stop threshold superseded.
