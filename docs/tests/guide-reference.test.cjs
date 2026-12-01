@@ -1,5 +1,5 @@
 "use strict";
-const assert=require("node:assert/strict"),{groups,normalize,layout,content,available}=require("../guide-reference.js");
+const assert=require("node:assert/strict"),{groups,normalize,layout,content,available,buttonMarkup}=require("../guide-reference.js");
 assert.deepEqual(normalize(null),{open:false,placement:"center"});
 assert.deepEqual(normalize({open:"true",placement:"unknown"}),{open:false,placement:"center"});
 assert.equal(layout({open:true,placement:"right"},true).effective,"right");
@@ -13,3 +13,5 @@ assert.equal(available(catalog).includes("faction-management"),false);
 assert.equal(available(catalog).includes("faction"),true);
 const ids=groups.flatMap(x=>x[1]);assert.equal(new Set(ids).size,ids.length);
 console.log("Reference tile: defaults, mobile placement, original prompts, public guide selector, unique grouped routes passed.");
+
+const button=buttonMarkup();assert.equal(button.includes("<span>Guide</span>"),false);assert.equal(button.includes('aria-label="Toggle Guide materials"'),true);assert.equal(button.includes('title="Guide materials"'),true);assert.equal(button.includes("<svg"),true);

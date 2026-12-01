@@ -38,7 +38,7 @@ const tornGuideReference=(()=>{
   }
   function available(catalog){return ["home",...groups.flatMap(x=>x[1]).filter(id=>id!=="faction-management"&&Object.hasOwn(catalog,id)),"profile"];}
   function buttonMarkup(){
-    return '<button type="button" class="rail-visibility-toggle guide-reference-toggle" data-guide-reference-toggle aria-controls="guide-reference-tile" aria-pressed="'+prefs.open+'" aria-expanded="'+prefs.open+'" aria-label="Toggle Guide materials" title="Guide materials"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v15M12 5C9 3 5 3 2 4v15c4-1 7-1 10 1 3-2 6-2 10-1V4c-3-1-7-1-10 1z"/></svg><span>Guide</span></button>';
+    return '<button type="button" class="rail-visibility-toggle guide-reference-toggle" data-guide-reference-toggle aria-controls="guide-reference-tile" aria-pressed="'+prefs.open+'" aria-expanded="'+prefs.open+'" aria-label="Toggle Guide materials" title="Guide materials"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v15M12 5C9 3 5 3 2 4v15c4-1 7-1 10 1 3-2 6-2 10-1V4c-3-1-7-1-10 1z"/></svg></button>';
   }
   function syncButton(){const b=document.querySelector("[data-guide-reference-toggle]");if(b){b.setAttribute("aria-pressed",String(prefs.open));b.setAttribute("aria-expanded",String(prefs.open));}}
   function render(){
