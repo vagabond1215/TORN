@@ -1,0 +1,10 @@
+"use strict";
+const assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path");
+const read=p=>fs.readFileSync(path.join(__dirname,"..",p),"utf8");
+const source=read("guide.js"),css=read("styles.css");
+const block=source.slice(source.indexOf("function renderDirectory()"),source.indexOf("let lastApiConnectionError"));
+const nodes={"section-nav":{},"section-grid":{}};let allowed=false;
+const topics={calendar:{title:"Calendar",summary:"Schedule"},faction:{title:"Faction",summary:"Member"},"faction-management":{title:"Faction Management",summary:"Restricted"}};
+const saved=new Map([[JSON.stringify(["static","guide-nav:dashboard"]),false]]);
+const render=new Function("tornGuideApi","topics","tornGuideReference","tornDisclosureState","document","byId","icon","let factionNavVisible=false;\n"+block+"\nreturn renderDirectory;")({factionAccess:()=>({snapshot:allowed?{}:null})},topics,{groups:[["Dashboard",["calendar"]],["Faction",["faction","faction-management"]]]},{get:(key,fallback)=>saved.has(key)?saved.get(key):fallback},{querySelector:()=>({})},id=>nodes[id],()=>"<svg></svg>");
+render();assert.match(nodes["section-nav"].innerHTML,/<details class="guide-nav-group" data-collapse-key="guide-nav:dashboard" ><summary/);assert.match(nodes["section-nav"].innerHTML,/data-collapse-key="guide-nav:faction" open/);assert.doesNotMatch(nodes["section-nav"].innerHTML,/#faction-management/);allowed=true;render();assert.match(nodes["section-nav"].innerHTML,/#faction-management/);assert.match(nodes["section-nav"].innerHTML,/data-collapse-key="guide-nav:dashboard" ><summary/);assert.match(css,/--guide-category-color/);assert.match(css,/guide-nav-group\[open\]/);console.log("Grouped navigation disclosure, saved collapse state, permission gate and category styling passed.");

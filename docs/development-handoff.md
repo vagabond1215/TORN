@@ -455,3 +455,7 @@ Baseline `0b30bfc`. Actual installable Guide userscript now bundles the tested f
 
 ### Unified workspace and contextual Guide tile (2026-12-01)
 User accepted app shell design and requested sub-bar Guide toggle with center/right tile. Added [workspace plan](workspace-layout-plan.md) and `guide-reference.js`, grouped existing sidebar routes (no new routes/permission changes), independent hidden-by-default Guide panel, browser-local placement/visibility, current-page reference + topic selector, narrow-screen center fallback, original generic Getting started prompts moved out of tool content, notes retained. Right rail visibility accounts for tile; timeline remains independent. Existing detailed specialized reference material preserved. Focused adapted pure checks and syntax compilation passed; native layout, focus and responsive tests pending. No new API requests, backend changes or actual faction role tabs/notifications yet. Cache tags refreshed.
+
+
+### Collapsible sidebar categories (2026-12-01)
+User requested distinct category titles and collapsible contents. Native details/summary groups, amber category accent (darker amber in light theme), chevrons and active-page marker on a collapsed group. Reuses existing device-local disclosure store with stable navigation keys; all groups open by default, existing saved choices survive navigation and permission-driven sidebar rebuilds. Home stays independent, no route or permission changes. Focused adapted markup fixture and syntax check passed; native visual/keyboard testing pending. No API/backend changes.

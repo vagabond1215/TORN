@@ -161,7 +161,9 @@ function renderDirectory() {
   const navById=new Map(visibleTopics);
   byId("section-nav").innerHTML=tornGuideReference.groups.map(([label,ids])=>{
     const links=ids.filter(id=>navById.has(id)).map(id=>`<a class="nav-link" href="#${id}"><span class="icon">${icon(id)}</span>${navById.get(id).title}</a>`).join("");
-    return links?`<div class="guide-nav-group" role="group" aria-label="${label}"><div class="guide-nav-label">${label}</div>${links}</div>`:"";
+    const key="guide-nav:"+label.toLowerCase();
+    const open=tornDisclosureState.get(JSON.stringify(["static",key]),true);
+    return links?`<details class="guide-nav-group" data-collapse-key="${key}" ${open?"open":""}><summary class="guide-nav-label">${label}<svg class="guide-nav-chevron" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 3 5 5-5 5"/></svg></summary>${links}</details>`:"";
   }).join("");
   byId("section-grid").innerHTML = visibleTopics.map(([id, topic]) =>
     `<a class="section-card" href="#${id}"><span class="icon">${icon(id)}</span>

@@ -23,3 +23,7 @@ Build real member overview shell using verified own membership evidence and loca
 
 ## Validation
 Focused pure layout/guide routing checks and JavaScript syntax compilation in connector harness. Native DOM/browser/mobile, CSS layout, focus/keyboard and full tests outstanding. Existing account routes and data untouched by design. No backend change or deployment verified.
+
+
+### Collapsible sidebar categories (2026-12-01)
+User requested distinct category titles and collapsible contents. Native details/summary groups, amber category accent (darker amber in light theme), chevrons and active-page marker on a collapsed group. Reuses existing device-local disclosure store with stable navigation keys; all groups open by default, existing saved choices survive navigation and permission-driven sidebar rebuilds. Home stays independent, no route or permission changes. Focused adapted markup fixture and syntax check passed; native visual/keyboard testing pending. No API/backend changes.
