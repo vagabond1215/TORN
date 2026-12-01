@@ -1529,8 +1529,12 @@ const tornCrimeGuide = (() => {
     const catalogKnown=education?.known&&Array.isArray(education.courses)&&education.courses.length>0&&fresh("educationCatalog",7*1440*minute);
     const remaining=catalogKnown?education.courses.some(c=>!education.ids.has(String(c.id))):true;
     if(eduKnown&&edu.current===null&&remaining){
-      const risky=!protectedEducation&&Number.isFinite(health.penalty)&&health.penalty>=5;
-      add("background-education",risky?"Rehab before starting education":"Start an education course",risky?"Reduce addiction first to protect course progress.":"Choose an available course and check prerequisites and cost.","#education",1);
+      const penaltyKnown=Number.isFinite(health.penalty)&&health.penalty>=0;
+      const risky=!protectedEducation&&penaltyKnown&&health.penalty>=5;
+      const needsHealth=!protectedEducation&&!penaltyKnown;
+      const title=risky?"Rehab before starting education":needsHealth?"Check addiction before enrolling":!catalogKnown?"Review education options":"Start an education course";
+      const detail=risky?"Reduce addiction first to protect course progress.":needsHealth?"Refresh addiction status before enrolling to protect course progress.":!catalogKnown?"Verify remaining courses, prerequisites and cost; the course catalog is unavailable or stale.":"Choose an available course and check prerequisites and cost.";
+      add("background-education",title,detail,"#education",1);
     }
     // Course CMT1520 unlocks virus coding. Match the completed ID against
     // the existing catalog, never infer unlock from absence of a timer.
