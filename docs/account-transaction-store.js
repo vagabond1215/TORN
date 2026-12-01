@@ -189,7 +189,26 @@ const tornAccountTransactionStore=(()=>{
         });
       });
     }
-    return Object.freeze({read,initialize,editPreference,planRehab,completeRehab,abortPending,close});
+    // Narrow ordinary calendar mutations, distinct from imported merges
+    // and the V6/V7 rehab evidence paths. No generic after-state writer.
+    async function calendarMutation(playerId,reviewed,change,approved,readContext,guard,options,mode){
+      const id=owner(playerId);checkLive(guard);
+      if(typeof tornCalendarTransaction==="undefined")throw Error("Calendar transaction adapter unavailable");
+      const candidate=await tornCalendarTransaction.prepare(id,reviewed,change,approved,readContext,guard,mode,options);
+      const before=candidate.before,next=candidate.after;
+      checkLive(guard);
+      return run(id,"readwrite",guard,(current,store,on,done)=>{
+        if(!current||current.generation!==before.generation||!same(current,before)){done({status:"stale",generation:current?.generation??null});return;}
+        candidate.assertCurrent();
+        on(store.put(next),()=>{
+          candidate.assertCurrent();
+          done({status:"committed",generation:next.generation,eventId:candidate.eventId});
+        });
+      });
+    }
+    const mutateCalendar=(id,review,change,approved,readContext,guard,options={})=>calendarMutation(id,review,change,approved,readContext,guard,options,"ordinary");
+    const mutateOperationalCalendar=(id,review,change,approved,readContext,guard,options={})=>calendarMutation(id,review,change,approved,readContext,guard,options,"operational");
+    return Object.freeze({read,initialize,editPreference,planRehab,completeRehab,mutateCalendar,mutateOperationalCalendar,abortPending,close});
   }
   return Object.freeze({open,reviewLegacy,verify,preparePreference,DB_NAME,VERSION});
 })();
