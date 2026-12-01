@@ -292,3 +292,9 @@ assert.equal(liveSc.travelOpportunities(now,Infinity,routeSettings).length,0);
 liveApi.state.data.travel.travel={destination:"Switzerland",time_left:5400};
 for(const p of [0,1,2,3,4,5]){liveApi.state.data.icons.icons={addiction:{description:"Battle stats reduced by "+p+"% due to addiction"}};const rows=liveRows();assert.equal(rows.some(x=>x.id==="live-switzerland-rehab"),p>=3);assert.ok(rows.some(x=>x.railReturnForecast));}
 console.log("Eleven destination timing estimates, conservative fit, generic return, and preventive rehab threshold passed.");
+
+// Suppress the redundant cached-evidence travel popup label, not the underlying stale state.
+const staleTravel={id:"cached-flight-popup",kind:"travel",title:"Fly to Torn",start:now,end:now+H,source:"Forecast",stale:true,railBar:true,railColor:"flight"};
+const cachedMarkup=sc.renderRailSchedule([staleTravel],now,"timeline",12);
+assert.ok(cachedMarkup.includes("Fly to Torn"));
+assert.ok(!cachedMarkup.includes("Cached evidence · verify status"));
