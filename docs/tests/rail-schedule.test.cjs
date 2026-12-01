@@ -69,7 +69,9 @@ assert.ok(flat.every(x=>x.role==="point"));
 assert.ok(!markup.includes('data-rail-role="start"')&&!markup.includes('data-rail-role="end"'));
 assert.ok(markup.includes('--lane-offset:')&&markup.includes('class="rail-duration-label"'));
 assert.ok(markup.includes("is-short"));
-assert.equal(Math.abs(packed.laneOffset(2)-packed.laneOffset(0)),16);
+assert.equal(Math.abs(packed.laneOffset(2)-packed.laneOffset(0)),13);
+assert.equal(packed.lanePosition(2)-packed.lanePosition(0),-1);
+assert.equal(packed.centerWidth,packed.laneSlots*13+2);
 assert.equal(sc.railDurationLabel({...flightBar,height:30},480).full,"Fly to 🇨🇭");
 assert.ok(sc.railDurationLabel({...flightBar,height:30},480).text.includes("Fly to 🇨🇭"));
 assert.equal(sc.railDurationLabel({...flightBar,height:0.1},480).text,"");
@@ -224,3 +226,12 @@ const mixed=sc.railEvents([proposal,{id:"other",kind:"personal",title:"Other",st
 const mixedPack=sc.railDescriptorLayout(sc.railLayout(mixed,now),now,480).trees.flatMap(t=>t.items);
 for(const side of ["left","right"]){const col=mixedPack.filter(x=>x.side===side);for(let i=1;i<col.length;i++)assert.ok(col[i].y>=col[i-1].y+col[i-1].height);}
 console.log("Two-minute proposed itinerary, separate rehab point and flight guides, full reservation preserved, Agenda and label collision passed.");
+
+const manyBars=sc.railEvents(Array.from({length:12},(_,i)=>({id:"parallel-"+i,kind:"health",title:"Parallel "+i,start:now,end:now+2*H,blocking:true})),now);
+const manyLayout=sc.railLayout(manyBars,now,12),manyPack=sc.railDescriptorLayout(manyLayout,now,480);
+assert.equal(manyLayout.laneCount,12);assert.equal(manyPack.laneSlots,12);
+assert.equal(new Set(manyLayout.bars.map(b=>manyPack.lanePosition(b.lane))).size,12);
+const manyMarkup=sc.renderRailSchedule(manyBars,now,"timeline",12);
+assert.ok(manyMarkup.includes('data-duration-lanes="12"')&&manyMarkup.includes('--lane-slots:12')&&manyMarkup.includes('--lane-position:'));
+assert.equal((manyMarkup.match(/class="rail-time-bar /g)||[]).length,12);
+console.log("Tightly packed duration geometry and responsive lane contract passed.");

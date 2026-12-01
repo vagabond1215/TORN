@@ -2818,3 +2818,15 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
 .rail-tree-branch.is-right{padding:0 4px 0 2px}
 .rail-tree-branch:before{content:none}
 .rail-tree-action{ text-shadow:0 0 2px var(--canvas),0 0 2px var(--canvas)}
+
+/* Width-fitting Timeline: no lane-driven horizontal scroll. Use tightly
+   packed 12px bars on 13px centers, shrinking only when concurrency
+   requires it. Keep the TCT rulers and descriptor columns inside the rail. */
+.rail-time-scroll{container-type:inline-size;overflow-x:hidden;max-width:100%;box-sizing:border-box}
+.rail-time-canvas{width:100%;max-width:100%;min-width:0;--center-width:var(--ideal-center-width,8px);--lane-pitch:13px}
+.rail-time-bar{width:12px}
+.rail-duration-label{line-height:10px}
+@supports (width:1cqw){
+  .rail-time-canvas{--lane-pitch:min(13px,calc(max(30cqw,100cqw - 160px) / var(--lane-slots)));--center-width:min(var(--ideal-center-width,8px),calc(var(--lane-slots) * var(--lane-pitch) + 2px))}
+  .rail-time-bar{left:calc(50% + var(--lane-position) * var(--lane-pitch));width:calc(var(--lane-pitch) - min(1px,var(--lane-pitch) / 4));min-width:0;border-width:min(1px,calc(var(--lane-pitch) / 4))}
+}

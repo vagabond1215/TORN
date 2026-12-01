@@ -57,3 +57,19 @@ assert.equal(history.railDescriptorLayout(history.railLayout(rail,now),now,480).
 api.state.data={rehabStats:{personalstats:{rehabs:10,rehabcost:2200000}}};api.state.fetchedAt={rehabStats:now};
 assert.equal(scheduler.rehabCostEstimate(scheduler.settings(),health,now).cost,274000);
 console.log("History estimate, same budget reserve, separate pre-flight cash and compact flight popup passed.");
+
+// Active next-hit deadline stays in Agenda; only explicit cooldown uses a bar.
+api.state.data={factionChain:{chain:{id:7,current:20,max:100,timeout:180,cooldown:0}}};api.state.fetchedAt={factionChain:now};
+let chain=scheduler.externalEvents(now),chainRows=scheduler.railEvents(chain,now);
+assert.equal(chain.length,1);assert.ok(chain[0].railAgendaOnly);assert.equal(scheduler.railLayout(chainRows,now,12).bars.length,0);assert.equal(scheduler.railLayout(chainRows,now,12).pins.length,0);
+assert.ok(scheduler.renderRailSchedule(chainRows,now,"agenda").includes("Active chain"));
+api.state.data.factionChain.chain={id:7,current:20,max:100,timeout:0,cooldown:7200};
+chain=scheduler.externalEvents(now+60000);chainRows=scheduler.railEvents(chain,now+60000);
+assert.equal(chain.length,1);assert.equal(chain[0].id,"chain-cooldown");assert.equal(chain[0].end,now+2*H);
+assert.equal(scheduler.railLayout(chainRows,now+60000,12).bars.length,1);assert.ok(scheduler.renderRailSchedule(chainRows,now+60000,"timeline",12).includes("CHAIN CD"));
+api.state.data.factionChain.chain.timeout=180;chain=scheduler.externalEvents(now);assert.ok(chain[0].railAgendaOnly);
+api.state.data.factionChain.chain={timeout:0,current:0};assert.equal(scheduler.externalEvents(now).length,0);
+api.state.data.factionChain.chain={timeout:0,current:20,cooldown:"7200"};assert.equal(scheduler.externalEvents(now).length,0);
+api.state.data={bars:{bars:{chain:{current:20,timeout:0,cooldown:3600}}}};api.state.fetchedAt={bars:now};
+assert.equal(scheduler.externalEvents(now)[0].end,now+H);assert.equal(scheduler.externalEvents(now+6*60000).length,0);
+console.log("Active chain Agenda-only, explicit cooldown bar, freshness and contradictory/unknown payload refusal passed.");

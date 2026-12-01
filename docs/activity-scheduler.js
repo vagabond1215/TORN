@@ -189,9 +189,14 @@ const tornActivityScheduler=(()=>{
     const chainKey=activityFresh("factionChain",now,5*60000)?"factionChain":activityFresh("bars",now,5*60000)?"bars":null;
     if(chainKey){
       const chain=chainKey==="bars"?st.data?.bars?.bars?.chain:st.data?.factionChain?.chain;
-      const deadline=Number(st.fetchedAt[chainKey])+Number(chain?.timeout)*1000;
-      if(Number(chain?.current)>0&&Number(chain?.timeout)>0&&deadline>now)
-        rows.push({id:"chain-"+(chain.id??"current"),kind:"chain",title:"Active chain · "+chain.current+"/"+chain.max+" hits",start:now,end:deadline,source:"API · next-hit deadline",detail:"Not a predicted chain end",blocking:false});
+      const stamp=Number(st.fetchedAt[chainKey]),deadline=stamp+Number(chain?.timeout)*1000;
+      const cooldown=chain?.cooldown,timeout=chain?.timeout;
+      // The next-hit timeout is NOT a cooldown. Never infer cooldown
+      // duration from hit count, or treat contradictory active data as CD.
+      if(Number.isSafeInteger(cooldown)&&cooldown>0&&(timeout===0||timeout==null)&&Number.isSafeInteger(stamp+cooldown*1000)&&stamp+cooldown*1000>now)
+        rows.push({id:"chain-cooldown",kind:"chain",title:"Chain cooldown",start:now,end:stamp+cooldown*1000,source:"API · chain cooldown",detail:"Remaining cooldown from snapshot; original start unknown",blocking:false,railBar:true,railColor:"chain"});
+      else if(Number(chain?.current)>0&&Number(chain?.timeout)>0&&deadline>now)
+        rows.push({id:"chain-"+(chain.id??"current"),kind:"chain",title:"Active chain · "+chain.current+"/"+chain.max+" hits",start:now,end:deadline,source:"API · next-hit deadline",detail:"Not a predicted chain end",blocking:false,railAgendaOnly:true});
     }
     if(activityFresh("races",now,30*60000)){
       const races=st.data?.races?.races;
@@ -685,13 +690,13 @@ const tornActivityScheduler=(()=>{
   }
   function railLayout(rows,now,hours=24){
     const end=now+hours*H,lanes=[],bars=[],pins=[];
-    for(const e of rows.filter(e=>e.railBar&&e.end>now&&e.start<end).sort((a,b)=>a.start-b.start||b.end-a.end||String(a.id).localeCompare(String(b.id)))){
+    for(const e of rows.filter(e=>!e.railAgendaOnly&&e.railBar&&e.end>now&&e.start<end).sort((a,b)=>a.start-b.start||b.end-a.end||String(a.id).localeCompare(String(b.id)))){
       const start=Math.max(now,e.start),finish=Math.min(end,e.end);
       let lane=lanes.findIndex(at=>at<=start);
       if(lane<0){lane=lanes.length;lanes.push(finish);}else lanes[lane]=finish;
       bars.push({event:e,lane,top:(start-now)/(end-now)*100,height:(finish-start)/(end-now)*100,clipped:e.end>end});
     }
-    for(const e of rows.filter(e=>!e.railBar&&e.railAt>=now&&e.railAt<end))pins.push({event:e,top:(e.railAt-now)/(end-now)*100});
+    for(const e of rows.filter(e=>!e.railAgendaOnly&&!e.railBar&&e.railAt>=now&&e.railAt<end))pins.push({event:e,top:(e.railAt-now)/(end-now)*100});
     return {bars,pins,laneCount:Math.max(1,lanes.length),end};
   }
   // Recognize only known Torn destinations, never infer a country from
@@ -757,8 +762,10 @@ const tornActivityScheduler=(()=>{
   function railDescriptorLayout(layout,now,canvasHeight){
     // Narrow independent duration lanes; only actual point events need
     // descriptor-column space. Leave a gap for the central time anchors.
-    const laneOffset=lane=>(lane%2===0?-1:1)*(10+Math.floor(lane/2)*16);
-    const centerWidth=layout.bars.length?2*(Math.ceil(layout.laneCount/2)*16+2):8,entries=[];
+    const lanePosition=lane=>(lane%2===0?-1:1)*(.5+Math.floor(lane/2));
+    const laneOffset=lane=>lanePosition(lane)*13;
+    const laneSlots=layout.bars.length?2*Math.ceil(layout.laneCount/2):0;
+    const centerWidth=laneSlots?laneSlots*13+2:8,entries=[];
     for(const p of railTrainingPins(layout.pins))entries.push({event:p.event,at:p.event.railAt,role:"point"});
     entries.sort((a,b)=>a.at-b.at||(a.event.kind==="training"&&b.event.kind==="training"&&Number.isInteger(a.event.sequence)&&Number.isInteger(b.event.sequence)?a.event.sequence-b.event.sequence:0));
     const rowHeight=18,pitch=10,trees=[],flat=[],lastBySide={};
@@ -776,7 +783,7 @@ const tornActivityScheduler=(()=>{
     }
     // Never move a label above its own line to fit the window. Dense
     // labels may extend below the plot; the exact time scale stays fixed.
-    return {trees,rowHeight,labelHeight:Math.max(canvasHeight,...flat.map(item=>item.y+item.height)),centerWidth,laneOffset};
+    return {trees,rowHeight,labelHeight:Math.max(canvasHeight,...flat.map(item=>item.y+item.height)),centerWidth,laneOffset,lanePosition,laneSlots};
   }
   // Shared one-pixel guides for points and duration boundaries. Use the
   // side nearest the duration lane; stop at the outside of the reserved
@@ -801,7 +808,7 @@ const tornActivityScheduler=(()=>{
     return [...groups.values()].sort((a,b)=>a.at-b.at||a.side.localeCompare(b.side));
   }
   function railDurationLabel(bar,canvasHeight){
-    const e=bar.event,names={drug:"DRUG",jail:"JAIL",hospital:"HOSPITAL",medical:"MED",booster:"BOOSTER"},full=names[e.railColor]??railAction(e),short={medical:"MED",booster:"BOOST"};
+    const e=bar.event,names={drug:"DRUG",jail:"JAIL",hospital:"HOSPITAL",medical:"MED",booster:"BOOSTER",chain:"CHAIN CD"},full=names[e.railColor]??railAction(e),short={medical:"MED",booster:"BOOST",chain:"CHAIN"};
     if(names[e.railColor]){
       const length=bar.height*canvasHeight/100,compact=short[e.railColor]??full;
       return {text:Array.from(full).length*5.6+6<=length?full:Array.from(compact).length*5.6+6<=length?compact:"",full};
@@ -878,14 +885,14 @@ const tornActivityScheduler=(()=>{
         ticks.push('<div class="rail-time-tick is-'+kind+'" data-tick-at="'+at+'" style="--top:'+top+'%">'+label+'</div>');
       }
       const ruler=side=>'<div class="rail-time-ruler is-'+side+'" aria-hidden="true">'+ticks.join("")+'<div class="rail-time-now">NOW</div></div>';
-      const packed=railDescriptorLayout(layout,now,canvasHeight),{trees,rowHeight,labelHeight,centerWidth,laneOffset}=packed;
+      const packed=railDescriptorLayout(layout,now,canvasHeight),{trees,rowHeight,labelHeight,centerWidth,laneOffset,lanePosition,laneSlots}=packed;
       const colorClass=e=>"activity-"+e.kind+" rail-color-"+(e.railColor??"event");
       const bars=layout.bars.map(b=>{
         const label=railDurationLabel(b,canvasHeight);
         const fill=railCooldownFill(b,now,layout.end);
         const hard=["drug","jail","hospital","flight"].includes(b.event.railColor)||b.event.kind==="travel";
         return button([b.event],label.text,"rail-time-bar "+colorClass(b.event)+(b.event.stale||b.event.recoveryReview?" is-review":"")+(b.clipped?" is-clipped":"")+(label.text?"":" is-short")+(fill!==null?" is-cumulative"+(b.event.cooldownCap.estimated?" is-cap-estimate":""):hard?" is-hard":""),
-          "--top:"+b.top+"%;--duration:"+b.height+"%;--lane-offset:"+laneOffset(b.lane)+"px"+(fill!==null?";--cap-fill:"+fill.toFixed(5)+"%":""),"duration");
+          "--top:"+b.top+"%;--duration:"+b.height+"%;--lane-offset:"+laneOffset(b.lane)+"px;--lane-position:"+lanePosition(b.lane)+(fill!==null?";--cap-fill:"+fill.toFixed(5)+"%":""),"duration");
       }).join("");
       // All point and duration boundary guides begin at the same outer
       // edge as ruler ticks. Coincident marks share a color-segmented line.
@@ -907,7 +914,7 @@ const tornActivityScheduler=(()=>{
         }).join("");
         return '<div class="rail-event-tree" data-rail-at="'+tree.at+'">'+sides+branches+'</div>';
       }).join("");
-      body='<div class="rail-time-scroll" data-hours="'+hours+'" data-dense="'+(labelHeight>canvasHeight)+'" tabindex="0" role="region" aria-label="Vertical timeline, '+hours+' hours"><div class="rail-time-canvas" style="--height:'+canvasHeight+'px;--label-extra:'+Math.max(0,labelHeight-canvasHeight)+'px;--center-width:'+centerWidth+'px">'+ruler("left")+ruler("right")+'<div class="rail-time-plot"><div class="rail-time-bars">'+bars+'</div><div class="rail-time-markers">'+guides+pins+'</div></div></div></div>';
+      body='<div class="rail-time-scroll" data-hours="'+hours+'" data-dense="'+(labelHeight>canvasHeight)+'" tabindex="0" role="region" aria-label="Vertical timeline, '+hours+' hours"><div class="rail-time-canvas" style="--height:'+canvasHeight+'px;--label-extra:'+Math.max(0,labelHeight-canvasHeight)+'px;--ideal-center-width:'+centerWidth+'px;--lane-slots:'+Math.max(1,laneSlots)+'" data-duration-lanes="'+laneSlots+'">'+ruler("left")+ruler("right")+'<div class="rail-time-plot"><div class="rail-time-bars">'+bars+'</div><div class="rail-time-markers">'+guides+pins+'</div></div></div></div>';
       if(!layout.bars.length&&!layout.pins.length)body+='<p class="rail-snapshot-note">No scheduled activities in this window.</p>';
     }else{
       const start=Math.floor(now/D)*D,finishRange=now+([1,2,3,7].includes(agendaDays)?agendaDays*D:hours*H);
