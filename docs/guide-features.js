@@ -610,7 +610,7 @@ const tornGuideApi=(()=>{
     const names=[...new Set([...(ROUTES[route]||ROUTES.home),...(includeStatus?ROUTES.quickStatus:[]),...meritKeys])].filter(name=>stale(name,force));
     const cats=route==="inventory"
       ?(category?[category]:Object.keys(state.inventory).filter(c=>inventoryTypes.includes(c)))
-      :(route==="energy"||route==="calendar"||route==="actions")?["Candy","Drug","Booster"]:route==="warPreparation"?["Drug"]:(route==="niceRefresh"||route==="merits")?["Candy"]:route==="stats"?["Candy","Drug","Booster"]:route==="home"?["Candy","Drug","Alcohol","Tool","Enhancer","Booster","Energy Drink","Medical","Material","Supply Pack","Clothing","Defensive","Temporary","Other","Special","Flower"]:route==="crime"?["Tool","Enhancer","Material"]:[];
+      :(route==="energy"||route==="calendar"||route==="actions")?["Candy","Drug","Booster",...(/^hospital(?:ized)?$/i.test(String((state.data.profile?.profile??state.data.profile)?.status?.state??""))?["Medical"]:[])]:route==="warPreparation"?["Drug"]:(route==="niceRefresh"||route==="merits")?["Candy"]:route==="stats"?["Candy","Drug","Booster"]:route==="home"?["Candy","Drug","Alcohol","Tool","Enhancer","Booster","Energy Drink","Medical","Material","Supply Pack","Clothing","Defensive","Temporary","Other","Special","Flower"]:route==="crime"?["Tool","Enhancer","Material"]:[];
     const selectedCats=cats.filter(cat=>inventoryTypes.includes(cat)&&stale("inventory:"+cat,force));
     if(!names.length&&!selectedCats.length)return {failures:0,requested:0,skipped:true};
     state.loading=true;announce();

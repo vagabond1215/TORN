@@ -2864,3 +2864,7 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
 .inventory-coverage-track{height:8px;overflow:hidden;background:var(--canvas);border-radius:3px;min-width:0}
 .inventory-coverage-track>span{display:block;height:100%;border-radius:3px;background:var(--accent)}
 .inventory-coverage-value{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+
+/* Hospital is an active restriction, not a generic paused training state. */
+.growth-next-step.hospital-counter .growth-next-clock{color:#ff7979}
+:root[data-theme="light"] .growth-next-step.hospital-counter .growth-next-clock{color:#b4232c}

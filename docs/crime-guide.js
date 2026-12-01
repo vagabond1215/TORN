@@ -1341,7 +1341,10 @@ const tornCrimeGuide = (() => {
     warTraining=training;
     const war=energyWarAdvice(training);
     if(war?.active&&!training.activity.statusBlocked)return '<div class="growth-card">'+setup+(showCounter?warCounter(war):"")+(activeSession?'<small>'+(war.stale?"Training session retained; verify war schedule before replanning.":"Training session held; reconciling before war preparation.")+'</small>':"")+pausedTrainingDetails(training,activeSession)+'</div>';
-    if(training.activity.blocked)return '<div class="growth-card">'+setup+'<div class="growth-warning">Paused · '+esc(training.activity.reason==="Player traveling"?"Traveling":training.activity.reason??"reserved activity")+'</div>'+pausedTrainingDetails(training,activeSession)+'</div>';
+    if(training.activity.blocked){
+      const hospital=hospitalAdvice(tornGuideApi.state,training.now);
+      return '<div class="growth-card">'+setup+(hospital?(showCounter?hospitalCounter(hospital,training.now):""):'<div class="growth-warning">Paused · '+esc(training.activity.reason==="Player traveling"?"Traveling":training.activity.reason??"reserved activity")+'</div>')+pausedTrainingDetails(training,activeSession)+'</div>';
+    }
     if(activeSession&&sessionDeadlineConflict(activeSession,training.activity))return '<div class="growth-card">'+setup+'<div class="growth-warning">Current cycle conflicts with '+esc(training.activity.reason??"a scheduled activity")+'. Confirming completed actions and replanning the remainder.</div>'+recoveryPanel()+'</div>';
     if(training.activity.deadline!=null)setup+='<small data-activity-cutoff="'+training.activity.deadline+'">Training cutoff: '+esc(tornActivityScheduler.time(training.activity.deadline))+' · '+esc(training.activity.reason??"activity")+'</small>';
     if(war)setup+='<small data-war-switch="'+war.first+'">Ranked war starts '+esc(new Date(war.start).toISOString().slice(0,16).replace("T"," ")+" TCT")+(war.mode?" · "+esc(war.mode):"")+'</small>';
@@ -1444,6 +1447,19 @@ const tornCrimeGuide = (() => {
       lastActivityState=stableKey;
       if(!activity.statusBlocked&&!activity.war?.stale&&sessionDeadlineConflict(session,activity)&&!recoveryBusy&&Date.now()>=deadlineRetryAt){void replanActivityConflict(view,session);return;}
     }else lastActivityState=null;
+    // Re-evaluate the small medical plan on minute boundaries and when
+    // account evidence changes; render countdown locally each second.
+    for(const el of document.querySelectorAll("[data-hospital-counter]")){
+      const now=Date.now(),state=tornGuideApi.state,stamps=state.fetchedAt??{},key=[state.identity?.id,Math.floor(now/60000),stamps.profile,stamps.cooldowns,stamps.perks,stamps.icons,stamps["inventory:Medical"],state.errors?.profile,state.errors?.cooldowns,state.inventoryErrors?.Medical].join("|");
+      const raw=state.data?.profile?.profile??state.data?.profile,t=raw?.status?.until,until=typeof t==="number"&&Number.isFinite(t)&&t>0?(t<1e12?t*1000:t):null;
+      const clock=el.querySelector("[data-hospital-clock]");if(clock)clock.textContent=until>now?tornTctClock.formatDuration((until-now)/1000):"Verify";
+      if(el.dataset.hospitalKey===key)continue;el.dataset.hospitalKey=key;
+      const model=hospitalAdvice(state,now);
+      if(!model){if(view&&!recoveryBusy)refreshRecommendations(view);break;}
+      el.querySelector("[data-hospital-next]").textContent="Next: "+model.next;
+      el.querySelector("[data-hospital-detail]").textContent=model.detail;
+      const link=el.querySelector("[data-hospital-link]");link.hidden=!model.link;if(model.link)link.setAttribute("href",model.link);else link.removeAttribute("href");
+    }
     for(const el of document.querySelectorAll("[data-action-due]")){
       const clock=el.querySelector("[data-action-clock]"),seconds=(Number(el.dataset.actionDue)-Date.now())/1000;
       if(clock)clock.textContent=seconds>0?tornTctClock.formatDuration(seconds):"Verify arrival";
@@ -1562,11 +1578,97 @@ const tornCrimeGuide = (() => {
     }
     return ready;
   }
+  // Minimize added medical cooldown for an immediate complete release.
+  // Last item may cross the cap, but every preceding use must be below it.
+  // Costs are multiples of 150 seconds (also supports the half-CD book).
+  function hospitalMedicalPlan(seconds,remaining,cap,items){
+    if(!Number.isFinite(seconds)||seconds<=0||!Number.isFinite(remaining)||remaining<0||!Number.isFinite(cap)||remaining>=cap)return null;
+    const usable=items.filter(x=>Number.isSafeInteger(x.count)&&x.count>0&&Number.isSafeInteger(x.remove)&&x.remove>0&&Number.isSafeInteger(x.cd)&&x.cd>0&&x.cd%150===0);
+    const max=Math.min(216,Math.floor((cap-remaining-1e-6)/150));
+    let best=null;
+    for(const [lastIndex,last] of usable.entries()){
+      const dp=Array(max+1).fill(null);dp[0]={remove:0,count:0,quantities:Array(usable.length).fill(0)};
+      for(const [i,item] of usable.entries()){
+        const cost=item.cd/150,limit=Math.min(item.count-(i===lastIndex?1:0),Math.floor(max/cost));
+        for(let n=0;n<limit;n++)for(let j=max;j>=cost;j--){
+          const prior=dp[j-cost];if(!prior)continue;
+          const remove=prior.remove+item.remove,count=prior.count+1,old=dp[j];
+          if(!old||remove>old.remove||remove===old.remove&&count<old.count){
+            const quantities=[...prior.quantities];quantities[i]++;
+            dp[j]={remove,count,quantities};
+          }
+        }
+      }
+      for(let j=0;j<=max;j++){
+        const prior=dp[j];if(!prior||prior.remove+last.remove<seconds)continue;
+        const cd=j*150+last.cd,count=prior.count+1;
+        if(best&&(cd>best.cd||cd===best.cd&&count>=best.count))continue;
+        const uses=usable.flatMap((x,i)=>prior.quantities[i]?[{name:x.name,quantity:prior.quantities[i]}]:[]);
+        if(uses.at(-1)?.name===last.name)uses.at(-1).quantity++;
+        else uses.push({name:last.name,quantity:1});
+        best={cd,count,remove:prior.remove+last.remove,uses};
+      }
+    }
+    return best;
+  }
+  function hospitalAdvice(state,now){
+    if(!state.identity?.id)return null;
+    const data=state.data??{},raw=data.profile?.profile??data.profile,st=raw?.status;
+    if(!/^hospital(?:ized)?$/i.test(String(st?.state??"").trim()))return null;
+    const stamp=k=>Number(state.fetchedAt?.[k]||0),fresh=(k,ttl)=>stamp(k)>0&&stamp(k)<=now&&now-stamp(k)<=ttl&&!state.errors?.[k];
+    const t=st.until,until=typeof t==="number"&&Number.isFinite(t)&&t>0?(t<1e12?t*1000:t):null;
+    const result=(next,detail,link=null)=>({until,next,detail,link});
+    if(!until||until<=now||!fresh("profile",900000))return result("Verify hospital status","Refresh to confirm your current restriction.");
+    const left=Math.ceil((until-now)/1000);
+    const iconRoot=data.icons?.icons??data.icons,iconLines=fresh("icons",900000)&&iconRoot&&typeof iconRoot==="object"?Object.values(iconRoot).map(x=>typeof x==="string"?x:[x?.title,x?.description].filter(Boolean).join(" ")):[];
+    const reason=[st.description,st.details].filter(x=>typeof x==="string").join(" ");
+    const radiation=/radiation|irradiated|dirty bomb/i.test(reason);
+    if(!radiation&&iconLines.some(x=>/\bearly discharge\b/i.test(x)&&/available|eligible/i.test(x)&&!/unavailable|not available|not eligible/i.test(x)))return result("Use Early Discharge","No medical cooldown added.","https://www.torn.com/hospitalview.php");
+    const cd=data.cooldowns?.cooldowns??data.cooldowns,v=cd?.medical,n=typeof v==="object"?v?.remaining??v?.time_left:v;
+    if(!fresh("cooldowns",300000)||n==null||n===""||!Number.isFinite(Number(n))||Number(n)<0)return result("Refresh medical cooldown","Cannot verify item capacity.");
+    const medical=Math.max(0,Number(n)-(now-stamp("cooldowns"))/1000);
+    const perks=fresh("perks",3600000)?data.perks?.perks??data.perks:null;
+    const lines=group=>Object.entries(perks||{}).filter(([k])=>new RegExp("^"+group+"(?:_?perks)?$","i").test(k)).flatMap(([,v])=>Array.isArray(v)?v:[]).map(x=>typeof x==="string"?x:[x?.name,x?.effect,x?.description].filter(Boolean).join(" "));
+    // Account perk text is aggregate; never add duplicate representations.
+    const bonus=(group,max)=>Math.max(0,...lines(group).filter(x=>/medical(?: item)? effectiveness/i.test(x)).map(x=>Number(x.match(/(\d+(?:\.\d+)?)\s*%/)?.[1])).filter(x=>Number.isFinite(x)&&x>=0&&x<=max));
+    const effectiveness=1+(bonus("education",20)+bonus("faction",30))/100;
+    const cap=tornActivityScheduler.railCooldownCaps({data:{cooldowns:data.cooldowns,perks},errors:{}}).medical.seconds;
+    const medHalf=lines("book").some(x=>/decreases? all medical cooldowns by 50\s*%/i.test(x));
+    const held=state.inventory?.Medical;
+    if(!fresh("inventory:Medical",900000)||state.inventoryErrors?.Medical||!Array.isArray(held))return result("Refresh medical inventory","Check held items before spending medical cooldown.");
+    const catalog=data.itemCatalog?.items??data.itemCatalog,byId=new Map((Array.isArray(catalog)?catalog:Object.values(catalog||{})).filter(Boolean).map(x=>[String(x.id),x.name]));
+    const names=new Map();
+    for(const x of held){
+      const name=String(x?.name??x?.item?.name??byId.get(String(x?.id??x?.item_id??x?.item?.id))??"").trim(),q=Number(x?.amount??x?.quantity);
+      if(name&&Number.isSafeInteger(q)&&q>0)names.set(name,(names.get(name)||0)+q);
+    }
+    const items=[],add=(name,minutes,cooldown)=>{if(names.get(name)>0)items.push({name,count:names.get(name),remove:Math.floor(minutes*60*effectiveness+1e-6),cd:cooldown*60*(medHalf?.5:1)});};
+    if(radiation)add("Neumune Tablet",180,180);
+    else{
+      add("Small First Aid Kit",20,10);add("First Aid Kit",40,15);add("Morphine",70,20);
+      const blood=String(raw.blood_type??raw.bloodType??"").toUpperCase().trim(),valid=/^(?:O|A|B|AB)[+-]$/;
+      const compatible=donor=>donor==="O-"||valid.test(blood)&&valid.test(donor)&&(donor.endsWith("-")||blood.endsWith("+"))&&(donor.slice(0,-1)==="O"||blood.slice(0,-1)==="AB"||donor.slice(0,-1)===blood.slice(0,-1));
+      if(lines("education").some(x=>/withdraw and deliver blood|intravenous therapy/i.test(x)))for(const name of names.keys()){
+        const m=name.match(/^Blood Bag\s*:\s*((?:O|A|B|AB)[+-])$/i);
+        if(m&&compatible(m[1].toUpperCase()))add(name,120,30);
+      }
+    }
+    const best=hospitalMedicalPlan(left,medical,cap,items);
+    if(best)return result("Use "+best.uses.map(x=>x.quantity+" × "+x.name).join(" + "),"+"+Math.round(best.cd/60*10)/10+" min med CD · lowest immediate-release cost among verified items","#inventory");
+    if(medical>=cap){
+      const wait=Math.floor(medical-cap)+1;
+      if(wait<left)return result(radiation?"Wait for medical cooldown":"Request a revive or wait","Medical items available in "+tornTctClock.formatDuration(wait)+".",radiation?null:"https://www.torn.com/hospitalview.php");
+    }
+    return result(radiation?"Wait / review Neumune":"Request a revive or wait",radiation?"Normal medical items and revives cannot clear radiation hospitalization.":"No verified held combination clears the remaining time now. Revives add no medical cooldown.",radiation?"#inventory":"https://www.torn.com/hospitalview.php");
+  }
+  function hospitalCounter(model,now){
+    return '<div class="growth-next-step hospital-counter" data-hospital-counter><strong class="growth-next-clock growth-stage">Hospitalized</strong><strong class="growth-next-clock" data-hospital-clock>'+esc(model.until>now?tornTctClock.formatDuration((model.until-now)/1000):"Verify")+'</strong><span data-hospital-next>Next: '+esc(model.next)+'</span><small data-hospital-detail>'+esc(model.detail)+'</small><a data-hospital-link '+(model.link?'href="'+esc(model.link)+'"':'hidden')+'>View</a></div>';
+  }
   // Advisory-only action selection. No automatic game actions or new polls.
-  function actionSelection({focus,training,travel,war,items=[],interests=[],home=false,held=false}){
+  function actionSelection({focus,training,travel,war,hospital=null,items=[],interests=[],home=false,held=false}){
     const selected=new Set(interests),unique=new Map();
     const trip=travel?.rows.find(x=>x.id==="api-flight"||x.id==="live-flight-verify"||x.railRehabStop?.abroad);
-    const mode=held?"held":trip?"travel":war?.active&&!training.activity.statusBlocked?"war":
+    const mode=hospital?"hospital":held?"held":trip?"travel":war?.active&&!training.activity.statusBlocked?"war":
       !training.activity.blocked&&(training.session||training.plan?.program)&&(training.session||focus==="growth"||selected.has("Training"))?"training":"focus";
     for(const item of items){
       if(!item||!item.id||unique.has(item.id)||!["ready","review"].includes(item.status))continue;
@@ -1645,11 +1747,13 @@ const tornCrimeGuide = (() => {
     }
     if(home&&fresh("bars")&&interests.some(x=>["Crime","OC"].includes(x))&&Number(payload("bars","bars")?.nerve?.current)>0)
       candidates.push({id:"crime-review",category:"crime",title:"Review available crimes",detail:"Use available Nerve without consuming reserved Energy.",link:"#crime",status:"review",requiresHome:true});
-    return {...actionSelection({focus:prefs.priority,training,travel,war,items:candidates,interests,home,held:training.recoveryHeld}),war,travel,now};
+    const hospital=hospitalAdvice(state,now);
+    return {...actionSelection({focus:prefs.priority,training,travel,war,hospital,items:candidates,interests,home:home&&!hospital,held:training.recoveryHeld}),war,travel,hospital,now};
   }
   function actionPrimary(model,training){
     const p=training.plan,fmt=v=>v==null?"Unavailable":number(Math.round(v)),names={xanax:"Xanax",ecstasy:"Ecstasy",candy:"Candy",dvd:"Erotic DVD",refill:"Points refill"};
     warTraining=training;
+    if(model.mode==="hospital")return hospitalCounter(model.hospital,model.now);
     if(model.mode==="held")return '<div class="growth-warning">Training recovery held · inspect Settings → Data &amp; Backup.</div>';
     if(model.mode==="war")return warCounter(model.war);
     if(model.mode==="training"&&!sessionDeadlineConflict(training.session,training.activity))return sessionPanel(p??{},training,names,fmt);
@@ -1767,7 +1871,7 @@ const tornCrimeGuide = (() => {
     if(cayman>0)add("money","Cayman bank · $"+number(cayman),"Existing deposit; compare withdrawal availability with investment requirements.","#money");
     if(!options.length)add("money","Investment data unavailable","Open Stocks to load prices and holdings.","#stocks");
     const model=actionModel(trainingRecommendation,prefs,activities,collectActions(rows.consume,collectionStocks,now),count);
-    const inActions=recEnabled.has("consume")&&["training","war"].includes(model.mode);
+    const inActions=recEnabled.has("consume")&&["training","war","hospital"].includes(model.mode);
     return recommendationTypes.filter(([id])=>id!=="restock"&&recEnabled.has(id)).map(([id,label])=>recTileStart(id,label,crimeRefreshIds)+(id==="growth"?growthCard(trainingRecommendation,prefs,!inActions):id==="consume"?actionCard(model,trainingRecommendation):((id==="crime"?crimeFilters():id==="money"?'<div class="rec-oc-filters"><small>Public Tornsy data, no Torn key</small></div>':"")+'<ul class="crime-recommendations rec-advice">'+rows[id].join("")+'</ul>'+(id==="crime"?crimeFooter(crimeRefreshIds):"")))+recTileEnd).join("");
   }
 
