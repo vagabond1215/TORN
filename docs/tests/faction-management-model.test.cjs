@@ -1,0 +1,13 @@
+"use strict";
+const assert=require("node:assert/strict"),{allocate,payoutPreview,capabilities}=require("../faction-management-model.js");
+const input={gross:1000000000,expenses:50000000,cutBps:2000,cutBase:"net",budgets:[{id:"supplies",weight:5000},{id:"growth",weight:3000},{id:"reserve",weight:2000}],members:[{id:"1",weight:50},{id:"2",weight:30},{id:"3",weight:20}]};
+const p=payoutPreview(input);assert.equal(p.cut,190000000);assert.equal(p.pool,760000000);assert.equal(p.budgets.reduce((s,x)=>s+x.amount,0),p.cut);assert.equal(p.members.reduce((s,x)=>s+x.amount,0)+p.cut+p.expenses,p.gross);
+assert.deepEqual(allocate(2,[{id:"b",weight:1},{id:"a",weight:1},{id:"c",weight:1}]),[{id:"b",amount:1},{id:"a",amount:1},{id:"c",amount:0}]);
+assert.throws(()=>payoutPreview({...input,members:[]}));assert.throws(()=>payoutPreview({...input,budgets:[{id:"x",weight:9999}]}));assert.throws(()=>payoutPreview({...input,cutBase:"gross",expenses:900000000}));assert.throws(()=>allocate(10,[{id:"x",weight:1},{id:"x",weight:2}]));
+const now=1000000,context={owner:1,faction:2,connection:"session-A"},grant={...context,verified:true,at:now-100,expires:now+100};
+assert.equal(capabilities(context,{attacks:grant},now).management,true);assert.equal(capabilities(context,{attacks:grant},now).treasury,false);
+assert.equal(capabilities({...context,faction:3},{attacks:grant},now).management,false);
+assert.equal(capabilities({...context,connection:"session-B"},{attacks:grant},now).management,false);
+assert.equal(capabilities(context,{attacks:grant},now+100).management,false);
+assert.equal(capabilities(context,{attacks:{...grant,verified:false}},now).management,false);
+console.log("Faction management prototype: conserved integer payouts, invalid policy rejection and scoped expiring grants passed.");
