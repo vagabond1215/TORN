@@ -24,8 +24,8 @@ const tornFactionCompanionObservations=(()=>{
   }
   const person=x=>{const n=text(x);return n&&n.length<=80?n:null;};
   const item=x=>{const n=text(x);return n&&n.length<=100?n:null;};
-  function parseNews({faction,observer,category,raw,sourceId=null,now}){
-    if(!id(faction)||!id(observer)||!["funds","armory","membership","attacking","main_news"].includes(category)||sourceId!==null&&!stable(sourceId))return null;
+  function classifyNews(category,raw,now){
+    if(!["funds","armory","membership","attacking","main_news"].includes(category))return null;
     const parsed=splitTime(raw,now);if(!parsed)return null;
     const {body,timestamp}=parsed;
     let match,kind="faction_news",details={};
@@ -55,8 +55,15 @@ const tornFactionCompanionObservations=(()=>{
     }
     // Unrecognized rows are evidence only; known rows still require server
     // identity binding and review. No assumed armory category or inferred OC.
-    return {faction,observer,source:"dom",category,sourceId,timestamp,text:body,kind,details,reviewOnly:true,materialize:false};
+    return {timestamp,text:body,kind,details};
   }
-  return {splitTime,parseNews};
+  function parseNews({faction,observer,category,raw,sourceId=null,now}){
+    if(!id(faction)||!id(observer)||sourceId!==null&&!stable(sourceId))return null;
+    const parsed=classifyNews(category,raw,now);if(!parsed)return null;
+    return {faction,observer,source:"dom",category,sourceId,...parsed,reviewOnly:true,materialize:false};
+  }
+  // A manual dry run returns classification only, never row content.
+  function previewKind(category,raw,now){return classifyNews(category,raw,now)?.kind??null;}
+  return {splitTime,parseNews,previewKind};
 })();
 if(typeof module!=="undefined")module.exports=tornFactionCompanionObservations;

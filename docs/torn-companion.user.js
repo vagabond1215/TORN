@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Torn City Guide - Passive Visible Status Bridge
 // @namespace    https://vagabond1215.github.io/TORN/
-// @version      2.6.1
-// @description  Synchronize visible status bars, ranked market observations and opted-in personal activity logs to your local Torn City Guide. Read-only, no API key or network calls.
+// @version      2.7.0
+// @description  Synchronize visible status bars, ranked market observations and opted-in personal activity logs locally; preview faction news recognition manually. Read-only, no API key or network calls.
 // @match        https://www.torn.com/*
 // @match        https://torn.com/*
 // @match        https://vagabond1215.github.io/TORN/*
@@ -85,7 +85,7 @@
   if(window.top!==window)return;
   if(isGuide){
     // Version-only handshake: no player identity, account data or API requests.
-    const announceVersion=()=>window.dispatchEvent(new CustomEvent("torn-guide-companion-version",{detail:JSON.stringify({version:"2.6.1"})}));
+    const announceVersion=()=>window.dispatchEvent(new CustomEvent("torn-guide-companion-version",{detail:JSON.stringify({version:"2.7.0"})}));
     window.addEventListener("torn-guide-request-companion-version",announceVersion);
     announceVersion();
     let requestedLogOwner=null;
@@ -94,7 +94,7 @@
       const stored=GM_getValue(logPrefix+"rows:"+requestedLogOwner,null);
       const packet=stored?.playerId===requestedLogOwner?stored:null;
       window.dispatchEvent(new CustomEvent("torn-guide-log-snapshot",{detail:JSON.stringify({
-        version:1,playerId:requestedLogOwner,companionVersion:"2.6.1",capturedAt:packet?.capturedAt??null,
+        version:1,playerId:requestedLogOwner,companionVersion:"2.7.0",capturedAt:packet?.capturedAt??null,
         matched:packet?.matched??0,skipped:packet?.skipped??0,rows:Array.isArray(packet?.rows)?packet.rows.slice(0,logLimit):[]
       })}));
     }
@@ -123,10 +123,10 @@
       const meta=GM_getValue(archiveMeta,null);
       if(!meta?.buckets){
         const packet=GM_getValue(marketKey,null);
-        window.dispatchEvent(new CustomEvent("torn-guide-rw-snapshot",{detail:JSON.stringify({...((packet?.version===1&&Array.isArray(packet.rows))?packet:{version:1,rows:[]}),companionVersion:"2.6.1",bridgeAt:Date.now()})}));
+        window.dispatchEvent(new CustomEvent("torn-guide-rw-snapshot",{detail:JSON.stringify({...((packet?.version===1&&Array.isArray(packet.rows))?packet:{version:1,rows:[]}),companionVersion:"2.7.0",bridgeAt:Date.now()})}));
         return;
       }
-      window.dispatchEvent(new CustomEvent("torn-guide-rw-snapshot",{detail:JSON.stringify({version:2,kind:"meta",diagnostic:meta.diagnostic,companionVersion:"2.6.1",bridgeAt:Date.now(),buckets:meta.buckets})}));
+      window.dispatchEvent(new CustomEvent("torn-guide-rw-snapshot",{detail:JSON.stringify({version:2,kind:"meta",diagnostic:meta.diagnostic,companionVersion:"2.7.0",bridgeAt:Date.now(),buckets:meta.buckets})}));
       if(transferTimer!==null)clearTimeout(transferTimer);
       const pending=Object.entries(meta.buckets).filter(([id,rev])=>force||sent.get(id)!==rev);
       const next=()=>{
@@ -449,6 +449,138 @@
   document.addEventListener("visibilitychange",()=>{if(active())resetMarket();else if(dirty)flush();});
   window.addEventListener("pagehide",()=>{if(dirty)flush();});
   resetMarket();
+  // BEGIN bundled faction observation parser
+  const tornFactionCompanionObservations=(()=>{
+    const MAX=800;
+    const text=x=>String(x??"").replace(/\s+/g," ").trim();
+    const id=x=>Number.isSafeInteger(x)&&x>0;
+    const stable=x=>typeof x==="string"&&/^[A-Za-z0-9:_-]{1,120}$/.test(x);
+    const amount=x=>{
+      if(typeof x!=="string"||!/^\d+(?:,\d{3})*$/.test(x))return null;
+      const n=Number(x.replace(/,/g,""));return Number.isSafeInteger(n)&&n>=0?n:null;
+    };
+    // Parsed Torn occurrence time, never browser capture time.
+    function splitTime(raw,now){
+      if(typeof raw!=="string"||raw.length>MAX||!Number.isSafeInteger(now))return null;
+      if(/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(raw)||/\b(?:api[ _-]?key|access[ _-]?token|session[ _-]?token|password)\s*[:=]\s*\S+/i.test(raw))return null;
+      const clean=text(raw),match=clean.match(/^(.*?)\s*(\d{2}):(\d{2}):(\d{2})\s*(?:-\s*)?(\d{2})\/(\d{2})\/(\d{2}|\d{4})(?:\s*TCT)?$/i);
+      if(!match||!match[1].trim())return null;
+      const [,body,h,m,s,d,month,y]=match,year=Number(y)+(y.length===2?2000:0);
+      const at=Date.UTC(year,Number(month)-1,Number(d),Number(h),Number(m),Number(s)),date=new Date(at);
+      if(year<2004||at>now+300000||date.getUTCFullYear()!==year||date.getUTCMonth()!==Number(month)-1||date.getUTCDate()!==Number(d)||date.getUTCHours()!==Number(h)||date.getUTCMinutes()!==Number(m)||date.getUTCSeconds()!==Number(s))return null;
+      return {body:text(body),timestamp:at/1000};
+    }
+    const person=x=>{const n=text(x);return n&&n.length<=80?n:null;};
+    const item=x=>{const n=text(x);return n&&n.length<=100?n:null;};
+    function classifyNews(category,raw,now){
+      if(!["funds","armory","membership","attacking","main_news"].includes(category))return null;
+      const parsed=splitTime(raw,now);if(!parsed)return null;
+      const {body,timestamp}=parsed;
+      let match,kind="faction_news",details={};
+      if(category==="armory"){
+        match=body.match(/^(.+?) used one of the faction's (.+?) items$/i);
+        if(match){
+          const memberName=person(match[1]),itemName=item(match[2]);if(!memberName||!itemName)return null;
+          kind="armory_movement";details={memberName,itemName,quantity:1,action:"used"};
+        }else if((match=body.match(/^(.+?) (deposited|loaned|returned) ([\d,]+)x (.+)$/i))){
+          const memberName=person(match[1]),quantity=amount(match[3]),itemName=item(match[4].replace(/\s+(?:to|into|from)\s+the faction.*$/i,""));
+          if(!memberName||!quantity||!itemName)return null;
+          kind="armory_movement";details={memberName,itemName,quantity,action:match[2].toLowerCase()};
+        }
+      }else if(category==="funds"){
+        if((match=body.match(/^(.+?) was given \$([\d,]+) by (.+)$/i))){
+          const recipientName=person(match[1]),value=amount(match[2]),actorName=person(match[3]);
+          if(!recipientName||!actorName||!value)return null;
+          kind="faction_payout";details={recipientName,actorName,amount:value};
+        }else if((match=body.match(/^(.+?) (increased|decreased) (.+?)'s (.+?) money balance by \$([\d,]+) from \$([\d,]+) to \$([\d,]+) as (.+)$/i))){
+          const actorName=person(match[1]),memberName=person(match[3]),factionName=person(match[4]),value=amount(match[5]),oldBalance=amount(match[6]),newBalance=amount(match[7]),direction=match[2].toLowerCase()==="increased"?"increase":"decrease";
+          if(!actorName||!memberName||!factionName||!value||oldBalance===null||newBalance===null||(direction==="increase"?BigInt(newBalance)-BigInt(oldBalance):BigInt(oldBalance)-BigInt(newBalance))!==BigInt(value))return null;
+          kind="member_balance_change";details={actorName,memberName,factionName,amount:value,oldBalance,newBalance,direction,detail:text(match[8])};
+        }else if((match=body.match(/^(.+?) deposited \$([\d,]+)(.*)$/i))){
+          const memberName=person(match[1]),value=amount(match[2]);if(!memberName||!value)return null;
+          kind="faction_deposit";details={memberName,amount:value,detail:text(match[3])};
+        }
+      }
+      // Unrecognized rows are evidence only; known rows still require server
+      // identity binding and review. No assumed armory category or inferred OC.
+      return {timestamp,text:body,kind,details};
+    }
+    function parseNews({faction,observer,category,raw,sourceId=null,now}){
+      if(!id(faction)||!id(observer)||sourceId!==null&&!stable(sourceId))return null;
+      const parsed=classifyNews(category,raw,now);if(!parsed)return null;
+      return {faction,observer,source:"dom",category,sourceId,...parsed,reviewOnly:true,materialize:false};
+    }
+    // A manual dry run returns classification only, never row content.
+    function previewKind(category,raw,now){return classifyNews(category,raw,now)?.kind??null;}
+    return {splitTime,parseNews,previewKind};
+  })();
+  // END bundled faction observation parser
+  // BEGIN faction scanner preview helpers
+  // Manual local diagnostic only, no retention or outbound messages.
+  function factionPreviewRoute(loc){
+    if(!loc||loc.protocol!=="https:"||!["www.torn.com","torn.com"].includes(loc.hostname)||loc.pathname!=="/factions.php")return null;
+    if(!["","#","#/tab=news","#/tab=main"].includes(loc.hash))return null;
+    const q=Object.create(null);
+    try{
+      for(const part of String(loc.search).replace(/^\?/,"").split("&")){
+        const pair=part.split("=");if(pair.length!==2)return null;
+        const [k,v]=pair.map(decodeURIComponent);
+        if(!["step","type"].includes(k)||Object.hasOwn(q,k))return null;
+        q[k]=v;
+      }
+    }catch{return null;}
+    if(q.step!=="your")return null;
+    return ({"1":"main_news","2":"attacking","3":"funds","4":"armory","6":"membership"})[q.type??"1"]??null;
+  }
+  function factionPreviewCounts(root,category,visible,now){
+    const counts={checked:0,timed:0,recognized:0,unreadable:0,other:0,limited:false,kinds:{}};
+    if(!root||!category||!visible(root))return counts;
+    const rows=root.querySelectorAll("tr,li");
+    const clock=/\d{2}:\d{2}:\d{2}\s*(?:-\s*)?\d{2}\/\d{2}\/\d{2,4}/;
+    for(let i=0;i<Math.min(rows.length,1500);i++){
+      const row=rows[i];
+      if(!visible(row)||row.querySelector("tr,li"))continue;
+      counts.checked++;
+      const timed=Array.from(row.querySelectorAll("button,[role='button']")).filter(el=>visible(el)&&el.closest("tr,li")===row).map(el=>String(el.innerText??"")).filter(value=>value.length<=800&&clock.test(value)).sort((a,b)=>a.length-b.length);
+      const raw=timed[0]??String(row.innerText??"");
+      if(!clock.test(raw))continue;
+      counts.timed++;
+      const kind=tornFactionCompanionObservations.previewKind(category,raw,now);
+      if(!kind){counts.unreadable++;continue;}
+      if(kind==="faction_news"){counts.other++;continue;}
+      counts.recognized++;counts.kinds[kind]=(counts.kinds[kind]??0)+1;
+    }
+    counts.limited=rows.length>1500;
+    return counts;
+  }
+  // END faction scanner preview helpers
+  const factionPreviewPanel="torn-guide-faction-preview";
+  function mountFactionPreview(){
+    const category=factionPreviewRoute(location);
+    let panel=document.getElementById(factionPreviewPanel);
+    if(!category||!active()||!extractOwnId()){panel?.remove();return;}
+    const root=document.querySelector("#factions")??document.querySelector("#react-root");
+    if(!root?.parentElement)return;
+    if(panel&&panel.dataset.category===category)return;
+    panel?.remove();panel=document.createElement("section");panel.id=factionPreviewPanel;panel.dataset.category=category;
+    panel.style.cssText="display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:8px;margin:8px 0;border:1px solid #777;border-radius:5px;font-size:12px";
+    panel.innerHTML='<strong>Torn Guide · Faction scanner preview</strong><button type="button" data-faction-preview-scan>Preview loaded news</button><span data-faction-preview-result role="status">Manual test only. No records saved or sent.</span>';
+    panel.querySelector("[data-faction-preview-scan]").addEventListener("click",()=>{
+      const output=panel.querySelector("[data-faction-preview-result]"),current=factionPreviewRoute(location);
+      if(!active()||!extractOwnId()||current!==category){output.textContent="Open your own faction news page and focus it before scanning.";return;}
+      const live=document.querySelector("#factions")??document.querySelector("#react-root");
+      const result=factionPreviewCounts(live,current,rendered,Date.now());
+      const names={armory_movement:"armory movements",faction_payout:"payouts",faction_deposit:"deposits",member_balance_change:"balance changes"};
+      const detail=Object.entries(result.kinds).map(([kind,n])=>n+" "+(names[kind]??"recognized events")).join(", ");
+      output.textContent=result.timed+" timed candidates · "+result.recognized+" recognized"+(detail?" ("+detail+")":"")+" · "+result.other+" other news · "+result.unreadable+" unreadable"+(result.limited?" · scan limit reached":"")+". No data saved or sent.";
+    });
+    root.parentElement.insertBefore(panel,root);
+  }
+  window.addEventListener("focus",mountFactionPreview);
+  window.addEventListener("hashchange",mountFactionPreview);
+  window.addEventListener("pageshow",mountFactionPreview);
+  document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")mountFactionPreview();});
+  mountFactionPreview();
   // Personal log capture: own focused log page only, no requests or clicks.
   let logTimer=null;
   const logPanelId="torn-guide-log-capture";
