@@ -72,19 +72,21 @@ const tornRightRail=(()=>{
     }).join("")+'</dl>';
   }
   function scheduleRows(now){
-    const route=tornGuideApi.routeName(),id=String(tornGuideApi.state.identity?.id??"guest");
-    const shared=scheduleSnapshot?.owner===id&&scheduleSnapshot.route===route?scheduleSnapshot:null;
-    const list=shared?.rows??tornActivityScheduler.schedule({now});
+    const id=String(tornGuideApi.state.identity?.id??"guest");
+    if(scheduleSnapshot&&scheduleSnapshot.owner!==id)scheduleSnapshot=null;
+    const model=tornGuideApi.isConnected()&&typeof tornCrimeGuide.railSchedule==="function"
+      ?tornCrimeGuide.railSchedule(now,scheduleSnapshot):{rows:tornActivityScheduler.schedule({now}),war:null,forecast:false};
+    const list=model.rows;
     const entries=[...timerEntries().values()];
     const state=tornGuideApi.state,profile=payload("profile","profile"),kind=String(profile?.status?.state??"").toLowerCase(),raw=profile?.status?.until;
     const until=typeof raw==="number"&&Number.isFinite(raw)&&raw>0?(raw<1e12?raw*1000:raw):null;
     const restriction=!state.errors?.profile&&until>now?{kind,until}:null;
-    return tornActivityScheduler.railEvents(list,now,entries,restriction,shared?.war,tornActivityScheduler.railCooldownCaps(state));
+    return {rows:tornActivityScheduler.railEvents(list,now,entries,restriction,model.war,tornActivityScheduler.railCooldownCaps(state)),forecast:model.forecast};
   }
   function scheduleMarkup(now=Date.now()){
     const prefs=schedulePrefs();
-    const shared=scheduleSnapshot?.owner===String(tornGuideApi.state.identity?.id??"guest")&&scheduleSnapshot.route===tornGuideApi.routeName();
-    return tornActivityScheduler.renderRailSchedule(scheduleRows(now),now,prefs.view,prefs.hours,prefs.agendaDays)+(!shared?'<p class="rail-snapshot-note">Account timers and commitments. Open Calendar for training and war forecasts.</p>':"");
+    const model=scheduleRows(now);
+    return tornActivityScheduler.renderRailSchedule(model.rows,now,prefs.view,prefs.hours,prefs.agendaDays)+(!model.forecast?'<p class="rail-snapshot-note">Account timers, commitments and war preparation. Open Calendar for a fresh training forecast.</p>':"");
   }
   function updateSchedule(force=false){
     const root=host()?.querySelector("[data-rail-schedule]");if(!root||host().hidden)return;
@@ -97,7 +99,8 @@ const tornRightRail=(()=>{
     if(focusKey){const target=[...root.querySelectorAll("[data-activity-event-key]")].find(b=>b.dataset.activityEventKey===focusKey);(target??next)?.focus?.({preventScroll:true});}
   }
   function setSchedule(rows,war,route){
-    scheduleSnapshot={owner:String(tornGuideApi.state.identity?.id??"guest"),rows,war,route};
+    const now=Date.now();
+    scheduleSnapshot={owner:String(tornGuideApi.state.identity?.id??"guest"),rows,at:now,key:typeof tornCrimeGuide.railForecastKey==="function"?tornCrimeGuide.railForecastKey(now):null};
     updateSchedule(true);
   }
   function clocks(){
@@ -185,6 +188,7 @@ const tornRightRail=(()=>{
     const el=host();if(!el)return;
     syncControls();
     const connected=tornGuideApi.isConnected();
+    if(!connected)scheduleSnapshot=null;
     const showFocus=tornRoadmap.activitiesOpen();
     const showSections=connected&&sections.some(([id])=>!hiddenSections.has(id));
     el.hidden=!showFocus&&!showSections;

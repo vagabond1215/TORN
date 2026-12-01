@@ -275,13 +275,13 @@ const tornActivityScheduler=(()=>{
     const list=[...manual.filter(x=>x.end>=now).map(x=>x.recoveryReview?{...x,detail:"Restored reservation · review manually; remove and recreate if still needed"}:x),...apiEvents(now),...externalEvents(now)];
     if(war){
       if(war.phase!=="active"){
-        if(war.cutoff>=now)list.push({id:"war-cutoff",kind:"war",title:"Training cutoff / stack begins",start:war.cutoff,end:war.cutoff,source:"Calculated deadline"});
+        if(war.cutoff>=now)list.push({id:"war-cutoff",kind:"war",title:"Training cutoff / stack begins",start:war.cutoff,end:war.cutoff,stale:!!war.stale,source:war.stale?"Last known calculated deadline · refresh to verify":"Calculated deadline"});
         const prep=preparation??warPreparation(war,null,null,false,now);
         for(const [i,dose] of (prep?.doses??[]).entries()){
-          if(dose.at>=now)list.push({id:"war-dose-"+i,kind:"war",title:"War stack · Xanax "+(i+1)+" of "+prep.doses.length,start:dose.at,end:dose.at,drugCooldownSeconds:!war.stale&&Number.isFinite(war.cd)&&war.cd>0?war.cd/1000:null,source:prep.tentative?"Tentative":"Projected from account state",detail:dose.energy==null?"":dose.energy+" E projected"});
+          if(dose.at>=now)list.push({id:"war-dose-"+i,kind:"war",title:"War stack · Xanax "+(i+1)+" of "+prep.doses.length,start:dose.at,end:dose.at,stale:!!war.stale||!!prep.unverified,drugCooldownSeconds:!war.stale&&!prep.unverified&&Number.isFinite(war.cd)&&war.cd>0?war.cd/1000:null,source:prep.unverified?"Tentative · refresh to verify":prep.tentative?"Tentative":"Projected from account state",detail:dose.energy==null?"":dose.energy+" E projected"});
         }
         if(prep?.clearAt!=null&&prep.clearAt>=now&&prep.clearAt<=war.start)
-          list.push({id:"war-clear",kind:"war",title:"Projected drug cooldown clear",start:prep.clearAt,end:prep.clearAt,source:prep.tentative?"Target":prep.bufferReduced?"Estimated · clearance buffer reduced":"Estimated"});
+          list.push({id:"war-clear",kind:"war",title:"Projected drug cooldown clear",start:prep.clearAt,end:prep.clearAt,stale:!!war.stale||!!prep.unverified,source:prep.unverified?"Tentative target · refresh to verify":prep.tentative?"Target":prep.bufferReduced?"Estimated · clearance buffer reduced":"Estimated"});
         if(!prep?.tentative&&!prep?.doses?.length&&prep?.label)list.push({id:"war-status",kind:"war",title:prep.label,start:now,end:now,source:"Current preparation status"});
       }
       if(war.source!=="Manual Calendar war")list.push({id:"war-start",kind:"war",title:war.phase==="active"?"Ranked war active":"Ranked war begins",stale:!!war.stale,start:war.start,end:war.end>now?war.end:war.start,source:war.source??"Faction API"});
