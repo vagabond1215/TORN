@@ -395,3 +395,7 @@ Removed Live/Theoretical mode selector, copy and live duplicate view from Stats 
 
 ### Companion-first status source policy (2026-12-01)
 User prefers passive Companion verification before API where possible, especially multi-day effects/timers. Added [status source plan](companion-status-source-plan.md). Existing four-bar bridge already avoids routine bars refresh when fresh. Active Get Hard Or Go Home screenshot confirms effect/countdown, but open-tab text did not expose actual book icon markup; selector and timezone semantics require native evidence. Prefer validated remaining duration over unverified displayed zone. Per-field source precedence, expiry, dedupe and coordinator fallback defined; do not suppress whole perks/icons selections from a single book observation. No runtime/API/persistence changes at this checkpoint. Native probe next, no protected activation.
+
+
+### Inventory armor coverage display (2026-12-01)
+Compact armor header displays only the catalog's explicitly named Full Body coverage (TornItemArmorCoveragePartEnum, https://www.torn.com/swagger/openapi.json), not the first position or a sum of body regions. Keep detailed tooltip; show overall and labeled body-part progress bars in expanded Details, including explicitly reported zero values. Missing, conflicting and invalid data remain unknown; weapon attributes and existing refresh behavior unchanged. No new requests or storage changes. Focused adapted rendering fixture and JS syntax check passed; native browser appearance pending. Cache tags refreshed.

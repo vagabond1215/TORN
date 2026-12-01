@@ -2848,3 +2848,12 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
 .rec-tile-grid[data-rec-priority]>[data-rec-group="consume"]{order:-4}
 .action-opportunities{display:grid;gap:.4rem;margin-top:.65rem;padding-top:.55rem;border-top:1px solid var(--border)}
 .action-opportunities>strong{font-size:.8rem;color:var(--accent)}
+
+/* Armor: overall coverage in the title, labeled body regions in Details. */
+.inventory-coverage{display:grid;gap:.32rem;margin-top:.5rem;padding-top:.45rem;border-top:1px solid var(--border);min-width:0}
+.inventory-coverage h4{margin:0 0 .1rem;font-size:.83rem;color:var(--accent-strong)}
+.inventory-coverage-row{display:grid;grid-template-columns:minmax(3.6rem,5.2rem) minmax(0,1fr) minmax(3.5rem,auto);gap:.4rem;align-items:center;font-size:.74rem;min-width:0}
+.inventory-coverage-row.is-overall{font-weight:600;padding-bottom:.35rem;border-bottom:1px solid var(--border);margin-bottom:.12rem}
+.inventory-coverage-track{height:8px;overflow:hidden;background:var(--canvas);border-radius:3px;min-width:0}
+.inventory-coverage-track>span{display:block;height:100%;border-radius:3px;background:var(--accent)}
+.inventory-coverage-value{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}

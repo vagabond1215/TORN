@@ -1520,6 +1520,28 @@ const inventoryStatIcons={
   armor:'<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.15" stroke-linejoin="round"><path d="M8 1 14 3v4c0 3.7-2.2 6-6 8-3.8-2-6-4.3-6-8V3Z"/><path d="M8 4v7"/></svg>',
   coverage:'<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.15"><circle cx="8" cy="2.8" r="1.8"/><path d="m4 6 4-1 4 1 1 4-3 .5V15H6v-4.5L3 10Z"/></svg>'
 };
+// TornItemArmorCoveragePartEnum explicitly identifies "Full Body".
+// Never sum body parts or assume the first array entry is overall coverage.
+function inventoryArmorCoverage(info){
+  const coverage=info?.details?.coverage;
+  const names=["Full Body","Heart","Chest","Stomach","Throat","Groin","Arm","Hand","Leg","Foot","Head"];
+  const entries=new Map(),conflicts=new Set();
+  for(const row of Array.isArray(coverage)?coverage:[]){
+    const name=names.find(n=>n.toLowerCase()===String(row?.name??"").trim().toLowerCase());
+    const value=row?.value;
+    if(!name||typeof value!=="number"||!Number.isFinite(value)||value<0||value>100)continue;
+    if(entries.has(name)&&entries.get(name)!==value)conflicts.add(name);
+    entries.set(name,value);
+  }
+  for(const name of conflicts)entries.delete(name);
+  return {overall:entries.get("Full Body")??null,parts:names.slice(1).filter(name=>entries.has(name)).map(name=>({name,value:entries.get(name)}))};
+}
+function inventoryCoverageMarkup(coverage){
+  const rows=[...(coverage.overall===null?[]:[{name:"Overall",value:coverage.overall}]),...coverage.parts];
+  if(!rows.length)return "";
+  return '<section class="inventory-coverage" aria-label="Armor coverage"><h4>Armor coverage</h4>'+
+    rows.map(({name,value})=>'<div class="inventory-coverage-row'+(name==="Overall"?' is-overall':'')+'"><span>'+safe(name)+'</span><span class="inventory-coverage-track" aria-hidden="true"><span style="width:'+value+'%"></span></span><span class="inventory-coverage-value">'+safe(value.toLocaleString(undefined,{maximumFractionDigits:2}))+'%</span></div>').join("")+'</section>';
+}
 function inventoryGearTitle(uid,category,name,equipped,info={}){
   const read=tornGuideApi.readGear(uid),gear=read.item;
   const rarity=String(gear?.rarity??"").toLowerCase();
@@ -1527,10 +1549,9 @@ function inventoryGearTitle(uid,category,name,equipped,info={}){
   const stats=gear?.stats??{};
   const num=v=>typeof v==="number"&&Number.isFinite(v)?v.toFixed(2):null;
   const quality=num(stats.quality),damage=num(stats.damage),accuracy=num(stats.accuracy),armor=num(stats.armor);
-  const coverage=info.details?.coverage;
-  const values=Array.isArray(coverage)?coverage.map(x=>x?.value):[];
-  const coverageText=values.length===1&&typeof values[0]==="number"&&Number.isFinite(values[0])?values[0]+"%":values.length>1&&values.every(v=>typeof v==="number"&&Number.isFinite(v))?values.map(v=>v+"%").join(", "):"—";
-  const coverageLabel=Array.isArray(coverage)?coverage.map(x=>x.name+" "+x.value+"%").join(" · "):"Coverage unavailable";
+  const coverage=inventoryArmorCoverage(info);
+  const coverageText=coverage.overall===null?"—":coverage.overall.toLocaleString(undefined,{maximumFractionDigits:2})+"%";
+  const coverageLabel=[...(coverage.overall===null?[]:["Full Body "+coverageText]),...coverage.parts.map(x=>x.name+" "+x.value+"%")].join(" · ")||"Coverage unavailable";
   const field=(label,value,icon)=>value==null?"":'<span class="inventory-title-stat" title="'+safe(label)+'"'+(icon?' aria-label="'+safe(label+": "+value)+'"':"")+'>'+(inventoryStatIcons[icon]??"")+safe(value)+'</span>';
   const bonuses=Array.isArray(gear?.bonuses)?gear.bonuses:[];
   const bonusText=bonuses.map(b=>field(b.description||"Ranked bonus",(typeof b.value==="number"?b.value+"% ":"")+(b.title??b.name??""))).join("");
@@ -1670,6 +1691,7 @@ function inventoryGearMarkup(uid,category,info,equipped){
       pair("Efficiency",(endurance.efficiency*100).toFixed(1)+"%",false,"Expected firing turns divided by firing plus reload turns; excludes unmodeled ammo conservation.");
   }
   return '<section class="inventory-gear"><h4>Equipment attributes</h4><dl class="inventory-gear-grid">'+rows+'</dl>'+
+    (armor?inventoryCoverageMarkup(inventoryArmorCoverage(info)):"")+
     (!unique?'<p class="fine-print">Individual attributes not loaded.</p>':"")+
     (!uid?'<p class="fine-print">Unique item ID unavailable.</p>':"")+'<p role="status" class="inventory-gear-status"></p></section>';
 }
