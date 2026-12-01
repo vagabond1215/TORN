@@ -692,10 +692,43 @@ const tornActivityScheduler=(()=>{
     if(awaiting)rows.push({id:"live-flight-verify",kind:"travel",title:"Verify arrival",start:now,end:now,railBar:false,source:"Cached travel countdown expired",stale:true});
     return {suppressProposal:true,suppressFlight:true,rows};
   }
+  // A projected return is a planning anchor, never arrival confirmation
+  // or permission to act. Unknown outbound journeys have no home ETA.
+  function trainingReturnWindow(state,now,war=null,manual=events()){
+    if(!state.identity?.id||war?.stale)return null;
+    const raw=state.data?.profile,profile=raw?.profile??raw;
+    if(/hospital|jail/i.test(String(profile?.status?.state??"")))return null;
+    const live=railLiveTravel(state,now),home=live?.rows.find(e=>e.id==="live-switzerland-return")??live?.rows.find(e=>e.id==="api-flight"&&e.title==="Fly to Torn");
+    if(!home||!Number.isFinite(home.end)||home.end<=now||home.end>now+W)return null;
+    const limit=limits({war,manual,now:home.end});
+    if(limit.blocked)return null;
+    return {at:home.end,deadline:limit.deadline,owner:String(state.identity.id),source:home.source};
+  }
+  // Project already validated observations without modifying their source
+  // ages or granting permission to train. Missing data remains missing.
+  function trainingReturnInputs(inputs,at){
+    if(!inputs||!Number.isFinite(at)||!Number.isFinite(inputs.now)||at<inputs.now)return null;
+    const elapsed=(at-inputs.now)/1000;
+    const project=(bar,happy=false)=>{
+      if(!bar||!Number.isFinite(bar.current)||!Number.isFinite(bar.maximum)||!Number.isFinite(bar.interval)||bar.interval<=0||!Number.isFinite(bar.step)||bar.step<=0)return null;
+      const first=Number.isFinite(bar.until)?Math.max(0,bar.until):bar.interval;
+      const ticks=elapsed<first?0:1+Math.floor((elapsed-first)/bar.interval);
+      const start=happy&&bar.current>bar.maximum&&Math.floor(at/900000)!==Math.floor(inputs.now/900000)?bar.maximum:bar.current;
+      const current=start>=bar.maximum?start:Math.min(bar.maximum,start+ticks*bar.step);
+      const until=current>=bar.maximum?0:Math.max(0,first+ticks*bar.interval-elapsed);
+      return {...bar,current,until,nextTick:until,estimated:true};
+    };
+    const cd=value=>Number.isFinite(value)?Math.max(0,value-elapsed):null;
+    return {...inputs,now:at,energy:project(inputs.energy),happy:project(inputs.happy,true),drug:cd(inputs.drug),booster:cd(inputs.booster),
+      refillUsed:Math.floor(at/D)===Math.floor(inputs.now/D)?inputs.refillUsed:null,
+      criticalIssues:(inputs.criticalIssues??[]).filter(x=>x!==inputs.account?.reason),
+      forecastOnly:true};
+  }
   function railEvents(list,now,timers=[],status=null,war=null,caps=railCooldownCaps()){
     const live=railLiveTravel(tornGuideApi.state,now);
     const ids=new Set(timers.map(t=>"api-"+t.id));
-    const rows=list.filter(e=>e&&!ids.has(e.id)&&!(live?.suppressProposal&&e.id==="rehab-proposal")&&!(live?.suppressFlight&&e.id==="api-flight")&&Object.hasOwn(kinds,e.kind)&&typeof e.title==="string"&&Number.isFinite(e.start)&&Number.isFinite(e.end)&&e.end>=e.start&&e.end>=now).map(e=>({...e}));
+    const returnWindow=list.some(e=>e?.returnForecast)?trainingReturnWindow(tornGuideApi.state,now,war):null;
+    const rows=list.filter(e=>e&&(!e.returnForecast||returnWindow&&e.returnForecast.owner===returnWindow.owner&&e.returnForecast.at===returnWindow.at&&e.start>=returnWindow.at&&(returnWindow.deadline===null||e.start<returnWindow.deadline))&&!ids.has(e.id)&&!(live?.suppressProposal&&e.id==="rehab-proposal")&&!(live?.suppressFlight&&e.id==="api-flight")&&Object.hasOwn(kinds,e.kind)&&typeof e.title==="string"&&Number.isFinite(e.start)&&Number.isFinite(e.end)&&e.end>=e.start&&e.end>=now).map(e=>({...e}));
     const proposal=rows.findIndex(e=>e.id==="rehab-proposal"&&Number.isFinite(e.arrival)&&Number.isFinite(e.returnStart)&&e.start<e.arrival&&e.arrival<=e.returnStart&&e.returnStart<e.end);
     if(proposal>=0){
       const e=rows[proposal];
@@ -873,7 +906,7 @@ const tornActivityScheduler=(()=>{
     return shortened[title]??title;
   }
   function railClusterLabel(events){
-    return events.length===1?railAction(events[0]):events.every(e=>e.kind==="training"&&["Active training cycle","Optimal Budget forecast"].includes(e.source))?"Training Cycle":events.length+" events";
+    return events.length===1?railAction(events[0]):events.every(e=>e.kind==="training"&&["Active training cycle","Optimal Budget forecast","Post-travel training forecast"].includes(e.source))?"Training Cycle":events.length+" events";
   }
   function railPopup(events){
     if(events.length===1&&Array.isArray(events[0].railSteps)){
@@ -1016,5 +1049,5 @@ const tornActivityScheduler=(()=>{
       if(saveEvent({id:"manual-"+Date.now(),title:String(f.get("title")),kind:f.get("kind"),start,end,blocking:f.has("blocking")}))onChange();else e.target.querySelector('[role="status"]').textContent="Check the times and storage availability.";
     });
   }
-  return {settings,events,saveEvent,removeEvent,warWindow,warPreparation,addiction,addictionSnapshot,budget,rehabEstimate,rehabCostEstimate,rehabDuration,limits,conflicts,rehabWindow,rehabSnapshot,reconcileRehab,spendLedger,recordSpend,weeklySpend,activityFresh,externalEvents,warAttackSummary,schedule,timelineControlSettings,saveTimelineControls,timelineWindow,timelineLayout,renderTimeline,renderModeTimeline,tickTimeline,dailyItemValues,railCooldownCaps,railCooldownThreshold,railCooldownFill,railLiveTravel,railEvents,railLayout,railDescriptorLayout,railEdgeGuides,railDurationLabel,renderRailSchedule,timelineInteraction,render,settingsDialog,manualForm,expenseForm,wire,time,kinds};
+  return {settings,events,saveEvent,removeEvent,warWindow,warPreparation,addiction,addictionSnapshot,budget,rehabEstimate,rehabCostEstimate,rehabDuration,limits,conflicts,rehabWindow,rehabSnapshot,reconcileRehab,spendLedger,recordSpend,weeklySpend,activityFresh,externalEvents,warAttackSummary,schedule,timelineControlSettings,saveTimelineControls,timelineWindow,timelineLayout,renderTimeline,renderModeTimeline,tickTimeline,dailyItemValues,railCooldownCaps,railCooldownThreshold,railCooldownFill,railLiveTravel,trainingReturnWindow,trainingReturnInputs,railEvents,railLayout,railDescriptorLayout,railEdgeGuides,railDurationLabel,renderRailSchedule,timelineInteraction,render,settingsDialog,manualForm,expenseForm,wire,time,kinds};
 })();

@@ -255,3 +255,29 @@ liveApi.state.data.profile.profile.status.state="Traveling";liveApi.state.data.t
 liveApi.state.data.travel.travel={destination:"Switzerland",time_left:5400};liveApi.state.fetchedAt.icons=now-60*60000;assert.ok(liveRows().find(x=>x.railRehabStop)?.stale);
 liveApi.state.errors.icons="Unavailable";assert.ok(!liveRows().some(x=>x.railRehabStop));
 console.log("Live flight supersedes proposal; positive addiction, minimal stop, returning/other country, zero addiction, confirmed abroad, stale evidence and expiry safeguards passed.");
+
+// Conditional return forecast: a projected home arrival is not an actual
+// arrival or an authorization to advance any retained training session.
+liveApi.state.errors={};liveApi.state.fetchedAt.icons=now;
+liveApi.state.data.travel.travel={destination:"Switzerland",time_left:5400};
+liveApi.state.data.profile.profile.status.state="Traveling";
+const win=liveSc.trainingReturnWindow(liveApi.state,now,null,[]);
+assert.ok(win&&win.at>now+5400000);assert.equal(win.owner,"1");
+const prior=liveSc.railLiveTravel(liveApi.state,now).rows.find(x=>x.id==="live-switzerland-return");
+assert.equal(win.at,prior.end);
+assert.equal(liveSc.trainingReturnWindow(liveApi.state,now,null,[{id:"held",kind:"personal",title:"Held",blocking:true,start:now,end:win.at+60000}]),null);
+assert.equal(liveSc.trainingReturnWindow(liveApi.state,now,{stale:true},[]),null);
+const cutoff=liveSc.trainingReturnWindow(liveApi.state,now,null,[{id:"future",kind:"war",title:"War",blocking:true,start:win.at+H,end:win.at+2*H}]);assert.equal(cutoff.deadline,win.at+H);
+const forecast={id:"return-train",kind:"training",title:"Gym training",start:win.at,end:win.at,source:"Post-travel training forecast",returnForecast:{at:win.at,owner:"1"}};
+assert.ok(liveSc.railEvents([forecast],now).some(x=>x.id===forecast.id));
+assert.ok(!liveSc.railEvents([{...forecast,returnForecast:{at:win.at,owner:"2"}}],now).some(x=>x.id===forecast.id));
+const bar={current:100,maximum:150,interval:600,step:5,until:60};
+const inputs={now,energy:bar,happy:{...bar,current:200},drug:7200,booster:200,refillUsed:true,criticalIssues:["Player traveling","Perks stale"],account:{reason:"Player traveling"}};
+const projected=liveSc.trainingReturnInputs(inputs,now+H);
+assert.equal(projected.now,now+H);assert.equal(projected.energy.current,130);assert.equal(projected.happy.current,150);assert.equal(projected.drug,3600);assert.equal(projected.booster,0);assert.deepEqual(projected.criticalIssues,["Perks stale"]);assert.equal(inputs.energy.current,100);
+assert.equal(liveSc.trainingReturnInputs({...inputs,drug:null},now+H).drug,null);
+liveApi.state.data.travel.travel={destination:"Torn",time_left:7200};
+assert.equal(liveSc.trainingReturnWindow(liveApi.state,now,null,[]).at,now+2*H);
+assert.ok(!liveSc.railEvents([forecast],now).some(x=>x.id===forecast.id));
+liveApi.state.data.travel.travel={destination:"Japan",time_left:3600};assert.equal(liveSc.trainingReturnWindow(liveApi.state,now,null,[]),null);
+console.log("Post-travel forecast anchors, projected inputs, reservation/war gating and stale itinerary rejection passed.");

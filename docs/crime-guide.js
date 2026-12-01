@@ -533,17 +533,39 @@ const tornCrimeGuide = (() => {
     const context=liveOptimizationContext(prefs,now);
     const {settings,session,activity,health,iconFresh,addictionDebuff,highAddiction,enrolled,protectedEducation,educationRisk,blockDrugs,budget,reserves,options}=context;
     const plan=tornStatPlanner.homeTrainingAdvice(budget,prefs.risk,options);
-    const scheduled=context.recoveryHeld||activity.statusBlocked?[]:activityEventsForTraining(session,plan?.program,now,context.inputs);
+    // Keep live actions paused. Only the shared Calendar/Timeline receives
+    // a conditional forecast after an identifiable return to Torn.
+    const returnWindow=!context.recoveryHeld&&activity.statusBlocked?
+      tornActivityScheduler.trainingReturnWindow(tornGuideApi.state,now,activity.war):null;
+    let scheduled=context.recoveryHeld||activity.statusBlocked?[]:activityEventsForTraining(session,plan?.program,now,context.inputs);
+    if(returnWindow){
+      const projected=tornActivityScheduler.trainingReturnInputs(context.inputs,returnWindow.at);
+      if(session){
+        scheduled=activityEventsForTraining(session,null,now,context.inputs,returnWindow.at);
+        const restricted=scheduled.findIndex(e=>options.blockDrugs&&["xanax","ecstasy"].includes(e.action));
+        if(restricted>=0)scheduled=scheduled.slice(0,restricted);
+      }else if(projected&&!projected.criticalIssues.length){
+        const future=tornStatPlanner.homeTrainingAdvice(budget,prefs.risk,{...options,skipPrograms:false,deadline:returnWindow.deadline,
+          requireDrugClear:activity.war?.cutoff!=null&&activity.war.cutoff===returnWindow.deadline,liveInputs:projected,restockForecastDays:undefined});
+        scheduled=activityEventsForTraining(null,future?.program,now,projected);
+      }
+      // Stop the suffix at the first conflict rather than silently dropping
+      // individual steps. A drug must clear before a war stacking cutoff.
+      const cutoff=returnWindow.deadline,warCutoff=activity.war?.cutoff!=null&&activity.war.cutoff===cutoff;
+      const conflict=scheduled.findIndex(e=>e.start<returnWindow.at||cutoff!==null&&(e.start>=cutoff||warCutoff&&e.drugCooldownSeconds>0&&e.start+Math.max(e.drugCooldownSeconds*1000,e.action==="xanax"?Math.max(28800000,activity.war?.cd??0):14400000)>cutoff));
+      if(conflict>=0)scheduled=scheduled.slice(0,conflict);
+      scheduled=scheduled.map(e=>({...e,source:"Post-travel training forecast",returnForecast:{at:returnWindow.at,owner:returnWindow.owner}}));
+    }
     const live=recoverySnapshot(now),profile=payload("profile","profile"),st=tornGuideApi.state;
     const status=String(profile?.status?.state??"").toLowerCase();
     const travelAvailable=Number(st.identity?.level??profile?.level)>=15&&["okay","ok"].includes(status)&&!st.errors?.profile&&now-Number(st.fetchedAt?.profile||0)<15*60000&&!activity.blocked;
     const rehab=tornActivityScheduler.events().some(e=>e.kind==="rehab"&&e.end>now)?null:tornActivityScheduler.rehabWindow({now,health,war:activity.war,actions:scheduled.map(e=>e.start),drugReady:live?.drug>0?now+live.drug*1000:null,s:settings,travelAvailable});
-    return {...context,plan,avoidWarDrugs:blockDrugs||prefs.odRisk==="low",rehab,scheduled};
+    return {...context,plan,avoidWarDrugs:blockDrugs||prefs.odRisk==="low",rehab,scheduled,returnWindow};
   }
-  function activityEventsForTraining(session,program,now=Date.now(),inputs=null){
+  function activityEventsForTraining(session,program,now=Date.now(),inputs=null,notBefore=now){
     const valueItems=tornTrainSequence.calendarValuation(inputs);
     const labels={xanax:"Xanax",ecstasy:"Ecstasy",train:"Gym training",candy:"Candy",dvd:"Erotic DVD",refill:"Energy refill",externalHappy:"Coordinated happiness boost"};
-    const rows=session?sessionSchedule(session,now).filter(x=>!x.done).map(x=>({step:x.step,at:x.due,source:"Active training cycle",cycle:{key:"active-"+session.started,label:session.label==="Maximum Energy"?"Max E":session.label}})):
+    const rows=session?sessionSchedule(session,now,notBefore).filter(x=>!x.done).map(x=>({step:x.step,at:x.due,source:"Active training cycle",cycle:{key:"active-"+session.started,label:session.label==="Maximum Energy"?"Max E":session.label}})):
       (program?.execution??[]).map((step,i)=>({step,at:program.generatedAt+step.at*1000,source:"Optimal Budget forecast",candy:program.calendarCandy?.[i],cycle:program.calendarCycles?.[i]})).filter(x=>actionable(x.step));
     return rows.filter(x=>Number.isFinite(x.at)&&labels[x.step.type]).map(({step,at,source,candy,cycle},i)=>{
       // Match sessionSchedule for locked sessions; the simulator's post-action
@@ -555,7 +577,7 @@ const tornCrimeGuide = (() => {
   }
   function calendarEvents(training,now=Date.now()){
     const valueItems=tornTrainSequence.calendarValuation(training.inputs);
-    return tornActivityScheduler.schedule({now,war:training.activity.war,preparation:energyWarAdvice(training,now),health:training.health,rehab:training.rehab,training:training.scheduled,limit:training.activity.blocked?now:training.activity.deadline}).map(e=>/^war-dose-\d+$/.test(e.id)?{...e,items:valueItems({type:"xanax",quantity:1})}:e);
+    return tornActivityScheduler.schedule({now,war:training.activity.war,preparation:energyWarAdvice(training,now),health:training.health,rehab:training.rehab,training:training.scheduled,limit:training.returnWindow?training.returnWindow.deadline:training.activity.blocked?now:training.activity.deadline}).map(e=>/^war-dose-\d+$/.test(e.id)?{...e,items:valueItems({type:"xanax",quantity:1})}:e);
   }
   function rehabPanel(training){
     const {health,rehab,reserves}=training,fmt=tornActivityScheduler.time;
@@ -677,7 +699,7 @@ const tornCrimeGuide = (() => {
   const actionable=x=>Number.isFinite(x.at)&&x.at>=0&&!["wait","autoWait","happyReset"].includes(x.type)&&(x.type!=="train"||x.energy>0)&&(!["candy","dvd"].includes(x.type)||x.quantity>0);
   // Reconcile only future actions. Confirmed steps are immutable; missing live
   // snapshots never imply that an action happened.
-  function sessionSchedule(session,now=Date.now()){
+  function sessionSchedule(session,now=Date.now(),notBefore=now){
     const actions=session.actions,done=session.completed??{},timing=session.timing??{},st=tornGuideApi.state;
     const last=Number(session.lastConfirmed)||session.started;
     const raw=payload("bars","bars"),bridge=st.bridge;
@@ -691,7 +713,7 @@ const tornCrimeGuide = (() => {
     const rows=[];
     for(let i=0;i<actions.length;i++){
       const x=actions[i];if(i<session.index){rows.push({step:x,done:true,due:done[i]??null});continue;}
-      let due=Math.max(now,previousDue+(x.midnightRefill?0:Math.max(0,x.at-previousAt)*1000),i===session.index?session.notBefore||0:0);
+      let due=Math.max(now,notBefore,previousDue+(x.midnightRefill?0:Math.max(0,x.at-previousAt)*1000),i===session.index?session.notBefore||0:0);
       let drugWait=["xanax","ecstasy"].includes(x.type)&&drugEnd>now,energyWait=false,refillWait=false;
       if(["xanax","ecstasy"].includes(x.type))due=Math.max(due,drugEnd);
       const isBooster=["candy","dvd"].includes(x.type),unit=x.type==="candy"?timing.candyCD??1800:timing.dvdCD??21600,qty=x.quantity??1;
