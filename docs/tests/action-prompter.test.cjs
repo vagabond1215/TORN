@@ -1,0 +1,17 @@
+"use strict";
+const fs=require("node:fs"),path=require("node:path"),assert=require("node:assert/strict");
+const c=fs.readFileSync(path.join(__dirname,"..","crime-guide.js"),"utf8");
+const start=c.indexOf("  function actionSelection("),end=c.indexOf("  function actionModel(",start);
+const choose=new Function(c.slice(start,end)+"\nreturn actionSelection;")();
+const t={activity:{blocked:false,statusBlocked:false},plan:{program:{}}};
+const items=[{id:"alc",title:"Alcohol",category:"consumable",status:"ready",requiresHome:true},{id:"race",title:"Race",category:"racing",interest:"Racing",status:"review",requiresHome:true},{id:"collect",title:"Dividend",category:"collection",status:"ready"},{id:"bad",title:"Unknown",status:"unknown"}];
+const base={focus:"growth",training:t,items:[...items,items[0]],interests:["Racing"],home:true};
+assert.equal(choose(base).mode,"training");assert.equal(choose(base).actions.length,3);
+assert.equal(choose({...base,war:{active:true}}).mode,"war");
+assert.equal(choose({...base,held:true}).mode,"held");assert.ok(!choose({...base,held:true}).actions.some(x=>x.id==="alc"));
+assert.ok(!choose({...base,interests:[]}).actions.some(x=>x.id==="race"));
+const travel={rows:[{id:"api-flight",title:"Fly to Switzerland"}]};
+assert.equal(choose({...base,travel,home:false,training:{activity:{blocked:true,statusBlocked:true}}}).mode,"travel");assert.deepEqual(choose({...base,travel,home:false}).actions.map(x=>x.id),["collect"]);
+assert.equal(choose({...base,focus:"crime",interests:[]}).mode,"focus");
+assert.ok(c.includes('["consume","Actions"],["growth","Training Program"]')&&c.includes('growthCard(trainingRecommendation,prefs,!inActions)'));
+console.log("Unified action priority, secondary opportunities, duplicate refusal, interests, location and hold checks passed.");

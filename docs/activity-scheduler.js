@@ -2,7 +2,7 @@
 // TORN shared, read-only activity scheduling. All persisted dates are UTC ms.
 const tornActivityScheduler=(()=>{
   const H=3600000,D=24*H, W=7*D;
-  const defaults={preferred:2,recommended:3,restrict:5,prewar:0,travel:"standard",rehabMinutes:30,rehabSessions:1,sharedBudget:false,warReserve:0,rehabReserve:0,view:"agenda"};
+  const defaults={preferred:4,recommended:5,restrict:5,prewar:4,travel:"standard",rehabMinutes:30,rehabSessions:1,sharedBudget:false,warReserve:0,rehabReserve:0,view:"agenda"};
   const travelTimes={standard:166,airstrip:116,wlt:83,business:50};
   const kinds={training:"Training",rehab:"Rehab",travel:"Travel",war:"War",chain:"Chain",oc:"Organized crime",racing:"Racing",education:"Education",event:"Event",personal:"Personal",health:"Health",collection:"Collection"};
   const esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -14,7 +14,7 @@ const tornActivityScheduler=(()=>{
   const bounded=(n,lo,hi,fallback)=>n!=null&&Number.isFinite(Number(n))?Math.max(lo,Math.min(hi,Number(n))):fallback;
   function settings(){
     const s=read("settings",{}),p=bounded(s.preferred,0,9,defaults.preferred),r=bounded(s.recommended,p,9,Math.max(p,defaults.recommended));
-    return {...defaults,preferred:p,recommended:r,restrict:bounded(s.restrict,r,9,Math.max(r,defaults.restrict)),prewar:bounded(s.prewar,0,9,0),
+    return {...defaults,preferred:p,recommended:r,restrict:bounded(s.restrict,r,9,Math.max(r,defaults.restrict)),prewar:bounded(s.prewar,0,9,defaults.prewar),
       travel:Object.hasOwn(travelTimes,s.travel)?s.travel:defaults.travel,rehabMinutes:bounded(s.rehabMinutes,15,180,30),rehabSessions:Math.round(bounded(s.rehabSessions,1,100,1)),
       sharedBudget:s.sharedBudget===true,warReserve:bounded(s.warReserve,0,1e12,0),rehabReserve:bounded(s.rehabReserve,0,1e12,0),view:["agenda","timeline","week","month"].includes(s.view)?s.view:"agenda"};
   }
@@ -68,12 +68,12 @@ const tornActivityScheduler=(()=>{
     const relevant=iconTexts.filter(x=>/addict/i.test(x));
     const values=relevant.map(x=>x.match(/(?:reduced by|reduction of|[-−])\s*(\d+(?:\.\d+)?)\s*%/i)?.[1]).filter(x=>x!=null).map(Number);
     const penalty=!iconFresh||relevant.length&&!values.length?null:values.length?Math.max(...values):0;
-    const prewar=war&&war.phase!=="active"&&penalty!=null&&penalty>s.prewar;
-    const level=penalty==null?"unknown":penalty>=s.restrict?"restricted":penalty>=s.recommended||prewar?"recommended":penalty>=s.preferred?"preferred":"normal";
+    const prewar=war&&war.phase!=="active"&&penalty!=null&&penalty>=4&&penalty>s.prewar;
+    const level=penalty==null?"unknown":penalty>=s.restrict?"restricted":penalty>=Math.max(4,s.recommended)||prewar?"recommended":penalty>=Math.max(4,s.preferred)?"preferred":"normal";
     return {penalty,level,prewar:!!prewar,blockDrugs:level==="restricted"};
   }
   function budget(remaining,s,war,health){
-    const warReserve=s.sharedBudget&&war?s.warReserve:0,rehabReserve=s.sharedBudget&&health&&["preferred","recommended","restricted"].includes(health.level)?Math.max(s.rehabReserve,rehabEstimate(s,health)):0;
+    const warReserve=s.sharedBudget&&war?s.warReserve:0,rehabReserve=s.sharedBudget&&health&&health.penalty>=4&&["preferred","recommended","restricted"].includes(health.level)?Math.max(s.rehabReserve,rehabEstimate(s,health)):0;
     return {remaining,warReserve,rehabReserve,training:remaining==null?null:Math.max(0,remaining-warReserve-rehabReserve),shortfall:remaining!=null&&warReserve+rehabReserve>remaining};
   }
   // Historical payment amounts are estimates, not measured current AP.
@@ -119,7 +119,7 @@ const tornActivityScheduler=(()=>{
       drugClear&&["xanax","ecstasy"].includes(step.type)&&Math.max(due,now)+(step.type==="xanax"?xanaxMs:Math.max(4*H,(step.after?.drug??0)*1000))>deadline));
   }
   function rehabWindow({now=Date.now(),health,war,manual=events(),actions=[],drugReady=null,s=settings(),travelAvailable=false}={}){
-    if(!health||!["preferred","recommended","restricted"].includes(health.level)||!travelAvailable||war&&war.phase!=="upcoming")return null;
+    if(!health||!Number.isFinite(health.penalty)||health.penalty<4||!["preferred","recommended","restricted"].includes(health.level)||!travelAvailable||war&&war.phase!=="upcoming")return null;
     const duration=rehabDuration(s),end=Math.min(now+W,war?.cutoff??Infinity),estimate=rehabCostEstimate(s,health,now);
     const busy=manual.filter(x=>x.blocking&&x.end>now);
     const fits=(start,finish)=>finish<=end&&!busy.some(x=>start<x.end&&finish>x.start);
@@ -679,13 +679,14 @@ const tornActivityScheduler=(()=>{
     const iconUsable=icons&&iconStamp>0&&iconStamp<=now+1000&&now-iconStamp<=4*H&&!state.errors?.icons;
     const texts=iconUsable?Object.values(icons).map(x=>typeof x==="string"?x:[x?.title,x?.name,x?.description,x?.text].filter(Boolean).join(" ")):[];
     const penalty=iconUsable?addiction(true,texts,s).penalty:null;
-    if(normalized==="switzerland"&&(flying||abroad)&&Number.isFinite(penalty)&&penalty>0){
+    if(normalized==="switzerland"&&(flying||abroad)){
+      const needsRehab=Number.isFinite(penalty)&&penalty>=4;
       const land=flying?arrival:now,rehabAt=land+60000,returnStart=land+120000,minutes=travelTimes[s.travel];
       if(Number.isFinite(minutes)){
         const tripEnd=returnStart+Math.floor(Math.ceil(2*minutes*1.03)/2)*60000;
-        const stop={arrival:land,rehabAt,returnStart,tripEnd,reservedUntil:tripEnd,live:true,abroad,penalty,stale:stale||now-iconStamp>15*60000||state.cachedSources?.icons===true};
+        const stop={arrival:land,rehabAt,returnStart,tripEnd,reservedUntil:tripEnd,live:true,abroad,penalty,needsRehab,stale:stale||now-iconStamp>15*60000||state.cachedSources?.icons===true};
         const source="Forecast · manual actions only";
-        rows.push({id:"live-switzerland-rehab",kind:"rehab",title:"Rehab & stock up",start:rehabAt,end:rehabAt,railBar:false,railRehabStop:stop,source,stale:stop.stale},
+        rows.push({id:needsRehab?"live-switzerland-rehab":"live-switzerland-shopping",kind:needsRehab?"rehab":"travel",title:needsRehab?"Rehab & stock up":"Stock up / return",start:rehabAt,end:rehabAt,railBar:false,railRehabStop:stop,source,stale:stop.stale},
           {id:"live-switzerland-return",kind:"travel",title:"Fly to Torn",start:returnStart,end:tripEnd,railBar:true,railColor:"flight",railGuideSide:"left",source,detail:"Return estimate using configured "+s.travel+" travel mode",railReturnMode:s.travel,stale:stop.stale});
       }
     }
@@ -921,13 +922,13 @@ const tornActivityScheduler=(()=>{
       }
       if(e.railRehabStop){
         const s=e.railRehabStop;
-        return '<div class="rail-popup-heading">Rehab &amp; stock up</div><div class="rail-cooldown-detail">'+
+        return '<div class="rail-popup-heading">'+(s.needsRehab===false?"Stock up / return":"Rehab &amp; stock up")+'</div><div class="rail-cooldown-detail">'+
           '<small>'+esc(s.abroad?"Already in Switzerland":time(s.arrival)+" · Arrive in Switzerland")+'</small>'+
-          '<small>'+esc(time(s.rehabAt)+" · Rehab and purchase items")+'</small>'+
+          '<small>'+esc(time(s.rehabAt)+(s.needsRehab===false?" · Review purchases":" · Rehab and purchase items"))+'</small>'+
           '<small>'+esc(time(s.returnStart)+" · Depart for Torn")+'</small>'+
           '<small>'+esc(time(s.tripEnd)+" · Estimated return")+'</small>'+
           (s.reservedUntil>s.tripEnd?'<small>'+esc("Scheduling reservation until "+time(s.reservedUntil))+'</small>':"")+
-          (s.live?'<small>'+esc((s.stale?"Last known":"Observed")+" addiction penalty: "+s.penalty+"%. Return is estimated using your configured travel mode; verify live status.")+'</small>':"")+
+          (s.live?'<small>'+esc((Number.isFinite(s.penalty)?(s.stale?"Last known":"Observed")+" addiction penalty: "+s.penalty+"%. ":"Addiction unverified. ")+"Return is estimated using your configured travel mode; verify live status.")+'</small>':"")+
           '<small>Illustrative minute spacing only. Complete manual actions promptly; do not wait for these timestamps.</small></div>';
       }
       if(e.railBar&&e.kind==="travel"){
@@ -950,7 +951,7 @@ const tornActivityScheduler=(()=>{
     const button=(events,label,cls,style="",role="")=>{
       const id="rail-"+seq++,e=events[0],key=JSON.stringify([role,events.map(x=>[x.id,x.start,x.end])]);
       templates.push('<template data-activity-timeline-content="'+id+'">'+railPopup(events)+'</template>');
-      return '<button type="button" class="'+cls+'" style="'+style+'" data-activity-timeline-item="'+id+'" data-activity-event-key="'+esc(key)+'" aria-haspopup="dialog" aria-pressed="false" title="'+esc(events.map(x=>x.title+(x.railSteps?" · "+x.programLabel:"")+" · "+time(x.railAt??x.start)+(x.railBar&&x.end>x.start?" to "+time(x.end):"")).join("\n"))+'" aria-label="'+esc(events.map(x=>x.title+(x.railSteps?" · "+x.programLabel:"")+" · "+time(x.start)+(x.end>x.start?" to "+time(x.end):"")).join("; "))+'">'+(role==="duration"?'<span class="rail-duration-label'+(railTravelLabel(e)&&Object.keys(railFlagAssets).some(flag=>label.includes(flag))?' is-flagged':'')+'">'+railLabelHtml(label,e,false,true)+'</span>':role==="point"&&Array.isArray(e.railSteps)?'<span class="rail-cycle-line">Training</span><span class="rail-cycle-line">Cycle</span>':role==="point"&&e.rehabCash?'<span class="rail-cycle-line">'+esc(railCashLabel(e.rehabCash.cost))+'</span><span class="rail-cycle-line">for rehab</span>':role==="point"&&e.railRehabStop?'<span class="rail-cycle-line">Rehab</span><span class="rail-cycle-line">&amp; stock up</span>':railLabelHtml(label,e,role==="point"))+'</button>';
+      return '<button type="button" class="'+cls+'" style="'+style+'" data-activity-timeline-item="'+id+'" data-activity-event-key="'+esc(key)+'" aria-haspopup="dialog" aria-pressed="false" title="'+esc(events.map(x=>x.title+(x.railSteps?" · "+x.programLabel:"")+" · "+time(x.railAt??x.start)+(x.railBar&&x.end>x.start?" to "+time(x.end):"")).join("\n"))+'" aria-label="'+esc(events.map(x=>x.title+(x.railSteps?" · "+x.programLabel:"")+" · "+time(x.start)+(x.end>x.start?" to "+time(x.end):"")).join("; "))+'">'+(role==="duration"?'<span class="rail-duration-label'+(railTravelLabel(e)&&Object.keys(railFlagAssets).some(flag=>label.includes(flag))?' is-flagged':'')+'">'+railLabelHtml(label,e,false,true)+'</span>':role==="point"&&Array.isArray(e.railSteps)?'<span class="rail-cycle-line">Training</span><span class="rail-cycle-line">Cycle</span>':role==="point"&&e.rehabCash?'<span class="rail-cycle-line">'+esc(railCashLabel(e.rehabCash.cost))+'</span><span class="rail-cycle-line">for rehab</span>':role==="point"&&e.railRehabStop?(e.railRehabStop.needsRehab===false?'<span class="rail-cycle-line">Stock up</span><span class="rail-cycle-line">/ return</span>':'<span class="rail-cycle-line">Rehab</span><span class="rail-cycle-line">&amp; stock up</span>'):railLabelHtml(label,e,role==="point"))+'</button>';
     };
     let body="";
     if(view==="timeline"){

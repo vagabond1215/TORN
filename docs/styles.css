@@ -2842,3 +2842,8 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
 .rail-duration-label.is-flagged .rail-duration-text{display:block;flex:0 0 auto;line-height:10px;white-space:nowrap}
 .rail-duration-label.is-flagged .rail-destination-flag{display:block;flex:0 0 auto;width:9px;height:8px;margin:0;vertical-align:initial;object-fit:contain}
 @container (width < 9px){.rail-duration-label.is-flagged{display:none}}
+
+/* Actions and Training keep existing account preference IDs. */
+.rec-tile-grid[data-rec-priority]>[data-rec-group="consume"]{order:-4}
+.action-opportunities{display:grid;gap:.4rem;margin-top:.65rem;padding-top:.55rem;border-top:1px solid var(--border)}
+.action-opportunities>strong{font-size:.8rem;color:var(--accent)}

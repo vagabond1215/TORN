@@ -18,9 +18,9 @@ assert.equal(scheduler.limits({manual:[],now}).blocked,false);
 assert.equal(scheduler.conflicts([{step:{type:"xanax"},done:false,due:war.cutoff-7*H}],war.cutoff,now),true);
 assert.equal(scheduler.conflicts([{step:{type:"train"},done:false,due:war.cutoff-H}],war.cutoff,now),false);
 assert.equal(scheduler.conflicts([{step:{type:"xanax"},done:true,due:war.cutoff+H}],war.cutoff,now),false);
-const health=scheduler.addiction(true,["Battle stats reduced by 3% due to addiction"],scheduler.settings(),war);
-assert.equal(health.penalty,3);
-assert.equal(health.level,"recommended");
+const health=scheduler.addiction(true,["Battle stats reduced by 5% due to addiction"],scheduler.settings(),war);
+assert.equal(health.penalty,5);
+assert.equal(health.level,"restricted");
 assert.equal(scheduler.addiction(false,[],scheduler.settings()).penalty,null);
 assert.equal(scheduler.addiction(true,["Addiction penalty unknown"],scheduler.settings()).penalty,null);
 assert.equal(scheduler.addiction(true,["Reduced by 5% due to addiction"],scheduler.settings()).blockDrugs,true);
@@ -43,7 +43,7 @@ console.log("Activity scheduler regression checks passed.");
 
 const history=new Function("tornGuideApi","localStorage","tornLogGuide",source+"\nreturn tornActivityScheduler;")(api,store,{rehabHistory:()=>[{at:now-H,count:4,cost:800000,reduction:95},{at:now-24*H,count:6,cost:1200000,reduction:99},{at:now-48*H,count:5,cost:1000000,reduction:98}]});
 const estimate=history.rehabCostEstimate(history.settings(),health,now);
-assert.equal(estimate.count,5);assert.equal(estimate.rehabCost,1000000);assert.equal(estimate.cost,1054000);assert.equal(estimate.penalty,3);
+assert.equal(estimate.count,5);assert.equal(estimate.rehabCost,1000000);assert.equal(estimate.cost,1054000);assert.equal(estimate.penalty,5);
 assert.equal(history.rehabWindow({now,health,manual:[],travelAvailable:true}).cost,1054000);
 assert.equal(history.budget(3000000,{...history.settings(),sharedBudget:true},null,health).rehabReserve,1054000);
 const proposed=history.rehabWindow({now,health,manual:[],actions:[now],travelAvailable:true});
@@ -73,3 +73,6 @@ api.state.data.factionChain.chain={timeout:0,current:20,cooldown:"7200"};assert.
 api.state.data={bars:{bars:{chain:{current:20,timeout:0,cooldown:3600}}}};api.state.fetchedAt={bars:now};
 assert.equal(scheduler.externalEvents(now)[0].end,now+H);assert.equal(scheduler.externalEvents(now+6*60000).length,0);
 console.log("Active chain Agenda-only, explicit cooldown bar, freshness and contradictory/unknown payload refusal passed.");
+
+for(const p of [0,1,2,3]){const h=scheduler.addiction(true,["Reduced by "+p+"% due to addiction"],scheduler.settings(),war);assert.equal(scheduler.rehabWindow({now,health:h,manual:[],travelAvailable:true}),null);}
+const four=scheduler.addiction(true,["Reduced by 4% due to addiction"],scheduler.settings());assert.equal(four.level,"preferred");assert.ok(scheduler.rehabWindow({now,health:four,manual:[],travelAvailable:true}));

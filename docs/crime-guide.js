@@ -227,7 +227,7 @@ const tornCrimeGuide = (() => {
     });
     dialog.showModal();
   }
-  const recommendationTypes=[["restock","Restock"],["growth","Energy"],["consume","Use & Collect"],["crime","Crime"],["education","Education"],["money","Money"]];
+  const recommendationTypes=[["restock","Restock"],["consume","Actions"],["growth","Training Program"],["crime","Crime"],["education","Education"],["money","Money"]];
   let recIncomplete=true,recUniques=false,incompleteUniquesOnly=true,crimeOverride="auto";
   let recOwner=null,recEnabled=new Set(recommendationTypes.map(([id])=>id)),recExpanded=new Set();
   function loadRecFilters(){
@@ -240,7 +240,7 @@ const tornCrimeGuide = (() => {
   function excludeOwned(){try{return localStorage.getItem("torn-city-guide:growth-exclude-owned:"+String(tornGuideApi.state.identity?.id??"guest"))!=="false";}catch{return true;}}
   const recGearIcon='<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.09a2 2 0 0 1 1 1.73v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.38a2 2 0 0 0-.73-2.73l-.15-.09a2 2 0 0 1-1-1.74v-.51a2 2 0 0 1 1-1.73l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>';
   const recRefreshIcon='<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M5.5 8a7 7 0 0 1 11.6-2L20 12M4 12l2.9 6A7 7 0 0 0 18.5 16"/></svg>';
-  const recRoutes={restock:"#inventory",growth:"#stats",calendar:"#calendar",consume:"#inventory",crime:"#crime",education:"#education",money:"#stocks"};
+  const recRoutes={restock:"#inventory",growth:"#stats",calendar:"#calendar",consume:"#calendar",crime:"#crime",education:"#education",money:"#stocks"};
   const recIconButton=(label,icon,attributes="",available=true)=>'<button type="button" class="rec-header-button" aria-label="'+esc(label)+'" title="'+esc(label+(available?"":" (not configured)"))+'" '+attributes+(available?"":" disabled")+'>'+icon+'</button>';
   function energyWarSettings(){
     const defaults={mode:"scheduled",adjustment:60,lead:120};
@@ -268,13 +268,15 @@ const tornCrimeGuide = (() => {
   }
 
   function recTileStart(id,label,crimeRefreshIds=[]){
-    const settings=id==="growth"?recIconButton("Energy settings",recGearIcon,"data-growth-settings"):
+    const settings=id==="growth"?recIconButton("Training settings",recGearIcon,"data-growth-settings"):
+      id==="consume"?recIconButton("Activity settings",recGearIcon,'data-activity-settings aria-haspopup="dialog"'):
       id==="restock"?recIconButton("Restock settings (minimums)",recGearIcon,'data-restock-settings aria-haspopup="dialog"'):
       id==="crime"?recIconButton("Crime settings",recGearIcon,'data-rec-crime-settings aria-haspopup="dialog"'):
       id==="calendar"?recIconButton("Calendar settings",recGearIcon,'data-activity-settings aria-haspopup="dialog"'):
       recIconButton(label+" settings",recGearIcon,"",false);
     const refresh=id==="crime"?recIconButton("Refresh crime progress",recRefreshIcon,'data-rec-crime-load="'+crimeRefreshIds.join(",")+'"',crimeRefreshIds.length>0):
-      id==="growth"?recIconButton("Refresh Energy",recRefreshIcon,'data-growth-session="'+(loadTrainingSession()?"refresh":"war-refresh")+'"',!recoveryBusy):
+      id==="consume"?recIconButton("Refresh Actions",recRefreshIcon,"data-activity-refresh",!recoveryBusy):
+      id==="growth"?recIconButton("Refresh Training",recRefreshIcon,'data-growth-session="'+(loadTrainingSession()?"refresh":"war-refresh")+'"',!recoveryBusy):
       id==="money"?recIconButton("Refresh price history",recRefreshIcon,"data-rec-history"):
       id==="calendar"?recIconButton("Refresh Calendar",recRefreshIcon,"data-activity-refresh",!recoveryBusy):
       recIconButton("Refresh "+label,recRefreshIcon,"",false);
@@ -638,7 +640,7 @@ const tornCrimeGuide = (() => {
   }
   function growthDetails(tabs){
     const focusTab=growthTab==="collapsed"?"summary":growthTab;
-    const tabbar='<div class="growth-tabs" role="tablist" aria-label="Energy details">'+tabs.map(([id,label])=>'<button type="button" role="tab" id="growth-tab-'+id+'" aria-controls="growth-panel-'+id+'" aria-selected="'+(growthTab===id)+'" aria-expanded="'+(growthTab===id)+'" tabindex="'+(focusTab===id?"0":"-1")+'" data-growth-tab="'+id+'">'+label+'</button>').join("")+'</div>';
+    const tabbar='<div class="growth-tabs" role="tablist" aria-label="Training details">'+tabs.map(([id,label])=>'<button type="button" role="tab" id="growth-tab-'+id+'" aria-controls="growth-panel-'+id+'" aria-selected="'+(growthTab===id)+'" aria-expanded="'+(growthTab===id)+'" tabindex="'+(focusTab===id?"0":"-1")+'" data-growth-tab="'+id+'">'+label+'</button>').join("")+'</div>';
     const panels=tabs.map(([id,,body])=>'<div class="growth-tab-panel" role="tabpanel" id="growth-panel-'+id+'" aria-labelledby="growth-tab-'+id+'" '+(growthTab===id?"":"hidden")+'>'+body+'</div>').join("");
     return tabbar+panels;
   }
@@ -767,8 +769,8 @@ const tornCrimeGuide = (() => {
     const remaining=live?Math.min(wait.duration,Math.max(0,(due-Date.now())/1000-(actionAt-wait.end))):wait.duration;
     return tornTrainSequence.waitTitle(wait.reason??"")+" "+tornTctClock.formatDuration(remaining);
   }
-  function sessionSteps(session,names,fmt){
-    return sessionSchedule(session).map(({step:x,done,due},i)=>{
+  function sessionSteps(session,names,fmt,notBefore=Date.now()){
+    return sessionSchedule(session,Date.now(),notBefore).map(({step:x,done,due},i)=>{
       const waits=(x.waitsBefore??[]).map((wait,j)=>'<li class="growth-session-wait"><time></time><span data-session-wait="'+i+'" data-wait-index="'+j+'">'+
         esc(sessionWaitText(wait,due,x.at,i===session.index))+'</span></li>').join("");
       return waits+'<li data-session-row="'+i+'" class="'+(done?"growth-step-done":i===session.index?"growth-step-next":"")+'"><time data-session-time>'+esc(sessionTime(due))+'</time><span>'+(done?"✓ ":"")+esc(x.type==="train"?"Train "+session.stat:names[x.type]??x.type)+(["candy","dvd"].includes(x.type)?" × "+fmt(x.quantity):"")+(i===session.index?" · Next":"")+'</span></li>';
@@ -1112,9 +1114,9 @@ const tornCrimeGuide = (() => {
       (boosterWait?'<small>Already trained? Refresh to check for completed steps.</small>':"")+
       recoveryPanel()+'</div>';
   }
-  function replayPanel(session,fmt){
+  function replayPanel(session,fmt,notBefore=Date.now()){
     if(!session)return "";
-    const rows=sessionSchedule(session),pending=session.actions.slice(session.index),costs={};
+    const rows=sessionSchedule(session,Date.now(),notBefore),pending=session.actions.slice(session.index),costs={};
     for(const x of pending)if(["xanax","ecstasy","candy","dvd","refill"].includes(x.type))costs[x.type]=(costs[x.type]||0)+(x.quantity??1);
     return '<div class="growth-replay"><strong class="growth-accent">'+esc(session.label.startsWith("LOW#")?"Low Stat Jump Training Program":session.label)+'</strong><small>'+session.index+' / '+session.actions.length+' steps confirmed</small><small>Estimated completion: <span data-growth-finish>'+esc(sessionTime(rows.at(-1)?.due))+'</span></small><small>'+Object.entries(costs).map(([name,q])=>esc(q+" "+name)).join(" · ")+'</small><small>Cycle locked. The next program is selected after this cycle.</small></div>';
   }
@@ -1234,19 +1236,25 @@ const tornCrimeGuide = (() => {
       (session?'<p>'+esc(session.label)+' · '+esc(session.stat)+' · '+session.index+' / '+session.actions.length+' confirmed</p><small>Backup created: '+esc(sessionTime(stage.backupCreatedAt))+' · Last confirmation: '+esc(session.lastConfirmed==null?"Unknown":sessionTime(session.lastConfirmed))+' · Estimated cycle cost: '+esc(session.cycleSpend==null?"Unknown":"$"+number(session.cycleSpend))+'</small>':'<p>'+esc(stage?.error??"Recovery state unavailable")+'</p>')+
       '<p>Open Settings → Data &amp; Backup to inspect recovery evidence or release the hold without resuming.</p></div></div>';
   }
-  function growthCard(training,prefs){
+  function pausedTrainingDetails(training,session){
+    if(!session)return growthDetails([["summary","Summary",'<p class="fine-print">Training plan remains paused until readiness is verified.</p>'],["steps","Steps",'<p class="fine-print">No retained cycle.</p>'],["build","Build",'<a href="#stats">View stat build</a>']]);
+    const fmt=v=>v==null?"Unavailable":number(Math.round(v)),names={xanax:"Xanax",ecstasy:"Ecstasy",candy:"Candy",dvd:"Erotic DVD",refill:"Points refill"};
+    const resume=training.returnWindow?.at??Date.now();
+    return growthDetails([["summary","Summary",growthPlanSequence(session)+replayPanel(session,fmt,resume)+growthPeriodSummary(session.periods,fmt,session.actions.slice(0,session.index))],["steps","Steps",'<small>Conditional timing; verify readiness before acting.</small><div class="growth-execution"><ol>'+sessionSteps(session,names,fmt,resume)+'</ol></div>'],["build","Build",'<a href="#stats">View stat build and targets</a>']]);
+  }
+  function growthCard(training,prefs,showCounter=true){
     if(trainingRecoveryHeld())return recoveryHoldPanel();
     const activeSession=loadTrainingSession();
     const p=training.plan;
     let setup=growthSettings()+(prefs.weeklyBudget==null&&prefs.priority==="growth"?'<div class="growth-warning">Set a weekly training budget in Focus. <button type="button" data-growth-budget>Set budget</button></div>':"");
     warTraining=training;
     const war=energyWarAdvice(training);
-    if(war?.active&&!training.activity.statusBlocked)return '<div class="growth-card">'+setup+warCounter(war)+(activeSession?'<small>'+(war.stale?"Training session retained; verify war schedule before replanning.":"Training session held; reconciling before war preparation.")+'</small>':"")+'</div>';
-    if(training.activity.blocked)return '<div class="growth-card">'+setup+'<div class="growth-warning">Training paused · '+esc(training.activity.reason??"reserved activity")+'</div>'+(activeSession?'<small>Active session retained · '+activeSession.index+' / '+activeSession.actions.length+' steps confirmed.</small>':"")+'<a href="#calendar">View calendar</a></div>';
+    if(war?.active&&!training.activity.statusBlocked)return '<div class="growth-card">'+setup+(showCounter?warCounter(war):"")+(activeSession?'<small>'+(war.stale?"Training session retained; verify war schedule before replanning.":"Training session held; reconciling before war preparation.")+'</small>':"")+pausedTrainingDetails(training,activeSession)+'</div>';
+    if(training.activity.blocked)return '<div class="growth-card">'+setup+'<div class="growth-warning">Training paused · '+esc(training.activity.reason??"reserved activity")+'</div>'+(activeSession?'<small>Active session retained · '+activeSession.index+' / '+activeSession.actions.length+' steps confirmed.</small>':"")+'<a href="#calendar">View calendar</a>'+pausedTrainingDetails(training,activeSession)+'</div>';
     if(activeSession&&sessionDeadlineConflict(activeSession,training.activity))return '<div class="growth-card">'+setup+'<div class="growth-warning">Current cycle conflicts with '+esc(training.activity.reason??"a scheduled activity")+'. Confirming completed actions and replanning the remainder.</div>'+recoveryPanel()+'</div>';
     if(training.activity.deadline!=null)setup+='<small data-activity-cutoff="'+training.activity.deadline+'">Training cutoff: '+esc(tornActivityScheduler.time(training.activity.deadline))+' · '+esc(training.activity.reason??"activity")+'</small>';
     if(war)setup+='<small data-war-switch="'+war.first+'">Ranked war starts '+esc(new Date(war.start).toISOString().slice(0,16).replace("T"," ")+" TCT")+(war.mode?" · "+esc(war.mode):"")+'</small>';
-    if(activeSession&&!p?.stats){const fmt=v=>v==null?"Unavailable":number(Math.round(v));const names={xanax:"Xanax",ecstasy:"Ecstasy",candy:"Candy",dvd:"Erotic DVD",refill:"Points refill"};return '<div class="growth-card">'+setup+gymMembership(activeSession.gym)+sessionPanel(p??{},training,names,fmt)+growthDetails([["summary","Summary",growthPlanSequence(activeSession)+replayPanel(activeSession,fmt)+growthPeriodSummary(activeSession.periods,fmt,activeSession.actions.slice(0,activeSession.index))],["steps","Steps",'<div class="growth-execution"><ol>'+sessionSteps(activeSession,names,fmt)+'</ol></div>'],["build","Build",'<p class="fine-print">Build data unavailable. <a href="#stats">View Stats</a></p>']])+'</div>';}
+    if(activeSession&&!p?.stats){const fmt=v=>v==null?"Unavailable":number(Math.round(v));const names={xanax:"Xanax",ecstasy:"Ecstasy",candy:"Candy",dvd:"Erotic DVD",refill:"Points refill"};return '<div class="growth-card">'+setup+gymMembership(activeSession.gym)+(showCounter?sessionPanel(p??{},training,names,fmt):"")+growthDetails([["summary","Summary",growthPlanSequence(activeSession)+replayPanel(activeSession,fmt)+growthPeriodSummary(activeSession.periods,fmt,activeSession.actions.slice(0,activeSession.index))],["steps","Steps",'<div class="growth-execution"><ol>'+sessionSteps(activeSession,names,fmt)+'</ol></div>'],["build","Build",'<p class="fine-print">Build data unavailable. <a href="#stats">View Stats</a></p>']])+'</div>';}
     if(p?.needsBuild)return setup+'<div class="growth-warning">Choose a stat build before receiving training recommendations. <a href="#stats">Select build</a></div>';
     if(!p?.stats)return setup+'<p class="fine-print">'+esc(p?.detail??"Load battle stats and choose a build in Stats.")+'</p><a href="#stats">View Stats</a>';
     const prog=p.program,fmt=v=>v==null?"Unavailable":number(Math.round(v)),perc=v=>Number.isFinite(v)?v.toFixed(1)+"%":"Unavailable";
@@ -1257,7 +1265,7 @@ const tornCrimeGuide = (() => {
     if(training.educationRisk)chips.push('<span class="growth-warning">Education risk · no drugs</span>');
     const names={xanax:"Xanax",ecstasy:"Ecstasy",candy:"Candy",dvd:"Erotic DVD",train:"Train "+p.stat,refill:"Points refill",wait:"Wait",autoWait:"Wait",externalHappy:"External happiness"};
     const execution=plannedSteps(prog?.cycleExecution??prog?.execution??[],names,fmt);
-    const timer=sessionPanel(p,training,names,fmt);
+    const timer=showCounter?sessionPanel(p,training,names,fmt):"";
     const instruction=gymMembership(p.gym??activeSession?.gym);
     const build='<div class="growth-build-content"><div class="growth-row"><strong>'+esc(p.build)+'</strong><a href="#stats">View</a></div>'+stats+'<small>'+fmt(p.remaining)+' remaining to build target · '+perc(p.modifier)+' modeled gain modifier</small></div>';
     const perkChips=chips.length?'<div class="growth-perks">'+chips.join("")+'</div>':"";
@@ -1345,6 +1353,10 @@ const tornCrimeGuide = (() => {
       lastActivityState=stableKey;
       if(!activity.statusBlocked&&!activity.war?.stale&&sessionDeadlineConflict(session,activity)&&!recoveryBusy&&Date.now()>=deadlineRetryAt){void replanActivityConflict(view,session);return;}
     }else lastActivityState=null;
+    for(const el of document.querySelectorAll("[data-action-due]")){
+      const clock=el.querySelector("[data-action-clock]"),seconds=(Number(el.dataset.actionDue)-Date.now())/1000;
+      if(clock)clock.textContent=seconds>0?tornTctClock.formatDuration(seconds):"Verify arrival";
+    }
     watchTraining(view);
     updateGrowthWatchIndicator(view);
     for(const indicator of document.querySelectorAll("[data-rec-refill]")){
@@ -1439,27 +1451,89 @@ const tornCrimeGuide = (() => {
       Number.isSafeInteger(offer.cost)&&offer.cost>0&&offer.cost<=missions.credits&&
       Number.isFinite(offer.expires_at)&&offer.expires_at*1000>now);
   }
-  function useAndCollect(readyItems,stocks){
+  function collectActions(readyItems,stocks,now){
     const ready=[...readyItems];
     if(!tornGuideApi.state.errors?.missions){
       for(const book of affordableMissionBooks(payload("missions","missions"))){
-        ready.push(recItem(book.details.name,"Mission reward · "+number(book.cost)+" Mission Credits","https://www.torn.com/loader.php?sid=missions"));
+        ready.push({id:"mission:"+book.details.name,category:"collection",title:book.details.name,detail:"Mission reward · "+number(book.cost)+" Mission Credits",link:"https://www.torn.com/loader.php?sid=missions",status:"review"});
       }
     }
     for(const stock of stocks.filter(x=>x.ready===true&&x.active&&!x.passive&&x.freq>0&&x.description.trim()&&x.description!=="Benefit unavailable")
       .sort((a,b)=>a.ticker.localeCompare(b.ticker))){
-      ready.push(recItem("Collect "+stock.ticker+" dividend",stock.description,"#stocks"));
+      ready.push({id:"stock:"+stock.ticker,category:"collection",title:"Collect "+stock.ticker+" dividend",detail:stock.description,link:"#stocks",status:tornActivityScheduler.activityFresh("stocks",now,15*60000)?"ready":"review"});
     }
-    return ready.length?'<ul class="crime-recommendations rec-advice">'+ready.join("")+'</ul>':'<p class="fine-print">Nothing ready to use or collect.</p>';
+    return ready;
+  }
+  // Advisory-only action selection. No automatic game actions or new polls.
+  function actionSelection({focus,training,travel,war,items=[],interests=[],home=false,held=false}){
+    const selected=new Set(interests),unique=new Map();
+    const trip=travel?.rows.find(x=>x.id==="api-flight"||x.id==="live-flight-verify"||x.railRehabStop?.abroad);
+    const mode=held?"held":trip?"travel":war?.active&&!training.activity.statusBlocked?"war":
+      !training.activity.blocked&&(training.session||training.plan?.program)&&(training.session||focus==="growth"||selected.has("Training"))?"training":"focus";
+    for(const item of items){
+      if(!item||!item.id||unique.has(item.id)||!["ready","review"].includes(item.status))continue;
+      if(item.requiresHome&&!home||item.category==="consumable"&&held)continue;
+      if(item.interest&&!selected.has(item.interest))continue;
+      unique.set(item.id,item);
+    }
+    const rank=x=>x.status==="ready"?0:1;
+    return {mode,trip:trip??null,actions:[...unique.values()].sort((a,b)=>rank(a)-rank(b)||a.title.localeCompare(b.title))};
+  }
+  function actionModel(training,prefs,interests,items,count){
+    const now=training.now,state=tornGuideApi.state,war=energyWarAdvice(training,now),travel=tornActivityScheduler.railLiveTravel(state,now,training.settings);
+    const home=tornGuideApi.isConnected()&&!training.activity.statusBlocked&&!training.recoveryHeld;
+    const fresh=k=>tornActivityScheduler.activityFresh(k,now,5*60000);
+    const raw=payload("races","races"),raceKnown=fresh("races")&&Array.isArray(raw),race=raceKnown?raw.find(x=>["open","in_progress"].includes(x.status)):null;
+    const nextTraining=training.scheduled.find(e=>e.start>=now)?.start??Infinity;
+    const nextWar=war?.active?war.doses?.find(d=>d.at>=now)?.at??war.start:Infinity;
+    const manual=tornActivityScheduler.events().filter(e=>e.blocking&&e.end>now);
+    const nextManual=manual.length?Math.max(now,Math.min(...manual.map(e=>e.start))):Infinity;
+    const deadline=Math.min(war?.active?Infinity:training.activity.deadline??Infinity,nextTraining,nextWar,nextManual);
+    const gap=Number.isFinite(deadline)?Math.max(0,deadline-now):null;
+    const window=gap===null?"No verified next commitment":Math.floor(gap/60000)+" min before next commitment";
+    const candidates=[...items];
+    if(home&&raceKnown&&interests.includes("Racing")){
+      if(race)candidates.push({id:"race-status",category:"racing",title:race.status==="open"?"Review scheduled race":"Race in progress",detail:"Check reported race timing and any travel conflict.",link:"#racing",status:"review",requiresHome:true});
+      else if(war?.phase!=="active"&&(gap===null||gap>0))candidates.push({id:"race-review",category:"racing",title:"Review a race",detail:window+" · verify eligibility and finish time before joining.",link:"#racing",status:"review",requiresHome:true});
+    }
+    if(home&&!race&&!war?.stale&&war?.phase!=="active"&&fresh("travel")&&Number(state.identity?.level??payload("profile","profile")?.level)>=15){
+      const fit=raceKnown&&gap!==null&&gap>=tornActivityScheduler.rehabDuration(training.settings);
+      if(training.health.fresh&&training.health.penalty>=4&&(training.rehab||fit))
+        candidates.push({id:"rehab-window",category:"travel",title:"Review Switzerland rehab",detail:(training.rehab?"Proposed window "+tornActivityScheduler.time(training.rehab.start):"Estimated round trip fits next commitment")+" · verify race status, cash and return margin.",link:"#calendar",status:"review",requiresHome:true});
+      if(interests.includes("Travel")&&(gap===null||gap>=60*60000)){
+        const xanax=count("Xanax","Drug"),needed=war?.active?Math.max(0,(war.remaining??0)-xanax):null;
+        candidates.push({id:"travel-review",category:"travel",title:needed>0?"Compare Xanax restock trip":"Compare merchandise travel routes",detail:window+" · verify race status, stock, prices, carrying capacity and return time; profit not verified.",link:"https://www.torn.com/travelagency.php",status:"review",requiresHome:true,interest:"Travel"});
+      }
+    }
+    if(home&&fresh("bars")&&interests.some(x=>["Crime","OC"].includes(x))&&Number(payload("bars","bars")?.nerve?.current)>0)
+      candidates.push({id:"crime-review",category:"crime",title:"Review available crimes",detail:"Use available Nerve without consuming reserved Energy.",link:"#crime",status:"review",requiresHome:true});
+    return {...actionSelection({focus:prefs.priority,training,travel,war,items:candidates,interests,home,held:training.recoveryHeld}),war,travel,now};
+  }
+  function actionPrimary(model,training){
+    const p=training.plan,fmt=v=>v==null?"Unavailable":number(Math.round(v)),names={xanax:"Xanax",ecstasy:"Ecstasy",candy:"Candy",dvd:"Erotic DVD",refill:"Points refill"};
+    warTraining=training;
+    if(model.mode==="held")return '<div class="growth-warning">Training recovery held · inspect Settings → Data &amp; Backup.</div>';
+    if(model.mode==="war")return warCounter(model.war);
+    if(model.mode==="training"&&!sessionDeadlineConflict(training.session,training.activity))return sessionPanel(p??{},training,names,fmt);
+    if(model.mode==="travel"){
+      const trip=model.trip,stop=model.travel.rows.find(x=>x.railRehabStop),back=model.travel.rows.find(x=>x.id==="live-switzerland-return");
+      const flying=trip.id==="api-flight",due=flying?trip.end:null,status=flying?trip.title:trip.id==="live-flight-verify"?"Verify arrival":"In Switzerland";
+      const next=stop?(stop.railRehabStop.needsRehab===false?"Review purchases and return":"Rehab & stock up"):flying?"Verify arrival before acting":"Refresh travel status";
+      return '<div class="growth-next-step" '+(due!==null?'data-action-due="'+due+'"':"")+'><small>Travel · '+esc(trip.source??"Verify status")+'</small><strong class="growth-next-clock growth-stage">'+esc(status)+'</strong><strong class="growth-next-clock" data-action-clock>'+esc(due===null?"Verify":tornTctClock.formatDuration((due-model.now)/1000))+'</strong><span>Next: '+esc(next)+'</span>'+(back?'<small>Estimated return: '+esc(tornActivityScheduler.time(back.end))+'</small>':"")+'<a href="#calendar">View itinerary</a></div>';
+    }
+    return '<div class="growth-next-step"><small>Primary focus · '+esc(training.prefs.priority)+'</small><strong class="growth-stage">'+esc(training.activity.blocked?"Verify activity readiness":"Review available actions")+'</strong><small>'+esc(training.activity.blocked?training.activity.reason??"Activity is blocked":"Compatible actions are listed below; all gameplay remains manual.")+'</small></div>';
+  }
+  function actionCard(model,training){
+    return actionPrimary(model,training)+'<div class="action-opportunities"><strong>Also available / review</strong>'+(model.actions.length?'<ul class="crime-recommendations rec-advice">'+model.actions.map(x=>recItem(x.title,(x.status==="review"?"Review · ":"Ready · ")+x.detail,x.link)).join("")+'</ul>':'<p class="fine-print">No additional verified opportunities.</p>')+'</div>';
   }
   function adviceSections(count,trainingRecommendation){
     const prefs=tornRoadmap.preferences(),activities=tornRoadmap.selectedStyles(),growth=prefs.priority==="growth",completion=prefs.priority==="completion",risk=prefs.risk;
     const rows={growth:[],consume:[],crime:[],education:[],money:[]};
-    const add=(key,title,detail,link)=>rows[key].push(recItem(title,detail,link));
+    const add=(key,title,detail,link)=>rows[key].push(key==="consume"?{id:title.split(" · ")[0],category:"consumable",title,detail,link,status:"ready",requiresHome:true}:recItem(title,detail,link));
     const n=v=>v!=null&&v!==""&&Number.isFinite(Number(v))?Number(v):null;
     const {iconFresh,addictionDebuff,highAddiction,enrolled,protectedEducation,educationRisk,blockDrugs,plan}=trainingRecommendation;
     if(educationRisk){
-      const detail="Active education course · addiction-related battle-stat penalty "+Math.max(...addictionDebuff)+"%. Avoid all drugs until addiction is reduced. Course dismissal can occur at 5%; restarting loses progress.";
+      const detail="Active education course · addiction-related battle-stat penalty "+Math.max(...addictionDebuff)+"%. Avoid all drugs until addiction is reduced. Course dismissal has been reported at 5%; typical threshold around 6–7% varies with underlying addiction. Restarting loses progress.";
       add("education","Education dismissal risk",detail,"#education");
     }else if(enrolled&&highAddiction&&protectedEducation)add("education","Education protected by Restraint","The active job perk protects enrollment, but addiction still affects other gameplay; consider rehabilitation.","#education");
     const bars=payload("bars","bars"),cd=payload("cooldowns","cooldowns");
@@ -1470,23 +1544,24 @@ const tornCrimeGuide = (() => {
     // crime consumables when their shared cooldowns leave training untouched.
     const session=loadTrainingSession(),now=Date.now();
     const upcoming=session?sessionSchedule(session,now).filter(x=>!x.done).map(x=>({type:x.step.type,due:x.due})):program?(program.execution??[]).filter(actionable).map(x=>({type:x.type,due:now+x.at*1000})):[];
-    const knownPlan=!!session||!!program;
+    const warPlan=trainingRecommendation.activity.war?.phase==="stacking";
+    const knownPlan=!!session||!!program||warPlan;
     const nextBooster=upcoming.find(x=>["candy","dvd"].includes(x.type));
     const usesDrugs=upcoming.some(x=>["xanax","ecstasy"].includes(x.type));
     const crimePriority=completion||prefs.priority==="crime";
     const crimeActivity=crimePriority||activities.some(x=>["Crime","OC"].includes(x));
     const nerveRoom=nerve!=null&&n(bars?.nerve?.maximum)!=null&&nerve<n(bars.nerve.maximum);
     const cdStamp=Number(tornGuideApi.state.fetchedAt?.cooldowns||0);
-    const cooldownKnown=cdStamp>0&&!tornGuideApi.state.errors?.cooldowns;
+    const cooldownKnown=cdStamp>0&&now-cdStamp<=120000&&!tornGuideApi.state.errors?.cooldowns;
     const elapsed=Math.max(0,(now-cdStamp)/1000);
     const drugLeft=cooldownKnown&&drug!==null?Math.max(0,drug-elapsed):null;
     const boosterLeft=cooldownKnown&&booster!==null?Math.max(0,booster-elapsed):null;
     const marijuana=count("Cannabis","Drug");
-    if(!trainingRecoveryHeld()&&crimeActivity&&nerveRoom&&iconFresh&&!highAddiction&&!blockDrugs&&prefs.odRisk!=="low"&&drugLeft===0&&marijuana>0&&(crimePriority||knownPlan&&!usesDrugs)){
+    if(!warPlan&&!trainingRecommendation.activity.statusBlocked&&!trainingRecoveryHeld()&&tornActivityScheduler.activityFresh("bars",now,300000)&&tornActivityScheduler.activityFresh("inventory:Drug",now,300000)&&crimeActivity&&nerveRoom&&iconFresh&&!highAddiction&&!blockDrugs&&prefs.odRisk!=="low"&&drugLeft===0&&marijuana>0&&(crimePriority||knownPlan&&!usesDrugs)){
       add("consume","Cannabis · 1 ("+number(marijuana)+" held)",crimePriority&&usesDrugs?"Completion priority: Cannabis may delay training drugs. The locked plan will wait for the drug cooldown.":"No remaining training drug steps. Use for Nerve; normal drug cooldown is 60–90 minutes.","#crime");
     }
     const alcohol=tornGuideApi.state.inventory.Alcohol;
-    if(crimeActivity&&nerveRoom&&knownPlan&&boosterLeft!==null&&Array.isArray(alcohol)&&!tornGuideApi.state.inventoryErrors?.Alcohol){
+    if(!trainingRecommendation.activity.statusBlocked&&!trainingRecoveryHeld()&&tornActivityScheduler.activityFresh("bars",now,300000)&&tornActivityScheduler.activityFresh("inventory:Alcohol",now,300000)&&crimeActivity&&nerveRoom&&knownPlan&&boosterLeft!==null&&Array.isArray(alcohol)&&!tornGuideApi.state.inventoryErrors?.Alcohol){
       const held=alcohol.reduce((sum,x)=>sum+Math.max(0,Math.floor(n(x.amount??x.quantity)??0)),0);
       const timing=session?.timing??program?.timing??{};
       const boosterCap=Math.max(0,Number(timing.boosterCap)||86400);
@@ -1499,7 +1574,8 @@ const tornCrimeGuide = (() => {
       const window=nextBooster?Math.max(0,(nextBooster.due-now)/1000-boosterLeft):Infinity;
       // A not-yet-started plan may be started immediately; its estimated
       // preparation timing is not a guaranteed free booster window.
-      const safeWindow=!session&&nextBooster?0:window;
+      const warWindow=warPlan?Math.max(0,(trainingRecommendation.activity.war.start-now)/1000-boosterLeft):Infinity;
+      const safeWindow=Math.min(!session&&nextBooster?0:window,warWindow);
       const amount=Math.max(0,Math.min(held,Math.floor(room/unit),Math.floor(safeWindow/unit),Math.ceil(n(bars.nerve.maximum)-nerve)));
       if(amount>0)add("consume","Alcohol · up to "+number(amount),number(held)+" held · "+(nextBooster?"Cooldown clears before the next training booster at "+sessionTime(nextBooster.due):"No remaining candy or DVD steps")+" · Conservative cooldown allowance.","#crime");
     }
@@ -1549,7 +1625,9 @@ const tornCrimeGuide = (() => {
     if(bank!==null&&bank<2000000000)add("money","City bank · "+number(2000000000-bank)+" capacity remaining","Compare the available investment term and current rate before depositing.","#money");
     if(cayman>0)add("money","Cayman bank · $"+number(cayman),"Existing deposit; compare withdrawal availability with investment requirements.","#money");
     if(!options.length)add("money","Investment data unavailable","Open Stocks to load prices and holdings.","#stocks");
-    return recommendationTypes.filter(([id])=>id!=="restock"&&recEnabled.has(id)).map(([id,label])=>recTileStart(id,label,crimeRefreshIds)+(id==="growth"?growthCard(trainingRecommendation,prefs):id==="consume"?useAndCollect(rows.consume,collectionStocks):((id==="crime"?crimeFilters():id==="money"?'<div class="rec-oc-filters"><small>Public Tornsy data, no Torn key</small></div>':"")+'<ul class="crime-recommendations rec-advice">'+rows[id].join("")+'</ul>'+(id==="crime"?crimeFooter(crimeRefreshIds):"")))+recTileEnd).join("");
+    const model=actionModel(trainingRecommendation,prefs,activities,collectActions(rows.consume,collectionStocks,now),count);
+    const inActions=recEnabled.has("consume")&&["training","war"].includes(model.mode);
+    return recommendationTypes.filter(([id])=>id!=="restock"&&recEnabled.has(id)).map(([id,label])=>recTileStart(id,label,crimeRefreshIds)+(id==="growth"?growthCard(trainingRecommendation,prefs,!inActions):id==="consume"?actionCard(model,trainingRecommendation):((id==="crime"?crimeFilters():id==="money"?'<div class="rec-oc-filters"><small>Public Tornsy data, no Torn key</small></div>':"")+'<ul class="crime-recommendations rec-advice">'+rows[id].join("")+'</ul>'+(id==="crime"?crimeFooter(crimeRefreshIds):"")))+recTileEnd).join("");
   }
 
   function recommendations(){
@@ -1756,7 +1834,7 @@ const tornCrimeGuide = (() => {
     const trainingUnverified=["Drug","Booster","Candy"].filter(c=>!trainingRecommendation.inputs.sources["inventory:"+c].ready);
     const controls='<div class="rec-type-toggles" role="group" aria-label="Recommendation types">'+recommendationTypes.map(([id,label])=>'<button type="button" class="rec-oc-toggle" data-rec-type="'+id+'" aria-pressed="'+recEnabled.has(id)+'">'+esc(label)+'</button>').join("")+'</div>';
     const restock=recEnabled.has("restock")?recTileStart("restock","Restock")+tabbar+panels+(pending.length?'<p class="fine-print restock-inventory-note">Inventory unavailable: '+esc(pending.join(", "))+'</p>':"")+(trainingUnverified.length?'<p class="fine-print restock-inventory-note">Training inventory unverified: '+esc(trainingUnverified.join(", "))+'</p>':"")+recTileEnd+restockSettings(settingsCategories):"";
-    const priority=tornRoadmap.preferences().priority,first={growth:["growth","consume"],completion:["crime"],crime:["crime","consume"],networth:["money"],company:["money","education"],education:["education"]}[priority]??[];
+    const priority=tornRoadmap.preferences().priority,first=["consume",...({growth:["growth"],completion:["crime"],crime:["crime"],networth:["money"],company:["money","education"],education:["education"]}[priority]??[])];
     trainingRecommendation.calendarRows=calendarEvents(trainingRecommendation,trainingRecommendation.now);
     if(typeof tornRightRail!=="undefined")tornRightRail.setSchedule(trainingRecommendation.calendarRows,trainingRecommendation.activity.war,"home");
     return '<section class="home-recommendations" data-home-recommendations><nav class="rec-titlebar" aria-label="Recommendation filters">'+controls+'</nav>'+'<div class="rec-tile-grid" data-rec-priority="'+esc(first.join(","))+'">'+restock+adviceSections(count,trainingRecommendation)+(!recEnabled.size?'<p class="fine-print">Select recommendation types above.</p>':"")+'</div></section>';
