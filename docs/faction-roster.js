@@ -1,0 +1,95 @@
+"use strict";
+// Read-only roster. All private permission evidence and roster data are
+// kept in the coordinator's memory, never in the remembered API cache.
+const tornFactionRoster=(()=>{
+  const day=86400000;
+  function keyContext(result,owner){
+    const info=result?.info,access=info?.access,user=info?.user;
+    if(!Number.isSafeInteger(owner)||owner<=0||user?.id!==owner)throw Error("Torn key owner could not be verified");
+    if(access?.faction!==true||!Number.isSafeInteger(user.faction_id)||user.faction_id<=0)throw Error("Faction API access is not granted to this key");
+    return {owner,faction:user.faction_id};
+  }
+  function verifyNews(result){
+    const v=result?.news;
+    return !result?.error&&(Array.isArray(v)||v!==null&&typeof v==="object"&&Object.keys(v).every(k=>v[k]&&typeof v[k]==="object"));
+  }
+  function normalizeMembers(result,owner,at){
+    if(!Array.isArray(result?.members)||!result.members.length||result.members.length>1000||result._metadata?.links?.next)throw Error("Unexpected or incomplete faction roster response");
+    const ids=new Set();
+    const rows=result.members.map(x=>{
+      if(!Number.isSafeInteger(x?.id)||x.id<=0||ids.has(x.id)||typeof x.name!=="string"||!x.name.trim())throw Error("Invalid or duplicate faction member");
+      ids.add(x.id);
+      const time=x.last_action?.timestamp;
+      const last=typeof time==="number"&&Number.isSafeInteger(time)&&time>0&&time*1000<=at?time*1000:null;
+      const int=v=>Number.isSafeInteger(v)&&v>=0?v:null;
+      return {id:x.id,name:x.name,position:typeof x.position==="string"?x.position:null,level:int(x.level),tenure:int(x.days_in_faction),last,
+        activity:typeof x.last_action?.status==="string"?x.last_action.status:null,status:typeof x.status?.state==="string"?x.status.state:null,oc:typeof x.is_in_oc==="boolean"?x.is_in_oc:null};
+    });
+    if(!ids.has(owner))throw Error("Verified key owner is absent from the faction roster");
+    return rows;
+  }
+  function visible(snapshot,context,now){
+    if(!snapshot||!context||snapshot.owner!==context.owner||snapshot.faction!==context.faction||snapshot.connection!==context.connection||!Number.isFinite(now))return false;
+    return tornFactionManagementModel.capabilities(context,{management:snapshot.grant},now).management&&Array.isArray(snapshot.rows);
+  }
+  function classify(row,now,reviewHours=48,inactiveDays=7){
+    if(!Number.isFinite(row.last)||row.last<=0||row.last>now)return {flag:"unknown",age:null};
+    const age=now-row.last;
+    return {flag:age>=inactiveDays*day?"inactive":age>=reviewHours*3600000?"review":"active",age};
+  }
+  function rosterRows(rows,now,{reviewHours=48,inactiveDays=7,filter="all",query="",sort="activity"}={}){
+    const review=Number(reviewHours),inactive=Number(inactiveDays);
+    if(!Number.isFinite(review)||review<1||review>720||!Number.isFinite(inactive)||inactive<1||inactive>90||inactive*24<review)throw Error("Inactive threshold must not precede review threshold");
+    const evaluated=rows.map(x=>({...x,...classify(x,now,review,inactive)})),q=String(query).trim().toLowerCase();
+    const summary={total:evaluated.length,active:evaluated.filter(x=>x.age!==null&&x.age<day).length,review:evaluated.filter(x=>x.flag==="review").length,inactive:evaluated.filter(x=>x.flag==="inactive").length,unknown:evaluated.filter(x=>x.flag==="unknown").length};
+    const sorted=evaluated.filter(x=>(filter==="all"||x.flag===filter)&&(!q||x.name.toLowerCase().includes(q)||String(x.id).includes(q)||(x.position??"").toLowerCase().includes(q))).sort((a,b)=>{
+      if(sort==="name")return a.name.localeCompare(b.name)||a.id-b.id;
+      if(sort==="tenure")return (b.tenure??-1)-(a.tenure??-1)||a.id-b.id;
+      if(sort==="level")return (b.level??-1)-(a.level??-1)||a.id-b.id;
+      return (b.age??-1)-(a.age??-1)||a.id-b.id;
+    });
+    return {rows:sorted,summary};
+  }
+  let prefs={reviewHours:48,inactiveDays:7,filter:"all",query:"",sort:"activity"},scope=null;
+  function resetPrefs(owner){if(scope!==owner){scope=owner;prefs={reviewHours:48,inactiveDays:7,filter:"all",query:"",sort:"activity"};}}
+  const esc=x=>String(x??"Unknown").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const duration=ms=>ms===null?"Unknown":ms<60000?"<1m":ms<3600000?Math.floor(ms/60000)+"m":ms<day?Math.floor(ms/3600000)+"h "+Math.floor(ms%3600000/60000)+"m":Math.floor(ms/day)+"d "+Math.floor(ms%day/3600000)+"h";
+  function accessPanel(){
+    const state=tornGuideApi.factionAccess(),connected=tornGuideApi.isConnected();
+    const status=state.snapshot?"Verified faction API access":state.busy?"Checking faction permissions…":state.message??(connected?"Faction API access not yet checked.":"Connect your Torn account first.");
+    return '<section class="panel faction-access"><div class="panel-heading"><h2>Faction API access</h2></div><div class="panel-content"><p role="status">'+esc(status)+'</p><p class="fine-print">Checks key information and one restricted membership news response directly with Torn, then loads your own faction roster. Membership news is discarded. No data goes to Faction Ledger; no background collection or financial permissions.</p><button type="button" class="button secondary" data-faction-check '+(!connected||state.busy?'disabled':'')+'>'+(state.snapshot?"Refresh access &amp; roster":"Check faction API access")+'</button> '+(state.snapshot?'<a href="#faction-management">Open Faction Management</a>':'')+'</div></section>';
+  }
+  function render(){
+    const access=tornGuideApi.factionAccess(),snap=access.snapshot;
+    if(!snap)return '<header class="panel topic-header"><h1 id="topic-title" tabindex="-1">Faction Management</h1><p>Verified faction API access is required.</p></header><p><a href="#faction">Return to Faction to check access</a></p>';
+    resetPrefs(snap.connection);
+    const labels={active:"No inactivity flag",review:"Review activity",inactive:"Inactive",unknown:"Unknown"};
+    const {rows,summary}=rosterRows(snap.rows,Date.now(),prefs);
+    const options=(values,selected)=>values.map(([v,l])=>'<option value="'+v+'" '+(v===selected?'selected':'')+'>'+l+'</option>').join("");
+    const stat=(l,n)=>'<div><small>'+l+'</small><strong>'+n+'</strong></div>';
+    return '<header class="panel topic-header"><h1 id="topic-title" tabindex="-1">Faction Management</h1><p>Own faction #'+snap.faction+' · read-only roster</p></header>'+accessPanel()+
+      '<section class="panel faction-roster"><div class="panel-heading"><h2>Member roster</h2></div><div class="panel-content"><div class="faction-summary">'+stat("Members",summary.total)+stat("Active <24h".replace("<","&lt;"),summary.active)+stat("Review",summary.review)+stat("Inactive",summary.inactive)+stat("Unknown",summary.unknown)+'</div><p class="fine-print">Snapshot '+esc(new Date(snap.at).toISOString().slice(0,16).replace("T"," "))+' TCT. Last action is not a measure of time played or long-term activity. Growth, residence and consumable history are not loaded yet.</p>'+
+      '<form data-faction-filters class="faction-filters"><label>Search<input name="query" type="search" maxlength="100" value="'+esc(prefs.query)+'" placeholder="Name, ID or position"></label><label>Show<select name="filter">'+options([["all","All members"],["active","No inactivity flag"],["review","Review activity"],["inactive","Inactive"],["unknown","Unknown"]],prefs.filter)+'</select></label><label>Sort<select name="sort">'+options([["activity","Longest inactive first"],["name","Name"],["tenure","Tenure"],["level","Level"]],prefs.sort)+'</select></label><label>Review after (hours)<input type="number" name="reviewHours" min="1" max="720" required value="'+prefs.reviewHours+'"></label><label>Inactive after (days)<input type="number" name="inactiveDays" min="1" max="90" required value="'+prefs.inactiveDays+'"></label><button class="button secondary" type="submit">Apply filters</button><small data-faction-filter-error role="status"></small></form>'+
+      '<div class="faction-table-scroll"><table class="faction-table"><thead><tr><th>Member</th><th>Level</th><th>Position</th><th>Tenure</th><th>Last action</th><th>Status</th><th>OC</th><th>Activity review</th></tr></thead><tbody>'+
+      rows.map(x=>'<tr><td><a href="https://www.torn.com/profiles.php?XID='+x.id+'" target="_blank" rel="noopener noreferrer">'+esc(x.name)+'</a><small> #'+x.id+'</small></td><td>'+esc(x.level)+'</td><td>'+esc(x.position)+'</td><td>'+esc(x.tenure===null?null:x.tenure+"d")+'</td><td>'+esc(duration(x.age))+'<small> '+esc(x.activity)+'</small></td><td>'+esc(x.status)+'</td><td>'+esc(x.oc===null?null:x.oc?"Yes":"No")+'</td><td class="faction-flag-'+x.flag+'">'+labels[x.flag]+'</td></tr>').join("")+
+      '</tbody></table></div>'+(rows.length?'':'<p>No matching members.</p>')+'<p class="fine-print">Flags are review prompts, not disciplinary decisions. Filters are session-only. No financial operations are enabled.</p></div></section>';
+  }
+  function wire(view){
+    // The topic container is reused. Install exactly one delegated handler.
+    if(view.dataset.factionWired)return;
+    view.dataset.factionWired="1";
+    view.addEventListener("click",async e=>{
+      const btn=e.target.closest("[data-faction-check]");if(!btn||btn.disabled)return;
+      btn.disabled=true;
+      try{await tornGuideApi.checkFactionAccess();}finally{if(typeof renderRoute==="function"&&["#faction","#faction-management"].includes(location.hash))renderRoute();}
+    });
+    view.addEventListener("submit",e=>{
+      const form=e.target.closest("[data-faction-filters]");if(!form)return;
+      e.preventDefault();const snap=tornGuideApi.factionAccess().snapshot;if(!snap){renderRoute();return;}
+      const d=new FormData(form),next={query:String(d.get("query")??""),filter:String(d.get("filter")),sort:String(d.get("sort")),reviewHours:Number(d.get("reviewHours")),inactiveDays:Number(d.get("inactiveDays"))};
+      try{rosterRows(snap.rows,Date.now(),next);prefs=next;renderRoute();}catch(error){form.querySelector("[data-faction-filter-error]").textContent=String(error.message??error);}
+    });
+  }
+  return {keyContext,verifyNews,normalizeMembers,visible,classify,rosterRows,accessPanel,render,wire};
+})();
+if(typeof module!=="undefined")module.exports=tornFactionRoster;

@@ -5,6 +5,61 @@
  */
 const tornGuideApi=(()=>{
   let secret=null,remember=false,epoch=0,timer=null,inFlight=null,queued=null,batchMode="unknown";
+  let factionSnapshot=null,factionAttempt=null,factionMessage=null,factionBackoff=0,factionScopeEpoch=-1;
+  function syncFactionScope(){
+    if(factionScopeEpoch!==epoch){factionScopeEpoch=epoch;factionSnapshot=null;factionAttempt=null;factionMessage=null;factionBackoff=0;}
+  }
+  function factionAccess(at=now()){
+    syncFactionScope();
+    const profile=state.data.profile?.profile??state.data.profile;
+    const knownFaction=profile?.faction_id??profile?.faction?.id;
+    const context=factionSnapshot?{owner:state.identity?.id,faction:knownFaction??factionSnapshot.faction,connection:String(epoch)}:null;
+    if(factionSnapshot&&(!secret||!tornFactionRoster.visible(factionSnapshot,context,at))){
+      factionSnapshot=null;factionMessage="Faction access expired or changed. Check again.";
+    }
+    return {snapshot:factionSnapshot,busy:!!factionAttempt,message:factionMessage};
+  }
+  async function checkFactionAccess(){
+    syncFactionScope();
+    if(!secret||!Number.isSafeInteger(state.identity?.id))return factionAccess();
+    if(factionAttempt)return factionAttempt;
+    if(now()<factionBackoff){factionMessage="Permission check temporarily unavailable. Retry after the API backoff.";announce();return factionAccess();}
+    if(inFlight||activeRequests>0){factionMessage="Another API refresh is running. Retry when it finishes.";announce();return factionAccess();}
+    const owner=state.identity.id,key=secret,connection=String(epoch),current=()=>secret===key&&String(epoch)===connection&&state.identity?.id===owner;
+    factionSnapshot=null;factionMessage=null;
+    let attempt;
+    attempt=(async()=>{
+      try{
+        const info=await request("key/info",key);
+        if(!current())return;
+        const context=tornFactionRoster.keyContext(info,owner),profile=state.data.profile?.profile??state.data.profile,known=profile?.faction_id??profile?.faction?.id;
+        // A cached old profile cannot grant cross-faction access.
+        if(known!=null&&known!==context.faction)throw Error("Faction membership differs from the cached profile; refresh account first");
+        const news=await request("faction/news?cat=membership&limit=1",key);
+        if(!current())return;
+        if(!tornFactionRoster.verifyNews(news))throw Error("Restricted membership news response could not be verified");
+        const result=await request("faction/members",key);
+        if(!current())return;
+        const at=now(),rows=tornFactionRoster.normalizeMembers(result,owner,at);
+        const confirmed=tornFactionRoster.keyContext(await request("key/info",key),owner);
+        if(!current())return;
+        if(confirmed.faction!==context.faction)throw Error("Faction changed during permission check");
+        const latest=state.data.profile?.profile??state.data.profile,knownLatest=latest?.faction_id??latest?.faction?.id;
+        if(knownLatest!=null&&knownLatest!==context.faction)throw Error("Faction membership changed during permission check");
+        const verifiedAt=now();
+        factionSnapshot={...context,connection,at,rows,grant:{...context,connection,verified:true,at:verifiedAt,expires:verifiedAt+300000}};
+        factionMessage="Verified faction API access.";
+      }catch(error){
+        if(!current())return;
+        factionSnapshot=null;
+        factionMessage=String(error.message??error);
+        if([5,8,9,14].includes(error.tornCode)||error.httpStatus===429)factionBackoff=now()+(error.tornCode===14?86400000:600000);
+      }finally{
+        if(current()&&factionAttempt===attempt){factionAttempt=null;announce();}
+      }
+    })();
+    factionAttempt=attempt;announce();return attempt;
+  }
   const quarter=15*60*1000;
   // All Torn requests share these counters, including direct equipment/crime calls.
   let activeRequests=0,lastApiEnd=0,idleLastStart=0,idleAbort=null,idleVerifiedEpoch=-1,idleBlockedUntil=0;
@@ -43,7 +98,7 @@ const tornGuideApi=(()=>{
     stocks:["stocks","stockCatalog","itemCatalog"],
     education:["education","educationCatalog","merits","meritCatalog","stocks","stockCatalog","perks"],
     inventory:["itemCatalog"],
-    log:[], racing:[], faction:[], attacking:[], war:[], tools:[]
+    log:[], racing:[], faction:[], "faction-management":[], attacking:[], war:[], tools:[]
   };
   const state={identity:null,data:{},inventory:{},errors:{},inventoryErrors:{},
     fetchedAt:{},failedAt:{},cachedSources:{},updated:null,loading:false,cached:false,
@@ -714,7 +769,7 @@ const tornGuideApi=(()=>{
   }
   return {state,connect,refresh,loadPage,loadInventory,acceptLocalSnapshot,gearUid,readGear,loadGear,checkGearDaily,readRwMarket,loadRwMarket,readPassiveRwMarket,acceptRwSnapshot,passiveRwReport,readCrimeProgress,loadCrimeProgress,refreshCrimeProgress,crimeVersion,
     disconnect,restore,setRemember,isRemembering:()=>remember,
-    isConnected:()=>Boolean(secret),verifyBackupOwner,refreshOnResume,idleLogSession,idleLogPage,idleEligible,cancelIdleLog:()=>idleAbort?.abort(),inventoryTypes,routeName,TTL,ROUTES};
+    isConnected:()=>Boolean(secret),factionAccess,checkFactionAccess,verifyBackupOwner,refreshOnResume,idleLogSession,idleLogPage,idleEligible,cancelIdleLog:()=>idleAbort?.abort(),inventoryTypes,routeName,TTL,ROUTES};
 })();
 
 const guideSteps = [

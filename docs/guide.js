@@ -18,6 +18,7 @@ const topics = {
   merits: { title: "Merits", summary: "Honors, medals and merit progression", intro: "Find attainable awards." },
   education: { title: "Education", summary: "Courses and progress", intro: "Review your education progress and available courses." },
   stocks: { title: "Stocks", summary: "Stock holdings and benefits", intro: "Review your stock portfolio and benefit blocks." },
+  "faction-management":{title:"Faction Management",summary:"Authorized faction roster and development review",intro:"Verified faction API access required."},
   faction: {
     title: "Faction",
     summary: "Find your place in a crew",
@@ -68,6 +69,7 @@ const icons = {
   quickstart: '<path d="M4 12l5 5L20 6"/><path d="M4 4h16v16H4z"/>',
   home: '<path d="m3 10 9-7 9 7v10H3z"/><path d="M9 20v-7h6v7"/>',
   checklist: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2h6v2m-7 8 2 2 5-5m-6 8h6"/>',
+  "faction-management": '<path d="M12 22s7-3 7-10V5l-7-3-7 3v7c0 7 7 10 7 10Z"/><path d="m9 12 2 2 4-4"/>',
   faction: '<path d="M12 22s7-3 7-10V5l-7-3-7 3v7c0 7 7 10 7 10Z"/><path d="M12 8v7m-3-4h6"/>',
   stats: '<path d="M3 3v18h18M7 17v-5m5 5V8m5 9V5"/>',
   jobs: '<rect x="4" y="7" width="16" height="14" rx="2"/><path d="M9 7V4h6v3m-11 7h16"/>',
@@ -151,12 +153,15 @@ function icon(name) {
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name]}</svg>`;
 }
 
+let factionNavVisible=false;
 function renderDirectory() {
+  factionNavVisible=!!tornGuideApi.factionAccess().snapshot;
+  const visibleTopics=Object.entries(topics).filter(([id])=>id!=="faction-management"||factionNavVisible);
   document.querySelector('[data-icon="home"]').innerHTML = icon("home");
-  byId("section-nav").innerHTML = Object.entries(topics).map(([id, topic]) =>
+  byId("section-nav").innerHTML = visibleTopics.map(([id, topic]) =>
     `<a class="nav-link" href="#${id}"><span class="icon">${icon(id)}</span>${topic.title}</a>`
   ).join("");
-  byId("section-grid").innerHTML = Object.entries(topics).map(([id, topic]) =>
+  byId("section-grid").innerHTML = visibleTopics.map(([id, topic]) =>
     `<a class="section-card" href="#${id}"><span class="icon">${icon(id)}</span>
       <span><strong>${topic.title}</strong><small>${topic.summary}</small></span>
       <span class="card-arrow" aria-hidden="true">›</span></a>`
@@ -232,6 +237,7 @@ function renderTopic(route) {
   const topic = topics[route];
   const guest = '<p><a href="#profile">Open a local profile</a> to save progress in this browser.</p>';
   const view = byId("topic-view");
+  if (route === "faction-management") {view.innerHTML=tornFactionRoster.render();tornFactionRoster.wire(view);return;}
   if (route === "checklist") { view.innerHTML = tornRoadmap.render(); tornRoadmap.wire(view); return; }
   if (route === "calendar") {view.innerHTML=tornCrimeGuide.renderCalendar();tornCrimeGuide.wireCalendar(view);return;}
   if (route === "log") {view.innerHTML=tornLogGuide.render();tornLogGuide.wire(view);tornLogGuide.request();return;}
@@ -262,6 +268,7 @@ function renderTopic(route) {
         + chapter("Your notes", activeProfile ? notes : guest)}</div>`;
 
 
+  if(route==="faction"){view.innerHTML+=tornFactionRoster.accessPanel();tornFactionRoster.wire(view);}
   if (["money","war","attacking"].includes(route)) view.innerHTML += tornToolsGuide.contextLinks(route);
 
   if (route === "checklist") wireChecklist(view);
@@ -300,6 +307,7 @@ function wireNotes(route) {
 
 function renderRoute() {
   const hash = location.hash.slice(1);
+  if(factionNavVisible!==!!tornGuideApi.factionAccess().snapshot)renderDirectory();
   const route = hash === "quickstart" ? "checklist" : hash === "dashboard" ? "home" : (Object.hasOwn(topics, hash) || hash === "profile" ? hash : "home");
   const isTopic = Object.hasOwn(topics, route);
   const navRoute = isTopic ? route : "home";
@@ -439,7 +447,16 @@ function updateSyncCounter(){
   top.title=label;
   top.setAttribute("aria-label",label);
 }
+function syncFactionNavigation(){
+  const allowed=!!tornGuideApi.factionAccess().snapshot;
+  if(allowed!==factionNavVisible){
+    renderDirectory();
+    if(["#faction","#faction-management"].includes(location.hash))renderRoute();
+    else for(const link of document.querySelectorAll(".nav-link"))if(link.hash===location.hash)link.setAttribute("aria-current","page");
+  }
+}
 function updateRefreshUI(){
+  syncFactionNavigation();
   updateApiStatus();
   updateSidebarCharacter();
   tornRightRail.render(tornGuideApi.routeName());
@@ -488,7 +505,7 @@ byId("remember-active").addEventListener("change",event=>{
   renderProfile();
 });
 window.addEventListener("torn-guide-sync",updateRefreshUI);
-setInterval(()=>{updateSyncCounter();updateHomeLiveBars();tornToolsGuide.tickStatus();tornRightRail.tick();tornMeritGuide.tick();tornRoadmap.tickOngoing();tornCrimeGuide.tickGrowth();tornActivityScheduler.tickTimeline();tornLogGuide.tick();updateInventoryAges();for(const el of document.querySelectorAll("[data-edu-deadline]"))el.textContent=tornTctClock.formatDuration((Number(el.dataset.eduDeadline)-Date.now())/1000);},1000); // local UI ticks; active Energy watcher independently rate-limits read-only API checks
+setInterval(()=>{syncFactionNavigation();updateSyncCounter();updateHomeLiveBars();tornToolsGuide.tickStatus();tornRightRail.tick();tornMeritGuide.tick();tornRoadmap.tickOngoing();tornCrimeGuide.tickGrowth();tornActivityScheduler.tickTimeline();tornLogGuide.tick();updateInventoryAges();for(const el of document.querySelectorAll("[data-edu-deadline]"))el.textContent=tornTctClock.formatDuration((Number(el.dataset.eduDeadline)-Date.now())/1000);},1000); // local UI ticks; active Energy watcher independently rate-limits read-only API checks
 
 // The ellipsis is an unframed button; settings remain independent of API login.
 function syncSettingsControls(){
