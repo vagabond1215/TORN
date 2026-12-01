@@ -537,7 +537,7 @@ const tornStatPlanner = (() => {
     else if(!program)result='<p class="tc-notice">'+esc(p?.detail||"No live training sequence is currently available. Check build, account data, Focus and available budget.")+'</p>';
     else result='<h3>'+esc(t.options.naturalOnly?"Natural training":"Optimal Budget")+' · '+esc(p.stat)+'</h3><p><strong>'+esc(program.label)+'</strong> · '+nice(program.horizonSeconds/3600,2)+'h projection · '+esc(p.gym?.name||"Current gym")+(p.gym?.estimated?" (reference values)":"")+'</p>'+
       '<p>Projected gain: <strong>'+nice(program.gain)+'</strong> · Energy: '+nice(program.used)+' · Estimated cash cost: '+cash(program.cashCost)+'</p>'+
-      '<ol aria-label="Live projected training cycles">'+program.sequence.map(x=>'<li>'+esc(({natural:"Natural training",maxenergy:"Maximum Energy",mini:"Mini jump",low:"Low-stat jump",jump:"Happy jump",maxhappy:"99k Happy jump",custom:"Custom"})[x.id]||x.id)+(x.partial?" (partial)":"")+'</li>').join("")+'</ol>';
+      '<ol aria-label="Live projected training cycles">'+program.sequence.filter(x=>!x.partial).map(x=>'<li>'+esc(({natural:"Natural training",maxenergy:"Maximum Energy",mini:"Mini jump",low:"Low-stat jump",jump:"Happy jump",maxhappy:"99k Happy jump",custom:"Custom"})[x.id]||x.id)+'</li>').join("")+'</ol>';
     return '<div class="tc-live-comparison">'+details+result+'<p class="fine-print">Same rolling seven-day objective and hard deadlines as Home; projections are estimates, not confirmed actions. <a href="#home">Home Energy</a> · <a href="#calendar">Calendar</a></p></div>';
   }
   function render() {

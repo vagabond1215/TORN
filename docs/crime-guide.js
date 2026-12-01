@@ -1123,7 +1123,7 @@ const tornCrimeGuide = (() => {
   function growthPlanSequence(program){
     if(program?.source!=="optimal-budget"||!Array.isArray(program.sequence)||!program.sequence.length)return "";
     const names={natural:"Natural Training",maxenergy:"Maximum Energy",mini:"Mini Jump",low:"Low-stat Jump",jump:"Happy Jump",maxhappy:"99k Happy Jump",custom:"Custom"};
-    return '<div class="growth-optimal-plan"><strong class="growth-accent">Current weekly program:</strong><ol aria-label="Projected seven-day training cycles">'+program.sequence.map((cycle,i)=>'<li'+(i===0?' class="growth-cycle-current" aria-current="step"':"")+'>'+esc(names[cycle.id]??cycle.id)+(cycle.partial?' <small>(partial)</small>':"")+'</li>').join("")+'</ol>'+(program.deadline?'<small>'+esc("Bounded projection until "+tornActivityScheduler.time(program.deadline))+'</small>':"")+'</div>';
+    return '<div class="growth-optimal-plan"><strong class="growth-accent">Current weekly program:</strong><ol aria-label="Projected seven-day training cycles">'+program.sequence.filter(cycle=>!cycle.partial).map((cycle,i)=>'<li'+(i===0?' class="growth-cycle-current" aria-current="step"':"")+'>'+esc(names[cycle.id]??cycle.id)+'</li>').join("")+'</ol>'+(program.deadline?'<small>'+esc("Bounded projection until "+tornActivityScheduler.time(program.deadline))+'</small>':"")+'</div>';
   }
   function growthPeriodSummary(periods,fmt,confirmed){
     const estimates=tornTrainSequence.periodPurchases(periods??[1,7,28].map(days=>({days})),confirmed,{liveInputs:warTraining?.inputs,reserveXanax:warTraining?.options?.reserveXanax??0});
