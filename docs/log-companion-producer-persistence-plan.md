@@ -23,3 +23,7 @@ The legacy userscript uses synchronous GM_getValue/GM_setValue, with no proven a
 5. Only after these gates consider persistent transfer markers and UI integration. Release/eviction requires a separate reviewed policy and independently verified backup/readback, with transactional generation checks. No automatic release or gameplay automation.
 
 See [native work order](log-local-backup-native-acceptance.md#native-acceptance-isolated-producer-persistence).
+
+
+### Producer platform and transport design gate (2026-11-30)
+Verified Codex checkpoint `9df5004b` on main: 11 docs-only changes, successful Pages deployment, 50 syntax/52 regression files/5 HTML fixtures passed; native producer and Timeline acceptance recorded in the native report. Legacy capture race reproduced 18/20; protected activation remains blocked. Added [platform and transport design gate](log-companion-transport-plan.md) with documented Chrome extension-owned IndexedDB candidate, existing GM compatibility, Torn PDA native storage assessment, manual file alternative, provisional trust/consent boundary and migration/purge prerequisites. Native desktop capability probe is next; PDA installed-device evidence remains separate. No new required installation, no production manifest or runtime mutation; no credential sharing, API requests, automatic collection, acknowledgment or release. Owner proof and independently trustworthy destination evidence remain unresolved. Account V4/V5 isolated transaction work can proceed independently.
