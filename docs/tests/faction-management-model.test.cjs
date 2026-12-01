@@ -28,3 +28,19 @@ assert.throws(()=>ledgerWarPreview({...request,warStatus:{pendingWars:[{...warSt
 assert.throws(()=>ledgerWarPreview({...request,budget:{...budget,accounts:[{...budget.accounts[0],allocationBps:10001}]}}));
 assert.equal(allocate(Number.MAX_SAFE_INTEGER,[{id:"2",weight:5000},{id:"10",weight:5000}]).reduce((s,x)=>s+x.amount,0),Number.MAX_SAFE_INTEGER);
 console.log("Ledger snapshot adapter: legacy policy and numeric tie-break parity, explicit proceeds, nonmutation, faction isolation and invalid-input rejection passed.");
+
+const {warPayoutWeights}=require("../faction-management-model.js");
+const participants=[{id:10,war:{hits:10,respectMilli:50000},chain:{hits:4,respectMilli:8000},outside:{hits:2,respectMilli:3000},assists:4},{id:2,war:{hits:5,respectMilli:50000},chain:{hits:0,respectMilli:0},outside:{hits:0,respectMilli:0},assists:8}];
+const policy={mode:"hits",hitWeightsBps:{war:10000,chain:2500,outside:0},assists:{enabled:true,valueBps:5000},members:participants};
+assert.deepEqual(warPayoutWeights(policy),[{id:"10",weight:13},{id:"2",weight:9}]);
+assert.deepEqual(warPayoutWeights({...policy,assists:{enabled:false,valueBps:5000}}),[{id:"10",weight:11},{id:"2",weight:5}]);
+assert.deepEqual(warPayoutWeights({...policy,assists:{enabled:true,valueBps:2500}}),[{id:"10",weight:12},{id:"2",weight:7}]);
+assert.deepEqual(warPayoutWeights({...policy,assists:{enabled:true,valueBps:10000}}),[{id:"10",weight:15},{id:"2",weight:13}]);
+assert.deepEqual(warPayoutWeights({...policy,mode:"respect",assists:{enabled:true,valueBps:5000,respectReference:"average-war-hit"}}),[{id:"10",weight:196},{id:"2",weight:230}].map(x=>({...x,weight:x.weight/2})));
+assert.deepEqual(warPayoutWeights({...policy,mode:"respect",assists:{enabled:true,valueBps:5000,respectReference:"fixed",fixedRespectMilli:5000}}),[{id:"10",weight:31},{id:"2",weight:35}]);
+assert.throws(()=>warPayoutWeights({...policy,mode:"respect"}));
+assert.throws(()=>warPayoutWeights({...policy,members:[participants[0],participants[0]]}));
+assert.throws(()=>warPayoutWeights({...policy,members:[{...participants[0],chain:null}]}));
+assert.throws(()=>warPayoutWeights({...policy,assists:{enabled:true,valueBps:10001}}));
+assert.throws(()=>warPayoutWeights({...policy,mode:"respect",assists:{enabled:true,valueBps:5000,respectReference:"average-war-hit"},members:[{...participants[0],war:{hits:0,respectMilli:0}}]}));
+console.log("Hit/respect policies, optional assist fractions, explicit respect reference, exclusive buckets and input rejection passed.");

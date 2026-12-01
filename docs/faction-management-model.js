@@ -72,6 +72,54 @@ const tornFactionManagementModel=(()=>{
       budgets:preview.budgets.map((x,i)=>({...x,name:budgets[i].name})),
       members:preview.members.map((x,i)=>({...x,name:members[i].name,attacks:members[i].weight}))};
   }
-  return {allocate,payoutPreview,capabilities,ledgerWarPreview};
+  // Input is reconciled, mutually exclusive successful-hit buckets, not
+  // raw attack rows or official aggregate counts mixed with individual rows.
+  // respectMilli = nonnegative earned respect in thousandths; no floats.
+  // Assist value is a fraction of one full hit, never counted twice.
+  function warPayoutWeights({mode,hitWeightsBps,assists,members}){
+    if(!["hits","respect"].includes(mode)||!hitWeightsBps||!assists||typeof assists.enabled!=="boolean"||!Array.isArray(members))throw Error("Invalid war policy");
+    const categories=["war","chain","outside"],bps=(v,label)=>{const n=integer(v,label);if(n>10000n)throw Error("Percentage exceeds 100%");return n;};
+    const weights=Object.fromEntries(categories.map(k=>[k,bps(hitWeightsBps[k],k+" weight")]));
+    const assistBps=bps(assists.valueBps,"assist percentage");
+    if(mode==="respect"&&assists.enabled&&assistBps>0n&&!["average-war-hit","fixed"].includes(assists.respectReference))throw Error("Choose respect reference for assists");
+    const ids=new Set();
+    const rows=members.map(m=>{
+      if(!Number.isSafeInteger(m.id)||m.id<=0||ids.has(m.id))throw Error("Invalid or duplicate member ID");
+      ids.add(m.id);
+      const buckets=Object.fromEntries(categories.map(k=>{
+        const v=m[k];if(!v)throw Error("Missing reconciled "+k+" bucket");
+        const hits=integer(v.hits,k+" hits");
+        const respect=mode==="respect"?integer(v.respectMilli,k+" earned respect"):0n;
+        if(hits===0n&&respect>0n)throw Error("Respect without a successful hit");
+        return [k,{hits,respect}];
+      }));
+      return {id:String(m.id),buckets,assists:integer(m.assists,"assists")};
+    });
+    const paidAssists=assists.enabled&&assistBps>0n&&rows.some(m=>m.assists>0n);
+    let denominator=1n,reference=mode==="hits"?1n:0n;
+    if(mode==="respect"&&paidAssists){
+      if(assists.respectReference==="fixed"){
+        reference=integer(assists.fixedRespectMilli,"fixed respect per hit");
+        if(reference<=0n)throw Error("Fixed respect reference must be positive");
+      }else{
+        denominator=rows.reduce((s,m)=>s+m.buckets.war.hits,0n);
+        reference=rows.reduce((s,m)=>s+m.buckets.war.respect,0n);
+        if(denominator<=0n||reference<=0n||weights.war===0n)throw Error("No eligible war hit respect reference");
+      }
+    }
+    const scored=rows.map(m=>{
+      const base=categories.reduce((s,k)=>s+m.buckets[k][mode==="hits"?"hits":"respect"]*weights[k],0n)*denominator;
+      const assist=assists.enabled?m.assists*assistBps*reference:0n;
+      return {id:m.id,score:base+assist};
+    });
+    // Reduce rational integer weights by GCD, then verify safe conversion.
+    const gcd=(a,b)=>{while(b){const t=a%b;a=b;b=t;}return a;};
+    const divisor=scored.reduce((g,m)=>gcd(g,m.score),0n)||1n;
+    return scored.map(m=>{
+      const w=m.score/divisor;if(w>BigInt(Number.MAX_SAFE_INTEGER))throw Error("Weight exceeds safe integer range");
+      return {id:m.id,weight:Number(w)};
+    });
+  }
+  return {allocate,payoutPreview,capabilities,ledgerWarPreview,warPayoutWeights};
 })();
 if(typeof module!=="undefined")module.exports=tornFactionManagementModel;
