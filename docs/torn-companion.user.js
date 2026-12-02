@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn City Guide - Passive Visible Status Bridge
 // @namespace    https://vagabond1215.github.io/TORN/
-// @version      2.9.1
+// @version      2.9.2
 // @description  Synchronize visible status bars, ranked market observations and opted-in personal activity logs locally; archive visible own-faction news locally when identity is verifiable. Read-only, no API key or network calls.
 // @match        https://www.torn.com/*
 // @match        https://torn.com/*
@@ -86,7 +86,7 @@
   if(window.top!==window)return;
   if(isGuide){
     // Version-only handshake: no player identity, account data or API requests.
-    const announceVersion=()=>window.dispatchEvent(new CustomEvent("torn-guide-companion-version",{detail:JSON.stringify({version:"2.9.1"})}));
+    const announceVersion=()=>window.dispatchEvent(new CustomEvent("torn-guide-companion-version",{detail:JSON.stringify({version:"2.9.2"})}));
     window.addEventListener("torn-guide-request-companion-version",announceVersion);
     announceVersion();
     let requestedLogOwner=null;
@@ -95,7 +95,7 @@
       const stored=GM_getValue(logPrefix+"rows:"+requestedLogOwner,null);
       const packet=stored?.playerId===requestedLogOwner?stored:null;
       window.dispatchEvent(new CustomEvent("torn-guide-log-snapshot",{detail:JSON.stringify({
-        version:1,playerId:requestedLogOwner,companionVersion:"2.9.1",capturedAt:packet?.capturedAt??null,
+        version:1,playerId:requestedLogOwner,companionVersion:"2.9.2",capturedAt:packet?.capturedAt??null,
         matched:packet?.matched??0,skipped:packet?.skipped??0,rows:Array.isArray(packet?.rows)?packet.rows.slice(0,logLimit):[]
       })}));
     }
@@ -143,10 +143,10 @@
       const meta=GM_getValue(archiveMeta,null);
       if(!meta?.buckets){
         const packet=GM_getValue(marketKey,null);
-        window.dispatchEvent(new CustomEvent("torn-guide-rw-snapshot",{detail:JSON.stringify({...((packet?.version===1&&Array.isArray(packet.rows))?packet:{version:1,rows:[]}),companionVersion:"2.9.1",bridgeAt:Date.now()})}));
+        window.dispatchEvent(new CustomEvent("torn-guide-rw-snapshot",{detail:JSON.stringify({...((packet?.version===1&&Array.isArray(packet.rows))?packet:{version:1,rows:[]}),companionVersion:"2.9.2",bridgeAt:Date.now()})}));
         return;
       }
-      window.dispatchEvent(new CustomEvent("torn-guide-rw-snapshot",{detail:JSON.stringify({version:2,kind:"meta",diagnostic:meta.diagnostic,companionVersion:"2.9.1",bridgeAt:Date.now(),buckets:meta.buckets})}));
+      window.dispatchEvent(new CustomEvent("torn-guide-rw-snapshot",{detail:JSON.stringify({version:2,kind:"meta",diagnostic:meta.diagnostic,companionVersion:"2.9.2",bridgeAt:Date.now(),buckets:meta.buckets})}));
       if(transferTimer!==null)clearTimeout(transferTimer);
       const pending=Object.entries(meta.buckets).filter(([id,rev])=>force||sent.get(id)!==rev);
       const next=()=>{
@@ -579,6 +579,7 @@
     const ids=new Set();
     const add=value=>{if(/^[1-9]\d{0,12}$/.test(String(value??""))&&Number.isSafeInteger(Number(value)))ids.add(Number(value));};
     if(root&&visible(root))add(root.getAttribute("data-faction-id"));
+    if(forumId===-1)return null;
     add(forumId);
     if(sidebar&&visible(sidebar))for(const link of sidebar.querySelectorAll("a[href]")){
       if(!visible(link)||!/^faction(?:\s*:.*)?$/i.test(String(link.innerText??"").trim()))continue;
@@ -593,14 +594,22 @@
   }
   // Only visible own-faction navigation, never faction IDs in news stories.
   function factionForumId(root,visible){
-    if(!root||!visible(root))return null;
+    if(!root)return null;
     const ids=new Set();
     for(const link of root.querySelectorAll("a[href]")){
-      if(!visible(link)||String(link.innerText??"").trim()!=="Forum")continue;
-      const match=String(link.getAttribute("href")??"").match(/^(?:https:\/\/(?:www\.)?torn\.com)?\/forums\.php#!?p=forums&f=999&b=1&a=([1-9]\d{0,12})$/);
-      if(match)ids.add(Number(match[1]));
+      if(!visible(link)||String(link.innerText??link.textContent??"").replace(/\s+/g," ").trim()!=="Forum")continue;
+      const match=String(link.getAttribute("href")??"").match(/^(?:https:\/\/(?:www\.)?torn\.com\/|\/)?forums\.php#!?\/?(.+)$/);
+      if(!match)continue;
+      const params=Object.create(null);
+      let valid=true;
+      for(const part of match[1].split("&")){
+        const pair=part.split("=");
+        if(pair.length!==2||Object.hasOwn(params,pair[0])){valid=false;break;}
+        params[pair[0]]=pair[1];
+      }
+      if(valid&&params.p==="forums"&&params.f==="999"&&/^[1-9]\d{0,12}$/.test(params.a??""))ids.add(Number(params.a));
     }
-    return ids.size===1?[...ids][0]:null;
+    return ids.size===1?[...ids][0]:ids.size>1?-1:null;
   }
   function factionNewsRoot(doc,visible){
     const labels=["Main News","Attacking","Funds","Armory","Crimes","Membership"];
@@ -610,8 +619,7 @@
         if(!visible(el))continue;
         const names=new Set(Array.from(el.querySelectorAll("button")).filter(visible).map(b=>String(b.innerText??"").trim()));
         if(!labels.every(x=>names.has(x)))continue;
-        const leave=Array.from(el.querySelectorAll("a[href]")).some(a=>visible(a)&&String(a.innerText??"").trim()==="Leave Faction"&&/^(?:https:\/\/(?:www\.)?torn\.com)?\/factions\.php\?step=quit$/.test(a.getAttribute("href")??""));
-        if(leave&&factionForumId(el,visible))return el;
+        if(Array.from(el.querySelectorAll('button[aria-label="Copy info"]')).some(visible))return el;
       }
     }
     return null;
@@ -663,11 +671,16 @@
   const factionPreviewPanel="torn-guide-faction-preview";
   let factionTimer=null;
   function factionRoot(){return factionNewsRoot(document,rendered)??document.querySelector("#factions");}
+  function factionNavigationId(doc,visible){
+    // The own-page header may be a sibling of the news panel.
+    const leave=Array.from(doc.querySelectorAll("a[href]")).some(a=>visible(a)&&String(a.innerText??"").trim()==="Leave Faction"&&/^(?:https:\/\/(?:www\.)?torn\.com\/|\/)?factions\.php\?step=quit$/.test(a.getAttribute("href")??""));
+    return leave?factionForumId(doc,visible):null;
+  }
   function factionScope(){
     if(!active())return null;
     const category=factionPreviewRoute(location),playerId=extractOwnId(),root=factionRoot();
     if(!category||!playerId||!root)return null;
-    const factionId=factionPageId(root,document.querySelector("#sidebar")??document.querySelector("#sidebar-wrapper"),rendered,factionForumId(root,rendered));
+    const factionId=factionPageId(root,document.querySelector("#sidebar")??document.querySelector("#sidebar-wrapper"),rendered,factionNavigationId(document,rendered));
     return factionId?{playerId,factionId,channel:category==="main_news"?"main":category,root}:null;
   }
   function publishFaction(manual=false){
@@ -710,9 +723,10 @@
         GM_setValue(factionLogSignal,{playerId:live.playerId,factionId:live.factionId,channel:live.channel,at:Date.now()});
         panel.querySelector("[data-faction-preview-result]").textContent="Channel cleared.";
       });
+      for(const button of panel.querySelectorAll("button"))button.style.cssText="color:inherit;background:transparent;border:1px solid #777;border-radius:3px;padding:3px 7px";
       root.parentElement.insertBefore(panel,root);
     }
-    if(scope)publishFaction();else {const status=panel.querySelector("[data-faction-preview-result]");if(!status.textContent)status.textContent=factionRoot()?"Faction identity not verified; manual preview only.":"Faction news container not verified; manual preview only.";}
+    if(scope)publishFaction();else {const status=panel.querySelector("[data-faction-preview-result]");if(!status.textContent)status.textContent=factionRoot()?"Faction identity not verified · Forum ID: "+(factionNavigationId(document,rendered)===-1?"conflicting":factionNavigationId(document,rendered)??"not found")+" · manual preview only.":"Faction news container not verified; manual preview only.";}
   }
   function scheduleFaction(){
     if(!factionPreviewRoute(location)){document.getElementById(factionPreviewPanel)?.remove();return;}
