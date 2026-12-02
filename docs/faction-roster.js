@@ -67,18 +67,19 @@ const tornFactionRoster=(()=>{
   function refreshStatus(){
     const state=tornGuideApi.factionAccess();
     for(const el of document.querySelectorAll("[data-faction-access-status]")){const value=accessStatus();if(el.textContent!==value)el.textContent=value;}
-    for(const el of document.querySelectorAll("[data-faction-check]"))el.disabled=!tornGuideApi.isConnected()||state.busy;
+    for(const el of document.querySelectorAll("[data-faction-check]")){el.disabled=!tornGuideApi.isConnected()||state.busy;el.setAttribute("aria-busy",String(!!state.busy));}
   }
-  function renderSection(){
+  function renderSection(header=null){
     const snap=tornGuideApi.factionAccess().snapshot;
     if(!snap)return "";
-    if(!Array.isArray(snap.rows))return '<section class="panel"><div class="panel-heading"><h2>Member roster</h2></div><div class="panel-content"><p>Loading roster…</p></div></section>';
+    const heading=header?header():'<div class="panel-heading"><h2>Member roster</h2></div>';
+    if(!Array.isArray(snap.rows))return '<section class="panel faction-roster">'+heading+'<div class="panel-content"><p>Loading roster…</p></div></section>';
     resetPrefs(snap.connection);
     const labels={active:"No inactivity flag",review:"Review activity",inactive:"Inactive",unknown:"Unknown"};
     const {rows,summary}=rosterRows(snap.rows,Date.now(),prefs);
     const options=(values,selected)=>values.map(([v,l])=>'<option value="'+v+'" '+(v===selected?'selected':'')+'>'+l+'</option>').join("");
     const stat=(l,n)=>'<div><small>'+l+'</small><strong>'+n+'</strong></div>';
-    return '<section class="panel faction-roster"><div class="panel-heading"><h2>Member roster</h2></div><div class="panel-content"><div class="faction-summary">'+stat("Members",summary.total)+stat("Active <24h".replace("<","&lt;"),summary.active)+stat("Review",summary.review)+stat("Inactive",summary.inactive)+stat("Unknown",summary.unknown)+'</div><p class="fine-print">Snapshot '+esc(new Date(snap.at).toISOString().slice(0,16).replace("T"," "))+' TCT. Last action is not a measure of time played or long-term activity. Growth, residence and consumable history are not loaded yet.</p>'+
+    return '<section class="panel faction-roster">'+heading+'<div class="panel-content"><div class="faction-summary">'+stat("Members",summary.total)+stat("Active <24h".replace("<","&lt;"),summary.active)+stat("Review",summary.review)+stat("Inactive",summary.inactive)+stat("Unknown",summary.unknown)+'</div><p class="fine-print">Snapshot '+esc(new Date(snap.at).toISOString().slice(0,16).replace("T"," "))+' TCT. Last action is not a measure of time played or long-term activity. Growth, residence and consumable history are not loaded yet.</p>'+
       '<form data-faction-filters class="faction-filters"><label>Search<input name="query" type="search" maxlength="100" value="'+esc(prefs.query)+'" placeholder="Name, ID or position"></label><label>Show<select name="filter">'+options([["all","All members"],["active","No inactivity flag"],["review","Review activity"],["inactive","Inactive"],["unknown","Unknown"]],prefs.filter)+'</select></label><label>Sort<select name="sort">'+options([["activity","Longest inactive first"],["name","Name"],["tenure","Tenure"],["level","Level"]],prefs.sort)+'</select></label><label>Review after (hours)<input type="number" name="reviewHours" min="1" max="720" required value="'+prefs.reviewHours+'"></label><label>Inactive after (days)<input type="number" name="inactiveDays" min="1" max="90" required value="'+prefs.inactiveDays+'"></label><button class="button secondary" type="submit">Apply filters</button><small data-faction-filter-error role="status"></small></form>'+
       '<div class="faction-table-scroll"><table class="faction-table"><thead><tr><th>Member</th><th>Level</th><th>Position</th><th>Tenure</th><th>Last action</th><th>Status</th><th>OC</th><th>Activity review</th></tr></thead><tbody>'+
       rows.map(x=>'<tr><td><a href="https://www.torn.com/profiles.php?XID='+x.id+'" target="_blank" rel="noopener noreferrer">'+esc(x.name)+'</a><small> #'+x.id+'</small></td><td>'+esc(x.level)+'</td><td>'+esc(x.position)+'</td><td>'+esc(x.tenure===null?null:x.tenure+"d")+'</td><td>'+esc(duration(x.age))+'<small> '+esc(x.activity)+'</small></td><td>'+esc(x.status)+'</td><td>'+esc(x.oc===null?null:x.oc?"Yes":"No")+'</td><td class="faction-flag-'+x.flag+'">'+labels[x.flag]+'</td></tr>').join("")+
@@ -91,7 +92,7 @@ const tornFactionRoster=(()=>{
     view.dataset.factionWired="1";
     view.addEventListener("click",async e=>{
       const btn=e.target.closest("[data-faction-check]");if(!btn||btn.disabled)return;
-      btn.disabled=true;
+      btn.disabled=true;btn.setAttribute("aria-busy","true");
       try{await tornGuideApi.checkFactionAccess();}finally{if(typeof renderRoute==="function"&&["#faction","#faction-management"].includes(location.hash))renderRoute();}
     });
     view.addEventListener("submit",e=>{

@@ -285,10 +285,11 @@ const tornWarSettlementUi=(()=>{
  }
  function replace(sel,fn){const el=mounted()?.querySelector(sel);if(el)el.innerHTML=fn();}
  function paint(){const v0=mounted(),choices=JSON.stringify(M.adjustmentRecipients(roster()));if(v0&&v0.dataset.warRecipientRoster!==choices&&!v0.querySelector("[data-war-finance]")?.contains(document.activeElement)){v0.dataset.warRecipientRoster=choices;paintFinance();}replace("[data-war-values]",values);replace("[data-war-totals]",metrics);paintAllocation();const sale=v0?.querySelector("[data-war-sale-breakdown]");if(sale)sale.innerHTML=marketMarkup();replace("[data-war-members]",members);replace("[data-war-verify-status]",verificationBar);const v=mounted(),detail=v?.querySelector("[data-war-diagnostics]");if(detail&&detailsOpen&&!detail.contains(document.activeElement))detail.innerHTML=diagnostics();const adj=v?.querySelector("[data-war-adj-total]");if(adj)adj.textContent=money(adjTotal());}
- function paintSelect(){replace("[data-war-selector]",selector);}
+ function refreshStatus(){const b=mounted()?.querySelector(".faction-management-refresh[data-war-refresh]");if(b){b.disabled=busy;b.setAttribute("aria-busy",String(busy));}}
+ function paintSelect(){replace("[data-war-selector]",selector);refreshStatus();}
  function paintFinance(){replace("[data-war-finance]",financial);}
  function paintDetails(){replace("[data-war-diagnostics]",diagnostics);}
- function render(){if(!sync())return "";seedLocal();restoreSale();return '<section class="panel war-payout" data-war-workspace><div class="panel-heading"><h2>War Payout</h2></div><div class="panel-content war-body"><div data-war-selector>'+selector()+'</div><div data-war-values>'+values()+'</div><div data-war-finance>'+financial()+'</div><div data-war-totals>'+metrics()+'</div><div data-war-allocation>'+allocationPanel()+'</div><div data-war-content><div data-war-verify-status>'+verificationBar()+'</div><div data-war-members>'+members()+'</div></div><details data-war-details '+(detailsOpen?"open":"")+'><summary>Collection details</summary><div data-war-diagnostics>'+(detailsOpen?diagnostics():"")+'</div></details></div></section>';}
+ function render(header=null){if(!sync())return "";seedLocal();restoreSale();return '<section class="panel war-payout" data-war-workspace>'+(header?header("",busy):'<div class="panel-heading"><h2>War Payout</h2></div>')+'<div class="panel-content war-body"><div data-war-selector>'+selector()+'</div><div data-war-values>'+values()+'</div><div data-war-finance>'+financial()+'</div><div data-war-totals>'+metrics()+'</div><div data-war-allocation>'+allocationPanel()+'</div><div data-war-content><div data-war-verify-status>'+verificationBar()+'</div><div data-war-members>'+members()+'</div></div><details data-war-details '+(detailsOpen?"open":"")+'><summary>Collection details</summary><div data-war-diagnostics>'+(detailsOpen?diagnostics():"")+'</div></details></div></section>';}
  function readLocal(){
   const snap=sync();if(!snap||!mounted()||document.visibilityState!=="visible")return;
   localNext=Date.now()+10000;
@@ -298,7 +299,7 @@ const tornWarSettlementUi=(()=>{
  window.addEventListener("torn-guide-faction-log-snapshot",e=>{if(!sync()||!request||!mounted())return;let p;try{p=typeof e.detail==="string"?JSON.parse(e.detail):e.detail;}catch{return;}const result=tornFactionLog.validateCompanion(p,request);if(result){if(request.channel==="main"){mainLocal=result;if(!busy){mergeHistory();paintSelect();}}else local=result;paint();}});
  async function task(job,apply,optional=false){
   const snap=sync();if(!snap||busy||!mounted())return;
-  const token=seq;busy=true;next=Date.now()+(fast?4000:10000);
+  const token=seq;busy=true;refreshStatus();next=Date.now()+(fast?4000:10000);
   try{
    let r=null,hit=false;const persist=job.kind!=="stock"&&cacheScope()!==null;
    if(persist&&!(job.kind==="history"&&forceHistory)){
@@ -322,7 +323,7 @@ const tornWarSettlementUi=(()=>{
  // Independent local hydration; no API coordinator, freshness wait, or rate-limit slot.
  async function restoreIndex(){
   const snap=cacheScope();if(!snap||busy||!mounted())return;
-  const token=seq;busy=true;
+  const token=seq;busy=true;refreshStatus();
   try{
    const index=await tornFactionDataCache.getHistory(snap,M);
    if(token!==seq||!cacheScope()||token!==seq||!mounted())return;
@@ -340,7 +341,7 @@ const tornWarSettlementUi=(()=>{
  async function restoreSelected(c){
   const snap=cacheScope();if(!snap||busy||!mounted()||c.local||c.end===null)return;
   const token=seq,id=selected,still=()=>token===seq&&selected===id&&!!cacheScope()&&token===seq&&!!mounted();
-  busy=true;status="Restoring saved war records…";paint();
+  busy=true;refreshStatus();status="Restoring saved war records…";paint();
   try{
    const r=await tornFactionDataCache.getWar(snap,{kind:"report",warId:c.id});
    if(!still())return;

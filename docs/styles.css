@@ -3105,3 +3105,15 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
 .war-summary-row strong{font-size:.94rem;line-height:1.25}
 @container(max-width:650px){.war-summary-finance{grid-template-columns:repeat(2,minmax(0,1fr))}.war-summary-combat{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @container(max-width:360px){.war-summary-combat{grid-template-columns:repeat(2,minmax(0,1fr))}.war-summary-row strong{font-size:.85rem}}
+
+/* Faction tabs are the active section's actual panel heading. */
+.layout>main:has(>#topic-view:not([hidden])>.faction-management-docked){padding-top:0}
+#topic-view>.faction-management-docked>.panel{margin:0;border-top:0;border-radius:0 0 6px 6px}
+#topic-view .faction-management-titlebar{display:flex;align-items:stretch;justify-content:space-between;gap:0;padding:0;border-radius:0;min-height:var(--guide-bar-height);background:var(--raised);flex-wrap:wrap}
+#topic-view .faction-management-titlebar .faction-management-nav{flex:1 1 auto;min-width:0;display:flex;align-items:stretch;gap:0;margin:0;overflow:visible}
+#topic-view .faction-management-titlebar [data-faction-section]{flex:0 1 auto;min-width:0;min-height:var(--guide-bar-height);padding:.3rem .85rem;white-space:nowrap}
+#topic-view .faction-management-actions{display:flex;align-items:center;justify-content:flex-end;gap:.4rem;margin-left:auto;padding:0 .25rem;min-width:0}
+#topic-view .faction-management-actions .faction-management-refresh{margin:0;width:var(--guide-bar-height);height:var(--guide-bar-height)}
+#topic-view .faction-management-actions .ledger-player-search{margin:0;flex:1 1 8rem;max-width:12rem;min-width:0}
+#topic-view .faction-management-actions .ledger-player-age{font-size:.72rem}
+@media(max-width:560px){#topic-view .faction-management-titlebar [data-faction-section]{flex:1 1 auto;padding:.25rem .4rem;font-size:.73rem}#topic-view .faction-management-actions{flex:1 1 auto}}
