@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn City Guide - Passive Visible Status Bridge
 // @namespace    https://vagabond1215.github.io/TORN/
-// @version      2.9.5
+// @version      2.9.6
 // @description  Synchronize visible status bars, ranked market observations and opted-in personal activity logs locally; archive visible own-faction news locally when identity is verifiable. Read-only, no API key or network calls.
 // @match        https://www.torn.com/*
 // @match        https://torn.com/*
@@ -86,7 +86,7 @@
   if(window.top!==window)return;
   if(isGuide){
     // Version-only handshake: no player identity, account data or API requests.
-    const announceVersion=()=>window.dispatchEvent(new CustomEvent("torn-guide-companion-version",{detail:JSON.stringify({version:"2.9.5"})}));
+    const announceVersion=()=>window.dispatchEvent(new CustomEvent("torn-guide-companion-version",{detail:JSON.stringify({version:"2.9.6"})}));
     window.addEventListener("torn-guide-request-companion-version",announceVersion);
     announceVersion();
     let requestedLogOwner=null;
@@ -95,7 +95,7 @@
       const stored=GM_getValue(logPrefix+"rows:"+requestedLogOwner,null);
       const packet=stored?.playerId===requestedLogOwner?stored:null;
       window.dispatchEvent(new CustomEvent("torn-guide-log-snapshot",{detail:JSON.stringify({
-        version:1,playerId:requestedLogOwner,companionVersion:"2.9.5",capturedAt:packet?.capturedAt??null,
+        version:1,playerId:requestedLogOwner,companionVersion:"2.9.6",capturedAt:packet?.capturedAt??null,
         matched:packet?.matched??0,skipped:packet?.skipped??0,rows:Array.isArray(packet?.rows)?packet.rows.slice(0,logLimit):[]
       })}));
     }
@@ -109,23 +109,24 @@
     window.addEventListener("hashchange",()=>{if(location.hash!=="#log")requestedLogOwner=null;});
     window.addEventListener("torn-guide-stop-log",()=>{requestedLogOwner=null;});
     let requestedFaction=null;
+    const factionReadRoute=channel=>location.hash==="#faction"||location.hash==="#faction-management"&&channel==="armory";
     function shareFaction(){
-      if(location.hash!=="#faction"||document.visibilityState!=="visible"||!requestedFaction)return;
+      if(!requestedFaction||!factionReadRoute(requestedFaction.channel)||location.hash!==requestedFaction.route||document.visibilityState!=="visible")return;
       const {playerId,factionId,channel,requestId}=requestedFaction;
       const stored=GM_getValue(factionLogPrefix+"rows:"+playerId+":"+factionId+":"+channel,null);
       const packet=stored?.playerId===playerId&&stored.factionId===factionId&&stored.channel===channel?stored:null;
       window.dispatchEvent(new CustomEvent("torn-guide-faction-log-snapshot",{detail:JSON.stringify({version:1,playerId,factionId,channel,requestId,capturedAt:packet?.capturedAt??null,rows:Array.isArray(packet?.rows)?packet.rows.slice(0,factionLogLimit):[]})}));
     }
     window.addEventListener("torn-guide-request-faction-log",e=>{
-      if(location.hash!=="#faction"||document.visibilityState!=="visible")return;
       const d=e.detail;
+      if(!factionReadRoute(d?.channel)||document.visibilityState!=="visible")return;
       if(!Number.isSafeInteger(d?.playerId)||d.playerId<=0||!Number.isSafeInteger(d.factionId)||d.factionId<=0||!["main","attacking","funds","armory","crimes","membership"].includes(d.channel)||typeof d.requestId!=="string"||d.requestId.length>120)return;
-      requestedFaction={playerId:d.playerId,factionId:d.factionId,channel:d.channel,requestId:d.requestId};shareFaction();
+      requestedFaction={playerId:d.playerId,factionId:d.factionId,channel:d.channel,requestId:d.requestId,route:location.hash};shareFaction();
     });
     GM_addValueChangeListener(factionLogSignal,()=>shareFaction());
     window.addEventListener("focus",shareFaction);
     document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")shareFaction();});
-    window.addEventListener("hashchange",()=>{if(location.hash!=="#faction")requestedFaction=null;});
+    window.addEventListener("hashchange",()=>{if(requestedFaction&&location.hash!==requestedFaction.route)requestedFaction=null;});
     window.addEventListener("torn-guide-stop-faction-log",()=>{requestedFaction=null;});
     const share=()=>{
       const packet=GM_getValue(key,null);
@@ -143,10 +144,10 @@
       const meta=GM_getValue(archiveMeta,null);
       if(!meta?.buckets){
         const packet=GM_getValue(marketKey,null);
-        window.dispatchEvent(new CustomEvent("torn-guide-rw-snapshot",{detail:JSON.stringify({...((packet?.version===1&&Array.isArray(packet.rows))?packet:{version:1,rows:[]}),companionVersion:"2.9.5",bridgeAt:Date.now()})}));
+        window.dispatchEvent(new CustomEvent("torn-guide-rw-snapshot",{detail:JSON.stringify({...((packet?.version===1&&Array.isArray(packet.rows))?packet:{version:1,rows:[]}),companionVersion:"2.9.6",bridgeAt:Date.now()})}));
         return;
       }
-      window.dispatchEvent(new CustomEvent("torn-guide-rw-snapshot",{detail:JSON.stringify({version:2,kind:"meta",diagnostic:meta.diagnostic,companionVersion:"2.9.5",bridgeAt:Date.now(),buckets:meta.buckets})}));
+      window.dispatchEvent(new CustomEvent("torn-guide-rw-snapshot",{detail:JSON.stringify({version:2,kind:"meta",diagnostic:meta.diagnostic,companionVersion:"2.9.6",bridgeAt:Date.now(),buckets:meta.buckets})}));
       if(transferTimer!==null)clearTimeout(transferTimer);
       const pending=Object.entries(meta.buckets).filter(([id,rev])=>force||sent.get(id)!==rev);
       const next=()=>{
@@ -754,7 +755,7 @@
   function factionDiagnostic(){
     const evidence=factionIdentityEvidence(document,location,rendered),root=factionRoot(),route=ownFactionNewsRoute(location),activeTab=selectedFactionNews(root,rendered);
     const format=id=>id===-1?"conflicting":id??"not found";
-    return "v2.9.5 · route "+(route?.type??"unsupported")+" · selected news "+(activeTab.ambiguous?"conflicting":activeTab.category??"not detected")+" · own player "+(extractOwnId()?"found":"missing")+" · news container "+(root?"found":"missing")+" · own role "+(evidence.role?"found":"missing")+" · Forum ID "+format(evidence.forum)+" · profile ID "+format(evidence.profile)+" · leave link "+(evidence.leave?"found":"missing");
+    return "v2.9.6 · route "+(route?.type??"unsupported")+" · selected news "+(activeTab.ambiguous?"conflicting":activeTab.category??"not detected")+" · own player "+(extractOwnId()?"found":"missing")+" · news container "+(root?"found":"missing")+" · own role "+(evidence.role?"found":"missing")+" · Forum ID "+format(evidence.forum)+" · profile ID "+format(evidence.profile)+" · leave link "+(evidence.leave?"found":"missing");
   }
   function publishFaction(manual=false){
     const scope=factionScope(),panel=document.getElementById(factionPreviewPanel),status=panel?.querySelector("[data-faction-preview-result]");
@@ -768,7 +769,7 @@
       try{GM_setValue(key,{version:1,playerId,factionId,channel,capturedAt:Date.now(),rows});GM_setValue(factionLogSignal,{playerId,factionId,channel,at:Date.now()});}
       catch{if(status)status.textContent="Could not save faction archive.";return;}
     }
-    if(status){const message="Faction "+factionId+" · "+channel+" · "+obs.candidates+" news controls · "+obs.rows.length+" readable rows · "+rows.length+" archived"+(obs.skipped?" · "+obs.skipped+" unreadable":"")+" · Local only";if(status.textContent!==message)status.textContent=message;}
+    if(status){const message="Faction "+factionId+" · "+channel+" · "+obs.candidates+" news controls · "+obs.rows.length+" readable rows · "+rows.length+" archived"+(rows.length>=factionLogLimit?" (local cap reached)":"")+(obs.candidates>1500?" · scan capped at 1500 controls":"")+(obs.skipped?" · "+obs.skipped+" unreadable":"")+" · Local only";if(status.textContent!==message)status.textContent=message;}
   }
   function mountFactionPreview(){
     const route=ownFactionNewsRoute(location),category=factionPreviewRoute(location,factionRoot(),rendered);
@@ -780,7 +781,7 @@
     if(!panel||panel.dataset.scope!==scopeKey){
       panel?.remove();panel=document.createElement("section");panel.id=factionPreviewPanel;panel.dataset.scope=scopeKey;
       panel.style.cssText="display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:8px;margin:8px 0;border:1px solid #777;border-radius:5px;font-size:12px";
-      panel.innerHTML='<strong>Torn Guide · Faction log archive · v2.9.5</strong><button type="button" data-faction-preview-scan>Capture loaded news</button><label><input type="checkbox" data-faction-auto> Auto-capture while focused</label><button type="button" data-faction-clear>Clear channel</button><span data-faction-preview-result role="status"></span>';
+      panel.innerHTML='<strong>Torn Guide · Faction log archive · v2.9.6</strong><button type="button" data-faction-preview-scan>Capture loaded news</button><label><input type="checkbox" data-faction-auto> Auto-capture while focused</label><button type="button" data-faction-clear>Clear channel</button><span data-faction-preview-result role="status"></span>';
       const auto=panel.querySelector("[data-faction-auto]"),clear=panel.querySelector("[data-faction-clear]"),capture=panel.querySelector("[data-faction-preview-scan]");
       auto.disabled=clear.disabled=!scope;auto.checked=!!scope&&GM_getValue(factionLogPrefix+"auto:"+scope.playerId+":"+scope.factionId,true)===true;
       capture.addEventListener("click",()=>{

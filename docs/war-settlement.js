@@ -56,6 +56,24 @@ const tornWarSettlement=(()=>{
   if(xanax.length!==1||xanax[0].id!==206||String(xanax[0].name).toLowerCase()!=="xanax"||xanax[0].loaned!==null)throw Error("Xanax stock is not unambiguous; enter stock manually.");
   return {stock:int(xanax[0].amount,"Xanax stock"),at:payload.inventory_timestamp};
  }
+ function localXanax(war,packet){
+  const from=(war.start-172800)*1000,to=war.end*1000;
+  if(!Number.isSafeInteger(from)||!Number.isSafeInteger(to)||from>to||!Array.isArray(packet?.rows))throw Error("Invalid local war evidence.");
+  const rows=packet.rows,byName=new Map(),unresolved=[],native=new Map();
+  let oldest=null,newest=null,total=0,prep=0,active=0,windowRows=0;
+  for(const r of rows){
+   if(!Number.isSafeInteger(r.at)||typeof r.text!=="string")continue;
+   oldest=oldest===null?r.at:Math.min(oldest,r.at);newest=newest===null?r.at:Math.max(newest,r.at);
+   if(r.at<from||r.at>to)continue;
+   if(r.id){if(native.has(r.id)){if(native.get(r.id)!==JSON.stringify([r.at,r.text]))unresolved.push("Conflicting native news ID "+r.id);continue;}native.set(r.id,JSON.stringify([r.at,r.text]));}
+   windowRows++;
+   const text=r.text.replace(/\s+/g," ").trim(),match=text.match(/^(.+?) used one of the faction['’]s Xanax items[.!]?$/i);
+   if(!match){if(/\bXanax\b/i.test(text)&&/\bused\b/i.test(text))unresolved.push(text.slice(0,200));continue;}
+   const name=match[1].trim(),k=name.toLowerCase(),row=byName.get(k)??{name,prep:0,active:0,total:0};
+   row.total++;total++;if(r.at<war.start*1000){row.prep++;prep++;}else{row.active++;active++;}byName.set(k,row);
+  }
+  return {from,to,oldest,newest,archiveRows:rows.length,windowRows,atCap:rows.length>=2000,spans:oldest!==null&&oldest<=from&&newest>=to,total,prep,active,byName:[...byName.values()].sort((a,b)=>b.total-a.total||a.name.localeCompare(b.name)),unresolved};
+ }
  function reportDiscrepancies(summary){
   return summary.members.filter(m=>m.reportedHits!==null&&m.reportedHits!==m.hits).map(m=>({id:m.id,name:m.name,report:m.reportedHits,calculated:m.hits}));
  }
@@ -131,6 +149,6 @@ const tornWarSettlement=(()=>{
   if(allocated>available)throw Error("Budget allocations exceed remaining faction funds.");
   return {gross,deductions,net,cut,pool,totalHits,perHit:totalHits?pool/totalHits:0,needed,restock,available,allocations,reserve:available-allocated,members:paid};
  }
- return {history,report,windows,coverage,stockSnapshot,reportDiscrepancies,page,summarize,calculate};
+ return {history,report,windows,coverage,stockSnapshot,localXanax,reportDiscrepancies,page,summarize,calculate};
 })();
 if(typeof module!=="undefined")module.exports=tornWarSettlement;
