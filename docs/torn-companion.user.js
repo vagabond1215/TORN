@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn City Guide - Passive Visible Status Bridge
 // @namespace    https://vagabond1215.github.io/TORN/
-// @version      2.9.4
+// @version      2.9.5
 // @description  Synchronize visible status bars, ranked market observations and opted-in personal activity logs locally; archive visible own-faction news locally when identity is verifiable. Read-only, no API key or network calls.
 // @match        https://www.torn.com/*
 // @match        https://torn.com/*
@@ -86,7 +86,7 @@
   if(window.top!==window)return;
   if(isGuide){
     // Version-only handshake: no player identity, account data or API requests.
-    const announceVersion=()=>window.dispatchEvent(new CustomEvent("torn-guide-companion-version",{detail:JSON.stringify({version:"2.9.4"})}));
+    const announceVersion=()=>window.dispatchEvent(new CustomEvent("torn-guide-companion-version",{detail:JSON.stringify({version:"2.9.5"})}));
     window.addEventListener("torn-guide-request-companion-version",announceVersion);
     announceVersion();
     let requestedLogOwner=null;
@@ -95,7 +95,7 @@
       const stored=GM_getValue(logPrefix+"rows:"+requestedLogOwner,null);
       const packet=stored?.playerId===requestedLogOwner?stored:null;
       window.dispatchEvent(new CustomEvent("torn-guide-log-snapshot",{detail:JSON.stringify({
-        version:1,playerId:requestedLogOwner,companionVersion:"2.9.4",capturedAt:packet?.capturedAt??null,
+        version:1,playerId:requestedLogOwner,companionVersion:"2.9.5",capturedAt:packet?.capturedAt??null,
         matched:packet?.matched??0,skipped:packet?.skipped??0,rows:Array.isArray(packet?.rows)?packet.rows.slice(0,logLimit):[]
       })}));
     }
@@ -143,10 +143,10 @@
       const meta=GM_getValue(archiveMeta,null);
       if(!meta?.buckets){
         const packet=GM_getValue(marketKey,null);
-        window.dispatchEvent(new CustomEvent("torn-guide-rw-snapshot",{detail:JSON.stringify({...((packet?.version===1&&Array.isArray(packet.rows))?packet:{version:1,rows:[]}),companionVersion:"2.9.4",bridgeAt:Date.now()})}));
+        window.dispatchEvent(new CustomEvent("torn-guide-rw-snapshot",{detail:JSON.stringify({...((packet?.version===1&&Array.isArray(packet.rows))?packet:{version:1,rows:[]}),companionVersion:"2.9.5",bridgeAt:Date.now()})}));
         return;
       }
-      window.dispatchEvent(new CustomEvent("torn-guide-rw-snapshot",{detail:JSON.stringify({version:2,kind:"meta",diagnostic:meta.diagnostic,companionVersion:"2.9.4",bridgeAt:Date.now(),buckets:meta.buckets})}));
+      window.dispatchEvent(new CustomEvent("torn-guide-rw-snapshot",{detail:JSON.stringify({version:2,kind:"meta",diagnostic:meta.diagnostic,companionVersion:"2.9.5",bridgeAt:Date.now(),buckets:meta.buckets})}));
       if(transferTimer!==null)clearTimeout(transferTimer);
       const pending=Object.entries(meta.buckets).filter(([id,rev])=>force||sent.get(id)!==rev);
       const next=()=>{
@@ -537,7 +537,7 @@
   // END bundled faction observation parser
   // BEGIN faction scanner preview helpers
   // Manual local diagnostic only, no retention or outbound messages.
-  function factionPreviewRoute(loc){
+  function ownFactionNewsRoute(loc){
     if(!loc||loc.protocol!=="https:"||!["www.torn.com","torn.com"].includes(loc.hostname)||loc.pathname!=="/factions.php")return null;
     if(!["","#","#/tab=news","#/tab=main"].includes(loc.hash))return null;
     const q=Object.create(null);
@@ -550,7 +550,31 @@
       }
     }catch{return null;}
     if(q.step!=="your")return null;
-    return ({"1":"main_news","2":"attacking","3":"funds","4":"armory","5":"crimes","6":"membership"})[q.type??"1"]??null;
+    const type=q.type??"1";
+    return /^\d{1,3}$/.test(type)?{type}:null;
+  }
+  const factionNewsLabels={"Main News":"main_news","Attacking":"attacking","Funds":"funds","Armory":"armory","Crimes":"crimes","Membership":"membership"};
+  function selectedFactionNews(root,visible){
+    if(!root||!visible(root))return {category:null,ambiguous:false};
+    const buttons=Array.from(root.querySelectorAll("button")).filter(b=>visible(b)&&Object.hasOwn(factionNewsLabels,String(b.innerText??"").trim()));
+    if(new Set(buttons.map(b=>String(b.innerText??"").trim())).size!==6)return {category:null,ambiguous:false};
+    const active=new Set();
+    const selected=el=>["aria-selected","aria-pressed"].some(k=>el.getAttribute?.(k)==="true")||["page","true"].includes(el.getAttribute?.("aria-current"))||String(el.getAttribute?.("class")??"").split(/\s+/).some(c=>/^(?:active|selected|current)(?:[_-].*)?$/i.test(c));
+    for(const button of buttons){
+      let el=button;
+      for(let depth=0;el&&el!==root&&depth<3;depth++,el=el.parentElement){
+        if(el!==button&&buttons.filter(b=>el.contains?.(b)).length!==1)break;
+        if(selected(el)){active.add(factionNewsLabels[String(button.innerText??"").trim()]);break;}
+      }
+    }
+    return {category:active.size===1?[...active][0]:null,ambiguous:active.size>1};
+  }
+  function factionPreviewRoute(loc,root=null,visible=()=>true){
+    const route=ownFactionNewsRoute(loc);if(!route)return null;
+    const active=selectedFactionNews(root,visible);
+    if(active.ambiguous)return null;
+    // Active UI is explicit channel evidence; unknown numeric route alone is not.
+    return active.category??({"1":"main_news","2":"attacking","3":"funds","4":"armory","5":"crimes","6":"membership"})[route.type]??null;
   }
   function factionPreviewCounts(root,category,visible,now){
     const counts={checked:0,timed:0,recognized:0,unreadable:0,other:0,limited:false,kinds:{}};
@@ -626,7 +650,7 @@
   }
   function factionIdentityEvidence(doc,loc,visible){
     const none={id:null,forum:null,profile:null,role:false,leave:false};
-    if(!factionPreviewRoute(loc))return none;
+    if(!ownFactionNewsRoute(loc))return none;
     const links=Array.from(doc.querySelectorAll("a[href]"));
     const names=new Set();
     let leave=false;
@@ -722,15 +746,15 @@
   function factionRoot(){return factionNewsRoot(document,rendered)??document.querySelector("#factions");}
   function factionScope(){
     if(!active())return null;
-    const category=factionPreviewRoute(location),playerId=extractOwnId(),root=factionRoot();
+    const root=factionRoot(),category=factionPreviewRoute(location,root,rendered),playerId=extractOwnId();
     if(!category||!playerId||!root)return null;
     const factionId=factionPageId(root,document.querySelector("#sidebar")??document.querySelector("#sidebar-wrapper"),rendered,factionNavigationId(document,location,rendered));
     return factionId?{playerId,factionId,channel:category==="main_news"?"main":category,root}:null;
   }
   function factionDiagnostic(){
-    const evidence=factionIdentityEvidence(document,location,rendered),root=factionRoot();
+    const evidence=factionIdentityEvidence(document,location,rendered),root=factionRoot(),route=ownFactionNewsRoute(location),activeTab=selectedFactionNews(root,rendered);
     const format=id=>id===-1?"conflicting":id??"not found";
-    return "v2.9.4 · own player "+(extractOwnId()?"found":"missing")+" · news container "+(root?"found":"missing")+" · own role "+(evidence.role?"found":"missing")+" · Forum ID "+format(evidence.forum)+" · profile ID "+format(evidence.profile)+" · leave link "+(evidence.leave?"found":"missing");
+    return "v2.9.5 · route "+(route?.type??"unsupported")+" · selected news "+(activeTab.ambiguous?"conflicting":activeTab.category??"not detected")+" · own player "+(extractOwnId()?"found":"missing")+" · news container "+(root?"found":"missing")+" · own role "+(evidence.role?"found":"missing")+" · Forum ID "+format(evidence.forum)+" · profile ID "+format(evidence.profile)+" · leave link "+(evidence.leave?"found":"missing");
   }
   function publishFaction(manual=false){
     const scope=factionScope(),panel=document.getElementById(factionPreviewPanel),status=panel?.querySelector("[data-faction-preview-result]");
@@ -744,24 +768,24 @@
       try{GM_setValue(key,{version:1,playerId,factionId,channel,capturedAt:Date.now(),rows});GM_setValue(factionLogSignal,{playerId,factionId,channel,at:Date.now()});}
       catch{if(status)status.textContent="Could not save faction archive.";return;}
     }
-    if(status){const message="Faction "+factionId+" · "+obs.candidates+" news controls · "+obs.rows.length+" readable rows · "+rows.length+" archived"+(obs.skipped?" · "+obs.skipped+" unreadable":"")+" · Local only";if(status.textContent!==message)status.textContent=message;}
+    if(status){const message="Faction "+factionId+" · "+channel+" · "+obs.candidates+" news controls · "+obs.rows.length+" readable rows · "+rows.length+" archived"+(obs.skipped?" · "+obs.skipped+" unreadable":"")+" · Local only";if(status.textContent!==message)status.textContent=message;}
   }
   function mountFactionPreview(){
-    const category=factionPreviewRoute(location);
+    const route=ownFactionNewsRoute(location),category=factionPreviewRoute(location,factionRoot(),rendered);
     let panel=document.getElementById(factionPreviewPanel);
-    if(!category||!active()||!extractOwnId()){panel?.remove();return;}
+    if(!route||!active()||!extractOwnId()){panel?.remove();return;}
     const root=factionRoot()??document.querySelector("#react-root")??document.querySelector("main");
     if(!root?.parentElement)return;
-    const scope=factionScope(),scopeKey=scope?scope.playerId+":"+scope.factionId+":"+scope.channel:"unverified:"+category;
+    const scope=factionScope(),scopeKey=scope?scope.playerId+":"+scope.factionId+":"+scope.channel:"unverified:"+route.type+":"+(category??"unknown");
     if(!panel||panel.dataset.scope!==scopeKey){
       panel?.remove();panel=document.createElement("section");panel.id=factionPreviewPanel;panel.dataset.scope=scopeKey;
       panel.style.cssText="display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:8px;margin:8px 0;border:1px solid #777;border-radius:5px;font-size:12px";
-      panel.innerHTML='<strong>Torn Guide · Faction log archive · v2.9.4</strong><button type="button" data-faction-preview-scan>Capture loaded news</button><label><input type="checkbox" data-faction-auto> Auto-capture while focused</label><button type="button" data-faction-clear>Clear channel</button><span data-faction-preview-result role="status"></span>';
+      panel.innerHTML='<strong>Torn Guide · Faction log archive · v2.9.5</strong><button type="button" data-faction-preview-scan>Capture loaded news</button><label><input type="checkbox" data-faction-auto> Auto-capture while focused</label><button type="button" data-faction-clear>Clear channel</button><span data-faction-preview-result role="status"></span>';
       const auto=panel.querySelector("[data-faction-auto]"),clear=panel.querySelector("[data-faction-clear]"),capture=panel.querySelector("[data-faction-preview-scan]");
       auto.disabled=clear.disabled=!scope;auto.checked=!!scope&&GM_getValue(factionLogPrefix+"auto:"+scope.playerId+":"+scope.factionId,true)===true;
       capture.addEventListener("click",()=>{
         if(factionScope()){publishFaction(true);return;}
-        const result=factionPreviewCounts(factionRoot()??document.querySelector("#react-root"),factionPreviewRoute(location),rendered,Date.now());
+        const result=factionPreviewCounts(factionRoot()??document.querySelector("#react-root"),factionPreviewRoute(location,factionRoot(),rendered),rendered,Date.now());
         panel.querySelector("[data-faction-preview-result]").textContent=result.timed+" timed candidates · "+factionDiagnostic()+" · preview only, nothing saved.";
       });
       auto.addEventListener("change",()=>{const live=factionScope();if(!live||live.playerId+":"+live.factionId+":"+live.channel!==scopeKey)return;GM_setValue(factionLogPrefix+"auto:"+live.playerId+":"+live.factionId,auto.checked);if(auto.checked)publishFaction(true);});
@@ -778,16 +802,16 @@
     if(scope)publishFaction();else {const status=panel.querySelector("[data-faction-preview-result]");if(!status.textContent)status.textContent=factionDiagnostic()+" · identity unverified; manual preview only.";}
   }
   function scheduleFaction(){
-    if(!factionPreviewRoute(location)){document.getElementById(factionPreviewPanel)?.remove();return;}
+    if(!ownFactionNewsRoute(location)){document.getElementById(factionPreviewPanel)?.remove();return;}
     if(!active()||factionTimer!==null)return;
     factionTimer=setTimeout(()=>{factionTimer=null;mountFactionPreview();},1000);
   }
   const factionObserver=new MutationObserver(records=>{
-    if(!factionPreviewRoute(location)||!active())return;
+    if(!ownFactionNewsRoute(location)||!active())return;
     const root=factionRoot();
     if(records.some(rec=>{const el=rec.target.nodeType===1?rec.target:rec.target.parentElement;return !root||el&&root.contains(el)&&!el.closest("#"+factionPreviewPanel);}))scheduleFaction();
   });
-  if(location.pathname==="/factions.php"&&document.body)factionObserver.observe(document.body,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:["class","style","hidden","data-faction-id"]});
+  if(location.pathname==="/factions.php"&&document.body)factionObserver.observe(document.body,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:["class","style","hidden","data-faction-id","aria-selected","aria-pressed","aria-current"]});
   for(const event of ["focus","hashchange","pageshow","popstate"])window.addEventListener(event,scheduleFaction);
   document.addEventListener("visibilitychange",scheduleFaction);
   scheduleFaction();
