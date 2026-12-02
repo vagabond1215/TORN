@@ -10,7 +10,7 @@ const tornWarIntelligenceUi=(()=>{
  function resetComparison(){comparison=null;desired=null;requesting=false;next=0;comparisonEpoch++;}
  function comparisonFor(s,w){
   const jobs=M.jobs(w,s.faction);
-  const k=JSON.stringify([w.id,w.opponent,w.end===null]);
+  const k=JSON.stringify([w.id,w.opponent,w.end===null,w.source]);
   if(comparison?.key!==k){resetComparison();comparison={key:k,jobs,values:new Map(),errors:new Map(),waits:0,notice:""};}
   desired=jobs.length?comparison:null;
   return comparison;
@@ -66,7 +66,7 @@ const tornWarIntelligenceUi=(()=>{
   const comparisonStatus=c.jobs.length?(c.values.size+" / "+c.jobs.length+" comparison reads available"+(c.errors.size?" · "+c.errors.size+" unavailable":"")+(c.notice?" · "+c.notice:requesting?" · Fetching…":"")):"Comparison unavailable for archived-only war.";
   const row=(label,a,b)=>'<tr><td>'+esc(a)+'</td><th scope="row">'+esc(label)+'</th><td>'+esc(b)+'</td></tr>';
   const link=(id,n)=>'<a href="https://www.torn.com/factions.php?step=profile&amp;ID='+id+'" target="_blank" rel="noopener noreferrer">'+esc(n)+'</a>';
-  const historyTable=h=>h.length?'<div class="faction-table-scroll"><table class="faction-table"><thead><tr><th>Result</th><th>Opponent</th><th>Our score</th><th>Their score</th><th>Ended (TCT)</th></tr></thead><tbody>'+h.map(x=>'<tr><td class="'+(x.result==="Victory"?"war-intel-own":x.result==="Defeat"?"war-intel-enemy":"")+'">'+esc(x.result)+'</td><td><a href="https://www.torn.com/war.php?step=rankreport&amp;rankID='+x.id+'" target="_blank" rel="noopener noreferrer">'+esc(x.opponentName)+'</a></td><td>'+esc(num(x.ourScore))+'</td><td>'+esc(num(x.theirScore))+'</td><td>'+esc(date(x.end))+'</td></tr>').join("")+'</tbody></table></div>':'<p>No qualifying completed wars available.</p>';
+  const historyTable=h=>h.length?'<div class="faction-table-scroll"><table class="faction-table"><thead><tr><th>Result</th><th>Opponent</th><th>Faction score</th><th>Rival score</th><th>Ended (TCT)</th></tr></thead><tbody>'+h.map(x=>'<tr><td class="'+(x.result==="Victory"?"war-intel-own":x.result==="Defeat"?"war-intel-enemy":"")+'">'+esc(x.result)+'</td><td><a href="https://www.torn.com/war.php?step=rankreport&amp;rankID='+x.id+'" target="_blank" rel="noopener noreferrer">'+esc(x.opponentName)+'</a></td><td>'+esc(num(x.ourScore))+'</td><td>'+esc(num(x.theirScore))+'</td><td>'+esc(date(x.end))+'</td></tr>').join("")+'</tbody></table></div>':'<p>No qualifying completed wars available.</p>';
   const record=h=>h.filter(x=>x.result==="Victory").length+" wins · "+h.filter(x=>x.result==="Defeat").length+" losses · "+h.filter(x=>!["Victory","Defeat"].includes(x.result)).length+" unknown · "+h.length+"/5 available";
   return '<section class="panel war-intel-panel"><div class="panel-heading"><h2>Ranked war matchup</h2></div><div class="panel-content">'+
    '<div class="war-intel-toolbar"><label>War <select data-war-intel-select aria-label="Select ranked war">'+ordered.map(x=>'<option value="'+x.id+'" '+(x.id===w.id?'selected':'')+'>'+esc(M.phase(x)+" · "+x.opponentName+" · "+date(x.start))+'</option>').join("")+'</select></label><button type="button" class="button secondary" data-war-intel-refresh '+(st.loading?'disabled':'')+'>Refresh matchup</button></div>'+

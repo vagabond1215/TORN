@@ -14,7 +14,7 @@ The guide no longer calls every Torn API selection at login, on every page load,
 | Checklist | Bars, merits, merit catalog, job | 2 min bars; 6 h merits/job; 30 days catalog |
 | Money | Money, stocks, stock catalog | 15 min money; 1 h stock holdings; 7 days stock catalog |
 | Inventory | **No requests on entry.** Only categories explicitly opened (Candy, Drug, Alcohol, Tool, Enhancer, Booster, Energy Drink, Medical). | 15 min per requested category |
-| Racing, Faction, War, Attacking, Tools | No automatic Torn API calls | n/a |
+| War | Own ranked war history; verified own access/roster and selected matchup's public basic/members/opponent history | 15 min ranked history TTL; comparison session snapshots, one shared idle attempt/minute, manual refresh |
 
 When 2+ user selections are due, try a **single v2** `/user?selections=...` request. The application splits the response back into existing per-selection data shapes. If Torn rejects the composite or changes its shape, retry individual selections and avoid composite requests for the rest of that session.
 
@@ -180,3 +180,6 @@ Baseline `6b9c00e`. Implemented unwired `log-collector.js` using existing coordi
 
 ### Unified Log view (2026-11-27)
 Baseline `81b6709`. User requested one Log instead of split companion/API areas. Live log-guide.js now renders one descending TCT table with Source column, shared search/date/pagination, both source statuses/counts and independent collection controls; no source-switch tabs. Both original stores remain separate (2,000 newest/source; API session-only, companion userscript). Exact time/text overlap flagged as possible overlap, not deduplicated; different wording and same-second multiplicity preserved because companion has no verified API IDs. Combined count is source records, not unique activities. Pause/clear API leaves companion rows; account switch clears rendered state. No new endpoint, poll, archive activation, backup/schema or recovery changes. CSS/cache versions updated. New unified-log, existing personal-log and idle-log-sync fixtures passed adapted harness (mock DOM/transport, not native browser/auth). Future L3 must retain unified presentation and indexed bounded access, source provenance, coverage and independent permissions; no guessed cross-source financial deduplication. P1.3 scoped calendar journal and native L2 gates remain next in existing pipeline.
+
+### War intelligence (W1–W2)
+The War route uses the existing rankedwars selection and current daily faction access/roster checks. After a verified matchup is selected, at most four public ID-scoped comparison jobs (own basic, opponent basic, opponent members, opponent rankedwars) are paced through the existing idle coordinator; completed wars request opponent history only, not current roster/basic. No fast lane or per-render network loop. Opponent targets must match the official selected war; account/faction/route rechecked. Snapshot age is shown; manual comparison refresh; no third-party key or private opponent reads. Official OpenAPI 6.23.0: https://www.torn.com/swagger/openapi.json . Authenticated/live and native browser checks remain pending.
