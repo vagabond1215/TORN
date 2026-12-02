@@ -51,13 +51,13 @@ const tornFactionLedger=(()=>{
  const refreshIcon='<svg class="refresh-symbol" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.6-4.6L3 9m0-6v6h6"/><path d="M4 13a8 8 0 0 0 14.6 4.6L21 15m0 6v-6h-6"/></svg>';
  function playerHistory(rows,signed){
   if(!rows.length)return '<p class="ledger-status">No observed player transactions match.</p>';
-  const cell=(label,value,extra="")=>'<div class="ledger-history-cell '+extra+'"><strong aria-label="'+esc(label)+': '+esc(value)+'" title="'+esc(value)+'">'+esc(value)+'</strong></div>';
+  const cell=(label,value,extra="",tip="")=>'<div class="ledger-history-cell '+extra+'"><strong aria-label="'+esc(label)+': '+esc(value)+'" title="'+esc(tip||value)+'">'+esc(value)+'</strong></div>';
   const labels='<div class="ledger-history-labels"><div class="ledger-history-time-label">Time (TCT)</div><div class="ledger-history-summary ledger-history-column-labels"><span class="ledger-history-movement">Player / movement</span><span>Amount</span><span>Change</span><span>Balance after</span></div></div>';
   return '<div class="ledger-history-list">'+labels+'<div role="list" aria-label="Player transactions">'+rows.slice(0,200).map(x=>{
    const iso=new Date(x.at).toISOString(),day=iso.slice(0,10),time=iso.slice(11,19);
    const movement=(x.member?x.member+" · ":"")+x.kind;
    return '<article class="ledger-history-item" role="listitem"><time class="ledger-history-time" datetime="'+esc(iso)+'"><strong>'+esc(day)+'</strong><span>'+esc(time)+' TCT</span></time>'+
-    '<div class="ledger-history-main"><div class="ledger-history-summary">'+cell("Player / movement",movement,"ledger-history-movement")+cell("Amount",money(x.amount))+cell("Change",signed(x.memberDelta))+cell("Balance after",money(x.after))+'</div>'+
+    '<div class="ledger-history-main"><div class="ledger-history-summary">'+cell("Player / movement",movement,"ledger-history-movement")+cell("Amount",money(x.amount))+cell("Change",signed(x.memberDelta),"",x.memberDeltaSource?"Derived from deposit amount; not an explicit before/after balance":x.memberDelta===null?(x.cashDelta<0?"Money paid out; member balance effect not verified (withdrawal or payday)":"Member balance effect not stated"):"")+cell("Balance after",money(x.after),"",x.after===null?"Ending balance not included in this record":"")+'</div>'+
     '<div class="ledger-history-detail">'+esc(x.text)+'</div></div></article>';
   }).join("")+'</div></div>';
  }

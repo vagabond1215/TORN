@@ -78,19 +78,20 @@ const tornActivityScheduler=(()=>{
     const first=war.cutoff,interval=war.cd,desiredClear=war.clear;
     const base={first,due:null,doses:[],clearAt:null,energy:null,remaining:null,projectedEnergy:null,phase:war.phase,bufferReduced:false};
     if(now>=war.start)return {...base,phase:"active",label:"War active · reserve Energy for faction combat"};
-    if(now<first)return {...base,due:first,remaining:4,projectedEnergy:1000,clearAt:desiredClear,label:"Training until stacking deadline",tentative:true,doses:Array.from({length:4},(_,i)=>({at:first+i*interval,energy:null}))};
+    if(now<first)return {...base,due:first,remaining:4,projectedEnergy:1000,clearAt:desiredClear,label:"Training until stacking deadline",tentative:true,doses:Array.from({length:4},(_,i)=>({at:first+i*interval,energy:null,stage:i+1,totalStages:4}))};
     if(!live||!Number.isFinite(live.energy)||live.energy<0||!Number.isFinite(live.drug)||live.drug<0)
       return {...base,phase:"stacking",label:"Refresh to verify Energy and drug cooldown"};
     const energy=Math.min(1000,live.energy),remaining=Math.ceil((1000-energy)/250),ready=now+live.drug*1000;
-    const known={...base,phase:"stacking",energy,remaining,projectedEnergy:energy,clearAt:ready};
+    const known={...base,phase:"stacking",energy,remaining,completedStages:4-remaining,totalStages:4,projectedEnergy:energy,clearAt:ready};
     if(!remaining)return {...known,due:live.drug>0?ready:war.start,label:ready>war.start?"Hold 1,000 E · cooldown may extend into war":live.drug>0?"Hold 1,000 E · drug cooldown":"Hold 1,000 E for war",bufferReduced:ready>desiredClear};
     if(avoidDrugs)return {...known,due:war.start,label:"Preserve Energy · drug use excluded by Focus or addiction restrictions"};
     if(!Number.isFinite(held)||held<0)return {...known,label:"Refresh to verify Xanax inventory"};
     const fit=Math.max(0,Math.floor((war.start-ready)/interval)),count=Math.min(remaining,Math.floor(held),fit);
     if(!count)return {...known,due:war.start,label:held===0?"No Xanax on hand · preserve Energy for war":"Preserve Energy · another dose cannot clear before war"};
-    const due=Math.max(ready,desiredClear-count*interval),clearAt=due+count*interval,projectedEnergy=Math.min(1000,energy+count*250),bufferReduced=clearAt>desiredClear;
-    return {...known,due,clearAt,projectedEnergy,bufferReduced,doses:Array.from({length:count},(_,i)=>({at:due+i*interval,energy:Math.min(1000,energy+(i+1)*250)})),
-      label:(due>now+1000?"Wait, then ":"")+"Take Xanax · "+count+" of "+remaining+" remaining doses fit"+(bufferReduced?" · clearance buffer reduced":"")};
+    // During stacking, prioritize the earliest safe cooldown slot, not the latest feasible slot.
+    const due=ready,clearAt=due+count*interval,projectedEnergy=Math.min(1000,energy+count*250),bufferReduced=clearAt>desiredClear;
+    return {...known,due,clearAt,projectedEnergy,bufferReduced,doses:Array.from({length:count},(_,i)=>({at:due+i*interval,energy:Math.min(1000,energy+(i+1)*250),stage:4-remaining+i+1,totalStages:4})),
+      label:(due>now+1000?"Wait, then ":"")+"Take Xanax · "+(5-remaining)+" of 4"+(count<remaining?" · "+count+" of "+remaining+" remaining doses fit":"")+(bufferReduced?" · clearance buffer reduced":"")};
   }
   function addictionSnapshot(now=Date.now(),s=settings(),war=null){
     const st=tornGuideApi.state,icons=st.data?.icons?.icons;
@@ -278,7 +279,7 @@ const tornActivityScheduler=(()=>{
         if(war.cutoff>=now)list.push({id:"war-cutoff",kind:"war",title:"Training cutoff / stack begins",start:war.cutoff,end:war.cutoff,stale:!!war.stale,source:war.stale?"Last known calculated deadline · refresh to verify":"Calculated deadline"});
         const prep=preparation??warPreparation(war,null,null,false,now);
         for(const [i,dose] of (prep?.doses??[]).entries()){
-          if(dose.at>=now)list.push({id:"war-dose-"+i,kind:"war",title:"War stack · Xanax "+(i+1)+" of "+prep.doses.length,start:dose.at,end:dose.at,stale:!!war.stale||!!prep.unverified,drugCooldownSeconds:!war.stale&&!prep.unverified&&Number.isFinite(war.cd)&&war.cd>0?war.cd/1000:null,source:prep.unverified?"Tentative · refresh to verify":prep.tentative?"Tentative":"Projected from account state",detail:dose.energy==null?"":dose.energy+" E projected"});
+          if(dose.at>=now)list.push({id:"war-dose-"+((dose.stage??(Number.isInteger(prep.remaining)?4-prep.remaining+i+1:i+1))-1),kind:"war",title:"War stack · Xanax "+(dose.stage??(Number.isInteger(prep.remaining)?4-prep.remaining+i+1:i+1))+" of "+(dose.totalStages??4),start:dose.at,end:dose.at,stale:!!war.stale||!!prep.unverified,drugCooldownSeconds:!war.stale&&!prep.unverified&&Number.isFinite(war.cd)&&war.cd>0?war.cd/1000:null,source:prep.unverified?"Tentative · refresh to verify":prep.tentative?"Tentative":"Projected from account state",detail:dose.energy==null?"":dose.energy+" E projected"});
         }
         if(prep?.clearAt!=null&&prep.clearAt>=now&&prep.clearAt<=war.start)
           list.push({id:"war-clear",kind:"war",title:"Projected drug cooldown clear",start:prep.clearAt,end:prep.clearAt,stale:!!war.stale||!!prep.unverified,source:prep.unverified?"Tentative target · refresh to verify":prep.tentative?"Target":prep.bufferReduced?"Estimated · clearance buffer reduced":"Estimated"});

@@ -10,11 +10,11 @@ const tornFactionMoneyHistory=(()=>{
    if(amount!==null&&before!==null&&after!==null&&BigInt(after)-BigInt(before)===BigInt(sign)*BigInt(amount))return {...row,kind:"Balance adjustment",member:x[3],actor:x[1],amount,memberDelta:sign*amount,factionDelta:-sign*amount,before,after,detail:x[8]??""};
   }
   x=t.match(/^(.+?) was given \$([\d,]+) by (.+?)[.!]?$/i);
-  if(x&&dollars(x[2])!==null)return {...row,kind:"Money given / withdrawal",member:x[1],actor:x[3],amount:dollars(x[2]),memberDelta:null,factionDelta:null,before:null,after:null};
+  if(x&&dollars(x[2])!==null)return {...row,kind:"Money given / withdrawal",member:x[1],actor:x[3],amount:dollars(x[2]),memberDelta:null,cashDelta:-dollars(x[2]),factionDelta:null,before:null,after:null};
   x=t.match(/^(.+?) deposited \$([\d,]+)(.*?)$/i);
   if(x&&dollars(x[2])!==null){
    const donation=/\b(?:as a donation|as donation)\b/i.test(x[3]);
-   return {...row,kind:donation?"Donation":"Deposit",member:x[1],actor:x[1],amount:dollars(x[2]),memberDelta:null,factionDelta:donation?dollars(x[2]):null,before:null,after:null};
+   return {...row,kind:donation?"Donation":"Deposit",member:x[1],actor:x[1],amount:dollars(x[2]),memberDelta:!donation&&!x[3].trim()?dollars(x[2]):null,cashDelta:dollars(x[2]),memberDeltaSource:!donation&&!x[3].trim()?"deposit rule":null,factionDelta:donation?dollars(x[2]):null,before:null,after:null};
   }
   x=t.match(/^(.+?) successfully completed .+? receiving \$([\d,]+) which has been deposited into the faction vault\b/i);
   if(x&&dollars(x[2])!==null)return {...row,kind:"OC income",member:"",actor:x[1],amount:dollars(x[2]),memberDelta:null,factionDelta:dollars(x[2]),before:null,after:null};

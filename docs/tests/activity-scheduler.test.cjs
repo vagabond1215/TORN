@@ -79,3 +79,28 @@ const four=scheduler.addiction(true,["Reduced by 4% due to addiction"],scheduler
 
 const three=scheduler.addiction(true,["Reduced by 3% due to addiction"],scheduler.settings());assert.equal(three.level,"preferred");assert.ok(scheduler.rehabWindow({now,health:three,manual:[],travelAvailable:true}));
 const legacy=scheduler.addiction(true,["Reduced by 3% due to addiction"],{...scheduler.settings(),preferred:4,recommended:5,restrict:5});assert.equal(legacy.level,"preferred");
+
+const stackNow=war.cutoff+8*H,stackWar=scheduler.warWindow(war,ws,stackNow),cd=3600;
+const prep=scheduler.warPreparation(stackWar,{energy:505,drug:cd},4,false,stackNow);
+assert.equal(prep.remaining,2);
+assert.equal(prep.completedStages,2);
+assert.equal(prep.due,stackNow+cd*1000);
+assert.equal(prep.doses.map(x=>x.stage).join(","),"3,4");
+assert.equal(prep.doses.map(x=>x.energy).join(","),"755,1000");
+assert.equal(prep.clearAt,prep.due+2*stackWar.cd);
+assert.ok(prep.clearAt<stackWar.clear);
+assert.ok(prep.label.includes("3 of 4"));
+const flags=scheduler.schedule({now:stackNow,war:stackWar,preparation:prep,manual:[]}).filter(x=>x.id.startsWith("war-dose-"));
+assert.equal(flags.map(x=>x.title).join("|"),"War stack · Xanax 3 of 4|War stack · Xanax 4 of 4");
+assert.equal(flags[0].start,prep.due);
+for(const [energy,stage,remaining] of [[0,1,4],[249,1,4],[250,2,3],[499,2,3],[500,3,2],[505,3,2],[750,4,1],[999,4,1],[1000,null,0]]){
+ const t=war.cutoff,p=scheduler.warPreparation(scheduler.warWindow(war,ws,t),{energy,drug:0},4,false,t);
+ assert.equal(p.remaining,remaining);assert.equal(p.doses[0]?.stage??null,stage);
+ if(remaining)assert.equal(p.doses[0].at,t);
+}
+assert.equal(scheduler.warPreparation(stackWar,{energy:505,drug:0},1,false,stackNow).doses[0].stage,3);
+assert.equal(scheduler.warPreparation(stackWar,{energy:505,drug:0},0,false,stackNow).doses.length,0);
+assert.equal(scheduler.warPreparation(stackWar,{energy:505,drug:0},4,true,stackNow).doses.length,0);
+assert.equal(scheduler.warPreparation(stackWar,null,4,false,stackNow).doses.length,0);
+assert.equal(scheduler.warPreparation(stackWar,{energy:505,drug:0},4,false,stackWar.start-H).doses.length,0);
+assert.equal(scheduler.warPreparation(war,null,null,false,now).doses.map(x=>x.stage).join(","),"1,2,3,4");

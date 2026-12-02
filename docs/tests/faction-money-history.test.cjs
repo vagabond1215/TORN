@@ -11,3 +11,10 @@ assert.equal(tx("Alice successfully completed Test receiving $1,000 which has be
 assert.equal(tx("Sehir increased Alice's Blood Coven money balance by $100 from $50 to $51 as adjustment").kind,"Unclassified / review");
 assert.equal(tx("unrecognized transfer").factionDelta,null);
 console.log("Conservative transaction classification passed.");
+
+assert.equal(tx("Alice deposited $3,500,000").memberDelta,3500000);
+assert.equal(tx("Alice deposited $3,500,000").memberDeltaSource,"deposit rule");
+assert.equal(tx("Alice deposited $3,500,000").after,null);
+assert.equal(tx("Alice deposited $3,500,000 as a donation").memberDelta,null);
+assert.equal(tx("Alice was given $100 by Sehir").cashDelta,-100);
+assert.equal(tx("Alice was given $100 by Sehir").after,null);
