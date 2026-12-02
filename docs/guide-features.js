@@ -801,17 +801,21 @@ const tornGuideApi=(()=>{
     if(job.kind==="report"){
       if(!Number.isSafeInteger(job.warId)||job.warId<=0)throw Error("Invalid war ID");
       path="faction/"+job.warId+"/rankedwarreport";
-    }else{
+    }else if(job.kind==="stock")path="faction/inventory?cat=drugs&limit=100";
+    else{
       if(!["attacks","armory"].includes(job.kind)||!Number.isSafeInteger(job.from)||!Number.isSafeInteger(job.to)||job.from<=0||job.to<job.from||job.to-job.from>31*86400||job.to>now()/1000+300)throw Error("Invalid war window");
-      path=(job.kind==="attacks"?"faction/attacks?":"faction/news?cat=armoryAction&striptags=true&")+"from="+job.from+"&to="+job.to+"&limit=100&sort=ASC";
+      path=(job.kind==="attacks"?"faction/attacks?filters=outgoing&":"faction/news?cat=armoryAction&striptags=true&")+"from="+job.from+"&to="+job.to+"&limit=100&sort=ASC";
     }
-    if(activeRequests||state.loading||inFlight||queued||now()<idleBlockedUntil)throw Error("API coordinator busy or backing off; try again later.");
+    const wait=message=>Object.assign(Error(message),{warWait:true});
+    if(document.visibilityState!=="visible")throw wait("Collection paused while page is hidden.");
+    if(activeRequests||state.loading||inFlight||queued||now()<idleBlockedUntil)throw wait("API coordinator busy or backing off.");
     if(!navigator.locks?.request)throw Error("Safe API coordination unavailable.");
     return navigator.locks.request("torn-guide-idle-log:"+owner,{ifAvailable:true},async lock=>{
-      if(!lock||!current()||activeRequests||state.loading||inFlight||queued||now()<idleBlockedUntil)throw Error("Shared API slot busy; retry later.");
+      if(!current())throw Error("Faction or account changed.");
+      if(!lock||document.visibilityState!=="visible"||activeRequests||state.loading||inFlight||queued||now()<idleBlockedUntil)throw wait("Shared API slot busy.");
       const storageKey="torn-city-guide:idle-log-at:"+owner;
       const last=Number(localStorage.getItem(storageKey))||0;
-      if(now()-last<60000||now()-lastApiEnd<15000)throw Error("Waiting for shared API budget (one request per minute).");
+      if(now()-last<60000||now()-lastApiEnd<15000)throw wait("Waiting for shared API budget (one request per minute).");
       localStorage.setItem(storageKey,String(now()));idleLastStart=now();
       const result=await request(path,key,{idle:true});
       if(!current())throw Error("Faction or account changed.");

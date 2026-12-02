@@ -15,7 +15,31 @@ const tornWarSettlement=(()=>{
   const members=ours.members.map(x=>{positive(x.id,"member ID");if(ids.has(x.id)||typeof x.name!=="string"||!x.name.trim())throw Error("Invalid report participant");ids.add(x.id);return {id:x.id,name:x.name,reportedHits:int(x.attacks,"report attacks"),reportedScore:Number.isFinite(x.score)?x.score:null};});
   return {warId,faction,opponent:enemy.id,opponentName:String(enemy.name??enemy.id),start:r.start,end:r.end,members};
  }
- function windows(war){return [{kind:"attacks",from:war.start,to:war.end},{kind:"armory",from:war.start-172800,to:war.end}];}
+ function windows(war){
+  const jobs=[];
+  for(const [kind,from,to] of [["attacks",war.start,war.end],["armory",war.start-172800,war.end]])for(let t=from;t<=to;t+=86400)jobs.push({kind,from:t,to:Math.min(t+86399,to)});
+  return jobs;
+ }
+ function coverage(war,completed){
+  const out={};
+  for(const [kind,from,to] of [["attacks",war.start,war.end],["armory",war.start-172800,war.end]]){
+   const rows=completed.filter(x=>x.kind===kind).sort((a,b)=>a.from-b.from);
+   let cursor=from,valid=true;
+   for(const r of rows){if(r.from!==cursor||r.to<r.from||r.to>to){valid=false;break;}cursor=r.to+1;}
+   out[kind]={covered:cursor-from,total:to-from+1,complete:valid&&cursor===to+1};
+  }
+  return out;
+ }
+ function stockSnapshot(payload,now=Date.now()/1000){
+  const rows=payload?.inventory,meta=payload?._metadata;
+  if(!Array.isArray(rows)||rows.length>100||meta?.links?.next!==null||meta?.total!==undefined&&meta.total!==rows.length||!Number.isSafeInteger(payload.inventory_timestamp)||payload.inventory_timestamp<=0||payload.inventory_timestamp>now+300||payload.inventory_timestamp<now-600)throw Error("Incomplete or stale drug inventory; enter stock manually.");
+  const xanax=rows.filter(x=>x.id===206||String(x.name??"").toLowerCase()==="xanax");
+  if(xanax.length!==1||xanax[0].id!==206||String(xanax[0].name).toLowerCase()!=="xanax"||xanax[0].loaned!==null)throw Error("Xanax stock is not unambiguous; enter stock manually.");
+  return {stock:int(xanax[0].amount,"Xanax stock"),at:payload.inventory_timestamp};
+ }
+ function reportDiscrepancies(summary){
+  return summary.members.filter(m=>m.reportedHits!==null&&m.reportedHits!==m.hits).map(m=>({id:m.id,name:m.name,report:m.reportedHits,calculated:m.hits}));
+ }
  function page(job,payload){
   const rows=payload?.[job.kind==="attacks"?"attacks":"news"];
   if(!Array.isArray(rows)||rows.length>100||!payload._metadata||!payload._metadata.links||!Object.hasOwn(payload._metadata.links,"next"))throw Error("Unexpected "+job.kind+" page/metadata");
@@ -25,7 +49,7 @@ const tornWarSettlement=(()=>{
    const mid=Math.floor((job.from+job.to)/2);
    return {rows:[],split:[{...job,to:mid},{...job,from:mid+1}]};
   }
-  for(const x of rows){const time=job.kind==="attacks"?x?.started:x?.timestamp;if(!Number.isSafeInteger(time)||time<job.from||time>job.to||x?.id===null||x?.id===undefined||!String(x.id).trim())throw Error("Unexpected record identity or time window.");}
+  for(const x of rows){const time=job.kind==="attacks"?x?.ended:x?.timestamp;if(!Number.isSafeInteger(time)||time<job.from||time>job.to||x?.id===null||x?.id===undefined||!String(x.id).trim())throw Error("Unexpected record identity or time window.");}
   return {rows,split:[]};
  }
  const outcomes=new Set(["Attacked","Mugged","Hospitalized","Arrested","Looted","Stalemate","Escape","Timeout","Special","Bounty","Assist","Interrupted","None","Lost"]);
@@ -37,7 +61,9 @@ const tornWarSettlement=(()=>{
   const get=(id,name)=>{if(!members.has(id))members.set(id,{id,name,reportedHits:null,reportedScore:null,hits:0,respect:0,xanax:0,losses:0});return members.get(id);};
   for(const x of attacks){
    const k=String(x.id),signature=JSON.stringify(x);if(seen.has(k)){if(seen.get(k)!==signature)issues.push("Conflicting attack ID "+k);continue;}seen.set(k,signature);
-   if(x.ended<war.start||x.ended>war.end||x.is_ranked_war!==true||x.defender?.faction?.id!==war.opponent)continue;
+   if(!Number.isSafeInteger(x.ended)){issues.push("Missing attack end time "+k);continue;}
+   if(x.ended<war.start||x.ended>war.end||x.is_ranked_war!==true)continue;
+   if(x.defender?.faction?.id!==war.opponent){if(!x.defender?.faction?.id)issues.push("Unidentified war defender "+k);continue;}
    if(x.attacker?.faction?.id!==war.faction){if(!x.attacker)issues.push("Unidentified outgoing war attack "+k);continue;}
    const id=x.attacker.id;if(!Number.isSafeInteger(id)||id<=0||!outcomes.has(x.result)||!Number.isFinite(x.respect_gain)||x.respect_gain<0){issues.push("Unresolved war attack "+k);continue;}
    const m=get(id,String(x.attacker.name??id));putName(id,m.name);
@@ -86,6 +112,6 @@ const tornWarSettlement=(()=>{
   if(allocated>available)throw Error("Budget allocations exceed remaining faction funds.");
   return {gross,deductions,net,cut,pool,totalHits,perHit:totalHits?pool/totalHits:0,needed,restock,available,allocations,reserve:available-allocated,members:paid};
  }
- return {report,windows,page,summarize,calculate};
+ return {report,windows,coverage,stockSnapshot,reportDiscrepancies,page,summarize,calculate};
 })();
 if(typeof module!=="undefined")module.exports=tornWarSettlement;
