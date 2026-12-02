@@ -121,7 +121,7 @@ const tornFactionDataCache=(()=>{
  async function putIntelHistory(s,rows,M,at=Date.now()){
   return update(key(s,"intel-history"),old=>mergeIntelHistory(old,rows,s.faction,M,at));
  }
- // Latest complete observed balance, no expiry. Scope and permissions checked by caller.
+ // Latest observed balance and retained member observations, no expiry. Scope and permissions checked by caller.
  async function getBalance(s,M,at=Date.now()){return M.restoreBalance(await read(key(s,"balance-snapshot")),s,s.rows,at);}
  async function putBalance(s,record,M,at=Date.now()){return update(key(s,"balance-snapshot"),old=>M.chooseBalance(old,record,s,s.rows,at));}
  return {key,warKey,project,reusable,mergeNews,getWar,putWar,getNews,putNews,historyIndex,recoverHistory,getHistory,restorePages,getIntelHistory,putIntelHistory,mergeIntelHistory,getBalance,putBalance};

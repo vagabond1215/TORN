@@ -42,19 +42,38 @@ const tornFactionLedgerModel=(()=>{
  function balanceRecord(payload,roster,scope,at=Date.now()){
   if(!Number.isSafeInteger(scope?.owner)||scope.owner<=0||!Number.isSafeInteger(scope?.faction)||scope.faction<=0||!Number.isSafeInteger(at)||at<=0||at>Date.now())throw Error("Invalid balance archive scope or time.");
   const snapshot=balances(payload,roster);
-  if(snapshot.missing)throw Error("Incomplete balance snapshot; previous observation retained.");
+  // Missing roster rows are unknown, not invalidating observed balances.
   const b=payload.balance;
   return {version:1,owner:scope.owner,faction:scope.faction,at,payload:{balance:{faction:{money:b.faction.money,points:b.faction.points},members:b.members.map(x=>({id:x.id,username:x.username,money:x.money,points:x.points}))}}};
  }
  function restoreBalance(record,scope,roster,now=Date.now()){
   if(record?.version!==1||record.owner!==scope?.owner||record.faction!==scope?.faction||!Number.isSafeInteger(record.at)||record.at<=0||record.at>now)return null;
-  try{return {snapshot:balances(record.payload,roster),at:record.at,record};}catch{return null;}
+  try{
+   const snapshot=balances(record.payload,roster),members=new Map(snapshot.members.map(x=>[x.id,{...x,observedAt:x.money===null?null:record.at,retained:false}]));
+   const current=new Set(roster.map(x=>x.id));
+   for(const x of Array.isArray(record.retained)?record.retained.slice(0,5000):[]){
+    if(!Number.isSafeInteger(x?.id)||x.id<=0||typeof x.name!=="string"||!x.name.trim()||!Number.isSafeInteger(x.money)||!Number.isSafeInteger(x.points)||!Number.isSafeInteger(x.observedAt)||x.observedAt<=0||x.observedAt>record.at)continue;
+    const existing=members.get(x.id);
+    if(existing&&existing.money!==null)continue;
+    members.set(x.id,{id:x.id,name:existing?.name??x.name,money:x.money,points:x.points,current:current.has(x.id),observedAt:x.observedAt,retained:true});
+   }
+   // Retained individual amounts are display-only, not inputs to current vault reconciliation.
+   snapshot.members=[...members.values()].sort((a,b)=>Number(b.current)-Number(a.current)||a.name.localeCompare(b.name)||a.id-b.id);
+   return {snapshot,at:record.at,record};
+  }catch{return null;}
  }
  function chooseBalance(old,next,scope,roster,now=Date.now()){
   const incoming=restoreBalance(next,scope,roster,now);
-  if(!incoming||incoming.snapshot.missing)throw Error("Incomplete or invalid balance archive update.");
+  if(!incoming)throw Error("Invalid balance archive update.");
   const prior=restoreBalance(old,scope,roster,now);
-  return prior&&prior.at>=incoming.at?old:next;
+  if(prior&&prior.at>=incoming.at)return old;
+  const observed=new Set(next.payload.balance.members.map(x=>x.id)),retainedById=new Map();
+  for(const x of [...(prior?.snapshot.members??[]),...incoming.snapshot.members]){
+   if(x.money===null||observed.has(x.id)||!Number.isSafeInteger(x.observedAt))continue;
+   if(!retainedById.has(x.id)||retainedById.get(x.id).observedAt<x.observedAt)retainedById.set(x.id,x);
+  }
+  const retained=[...retainedById.values()].sort((a,b)=>b.observedAt-a.observedAt).slice(0,5000).map(x=>({id:x.id,name:x.name,money:x.money,points:x.points,observedAt:x.observedAt}));
+  return {...next,retained};
  }
  return {balances,earmarks,parseMoney,newAccountName,balanceRecord,restoreBalance,chooseBalance};
 })();

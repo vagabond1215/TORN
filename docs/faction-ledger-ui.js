@@ -3,12 +3,12 @@
 const tornFactionLedger=(()=>{
  const M=tornFactionLedgerModel,esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
  const fmt=x=>x===null||x===undefined?"—":Number(x).toLocaleString("en-US"),money=x=>x===null||x===undefined?"—":(x<0?"−$":"$")+fmt(Math.abs(x));
- let scope=null,seq=0,snapshot=null,checked=null,busy=false,next=0,requested=true,status="",query="",newName="",accountError="",accounts=[],mode="ledger",historyStatus="",historyNext=0,historySources=new Map(),historyLocal=new Map(),historyRequest=null,historySeq=0,historyBusy=false,historyLoaded=false,historyChecked=new Map(),balanceLoaded=false,balanceRestoring=false,balanceRecord=null,balanceRoster=null,cacheStatus="",balanceDenied=false;
+ let scope=null,seq=0,snapshot=null,checked=null,busy=false,next=0,requested=true,status="",query="",newName="",accountError="",accounts=[],mode="ledger",historyStatus="",historyNext=0,historySources=new Map(),historyLocal=new Map(),historyRequest=null,historySeq=0,historyBusy=false,historyLoaded=false,historyRestoring=false,historyChecked=new Map(),balanceLoaded=false,balanceRestoring=false,balanceRecord=null,balanceRoster=null,cacheStatus="",balanceDenied=false;
  const defaults=()=>["Armory","Xanax","Events"].map(name=>({name,value:"0"}));
  function current(){
   const a=tornGuideApi.factionAccess(),s=a.snapshot,valid=s&&!a.stale&&s.owner===tornGuideApi.state.identity?.id&&Array.isArray(s.rows);
   const k=valid?JSON.stringify([s.owner,s.faction,s.connection]):null;
-  if(scope!==k){scope=k;seq++;snapshot=null;checked=null;busy=false;next=0;requested=true;status="";query="";newName="";accountError="";accounts=defaults();historyStatus="";historyNext=0;historySources=new Map();historyLocal=new Map();historyRequest=null;historyBusy=false;historyLoaded=false;historyChecked=new Map();balanceLoaded=false;balanceRestoring=false;balanceRecord=null;balanceRoster=null;cacheStatus="";balanceDenied=false;}
+  if(scope!==k){scope=k;seq++;snapshot=null;checked=null;busy=false;next=0;requested=true;status="";query="";newName="";accountError="";accounts=defaults();historyStatus="";historyNext=0;historySources=new Map();historyLocal=new Map();historyRequest=null;historyBusy=false;historyLoaded=false;historyRestoring=false;historyChecked=new Map();balanceLoaded=false;balanceRestoring=false;balanceRecord=null;balanceRoster=null;cacheStatus="";balanceDenied=false;}
   if(valid&&balanceRecord&&balanceRoster!==s.rows){const restored=M.restoreBalance(balanceRecord,s,s.rows);snapshot=restored?.snapshot??null;checked=restored?.at??null;balanceRoster=s.rows;}
   return valid?s:null;
  }
@@ -18,7 +18,7 @@ const tornFactionLedger=(()=>{
   try{const rows=accounts.map(x=>{const n=M.parseMoney(x.value);if(n===null)throw Error("Enter whole-dollar earmarks.");return {name:x.name,amount:n};});return {...M.earmarks(snapshot?.liquid??null,rows),error:""};}
   catch(e){return {reserved:null,general:null,error:e.message};}
  }
- function observationStatus(){const observed=checked?"Last verified balance · "+new Date(checked).toISOString().slice(0,19).replace("T"," ")+" TCT":"Awaiting verified balances";return [observed,status,cacheStatus,snapshot?.missing?snapshot.missing+" current roster balances missing; available funds unknown.":"",checked&&Date.now()-checked>=300000?"Saved observation; refresh for current amounts.":""].filter(Boolean).join(" · ");}
+ function observationStatus(){const observed=checked?"Last verified balance · "+new Date(checked).toISOString().slice(0,19).replace("T"," ")+" TCT":"Awaiting verified balances";return [observed,status,cacheStatus,snapshot?.missing?snapshot.missing+" current roster balances missing from latest response; retained individual values marked; available funds unknown.":"",checked&&Date.now()-checked>=300000?"Saved observation; refresh for current amounts.":""].filter(Boolean).join(" · ");}
  const stat=(label,value)=>'<div><small>'+esc(label)+'</small><strong>'+esc(value)+'</strong></div>';
  function totals(){
   const a=allocation(),s=snapshot;
@@ -30,7 +30,7 @@ const tornFactionLedger=(()=>{
  }
  function players(){
   const q=query.trim().toLowerCase(),rows=snapshot?.members??[];
-  return table(["Player [ID]","Status","Money","Points"],rows.filter(x=>!q||x.name?.toLowerCase().includes(q)||String(x.id).includes(q)).map(x=>[esc(x.name??x.id)+' <small>['+x.id+']</small>',x.current?"Member":"Former member",money(x.money),fmt(x.points)]))+(snapshot?"":'<p class="ledger-status">No verified player balances yet.</p>');
+  return table(["Player [ID]","Status","Money","Points","Observed (TCT)"],rows.filter(x=>!q||x.name?.toLowerCase().includes(q)||String(x.id).includes(q)).map(x=>[esc(x.name??x.id)+' <small>['+x.id+']</small>',esc((x.current?"Member":"Former member")+(x.retained?" · Retained":"")),money(x.money),fmt(x.points),x.observedAt?esc(new Date(x.observedAt).toISOString().slice(0,19).replace("T"," ")):"—"]))+(snapshot?"":'<p class="ledger-status">No verified player balances yet.</p>');
  }
  function playerHistory(rows,signed){
   if(!rows.length)return '<p class="ledger-status">No observed player transactions match.</p>';
@@ -68,13 +68,28 @@ const tornFactionLedger=(()=>{
   let p;try{p=typeof e.detail==="string"?JSON.parse(e.detail):e.detail;}catch{return;}
   const r=tornFactionLog.validateCompanion(p,historyRequest);if(r){historyLocal.set(historyRequest.channel,r.rows);paintHistory();}
  });
+ async function restoreHistory(){
+  const s=current();if(!s||historyLoaded||historyRestoring||!mounted())return;
+  const token=seq;historyRestoring=true;
+  try{
+   const sources=["depositFunds","giveFunds","crime"];
+   const results=await Promise.allSettled(sources.map(source=>tornFactionDataCache.getNews(s,source)));
+   if(!current()||token!==seq)return;
+   for(let i=0;i<sources.length;i++){
+    const r=results[i].status==="fulfilled"?results[i].value:null;
+    if(r){historySources.set(sources[i],r.rows);historyChecked.set(sources[i],r.at);}
+   }
+   if(results.some(r=>r.status==="rejected"))historyStatus="Some saved history unavailable";
+   historyLoaded=true;
+  }finally{if(token===seq){historyRestoring=false;paintHistory();}}
+ }
  async function collectHistory(){
-  const s=current();if(!s||historyBusy||busy||!mounted()||Date.now()<historyNext)return;
+  const s=current();if(!s||!historyLoaded||historyBusy||busy||!mounted()||Date.now()<historyNext)return;
   const token=seq;historyBusy=true;historyNext=Date.now()+10000;
   try{
    readLocalHistory(s);
    const sources=["depositFunds","giveFunds","crime"];
-   if(!historyLoaded){for(const source of sources){const r=await tornFactionDataCache.getNews(s,source);if(token!==seq||!current()||token!==seq)return;if(r){historySources.set(source,r.rows);historyChecked.set(source,r.at);}}historyLoaded=true;paintHistory();return;}
+
    const source=sources.sort((a,b)=>(historyChecked.get(a)??0)-(historyChecked.get(b)??0))[0];
    if(Date.now()-(historyChecked.get(source)??0)<300000){historyNext=Date.now()+60000;return;}
    const p=await tornGuideApi.warSettlementRead({kind:"ledgerNews",category:source,faction:s.faction});
@@ -122,19 +137,18 @@ const tornFactionLedger=(()=>{
    const verified=current();if(token!==seq||!verified)return;
    const at=Date.now(),candidate=M.balances(data,verified.rows);
    requested=false;balanceDenied=false;
-   if(candidate.missing){
-    if(!snapshot){snapshot=candidate;checked=at;balanceRoster=verified.rows;}
-    status="Incomplete refresh ("+candidate.missing+" missing); last observation retained when available.";
-    return;
-   }
    const record=M.balanceRecord(data,verified.rows,verified,at);
-   if(!checked||at>=checked){snapshot=candidate;checked=at;balanceRecord=record;balanceRoster=verified.rows;}
-   status="";cacheStatus="";
+   const merged=M.chooseBalance(balanceRecord,record,verified,verified.rows);
+   const observed=M.restoreBalance(merged,verified,verified.rows);
+   if(observed&&(!checked||observed.at>=checked)){snapshot=observed.snapshot;checked=observed.at;balanceRecord=observed.record;balanceRoster=verified.rows;}
+   status=candidate.missing?"Partial refresh; missing values retained or unknown.":"";
+   cacheStatus="Saving balance snapshot…";
    try{
-    const saved=await tornFactionDataCache.putBalance(verified,record,M);
+    const saved=await tornFactionDataCache.putBalance(verified,merged,M);
     const active=current();if(token!==seq||!active)return;
     const restored=M.restoreBalance(saved,active,active.rows);
-    if(restored&&restored.at>checked){snapshot=restored.snapshot;checked=restored.at;balanceRecord=restored.record;balanceRoster=active.rows;}
+    if(restored&&restored.at>=checked){snapshot=restored.snapshot;checked=restored.at;balanceRecord=restored.record;balanceRoster=active.rows;}
+    cacheStatus="Saved to browser archive";
    }catch{if(token===seq)cacheStatus="Balance updated; browser archive save failed.";}
   }catch(e){if(token===seq){
    requested=!!e.warWait;
@@ -167,6 +181,7 @@ const tornFactionLedger=(()=>{
  function tick(){
   const was=scope,s=current();if(was!==scope&&mounted()){const v=mounted();v.innerHTML='<div class="panel-content">Faction access changed. Reopen Ledger.</div>';return;}
   if(!s||!mounted()||document.visibilityState!=="visible")return;
+  if(!historyLoaded&&!historyRestoring)void restoreHistory();
   if(!balanceLoaded&&!balanceDenied){if(!balanceRestoring)void restoreBalance();return;}
   if(!busy&&requested&&Date.now()>=next){void refresh();return;}
   if(!busy&&!requested)void collectHistory();
