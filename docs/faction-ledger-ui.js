@@ -32,15 +32,28 @@ const tornFactionLedger=(()=>{
   const q=query.trim().toLowerCase(),rows=snapshot?.members??[];
   return table(["Player [ID]","Status","Money","Points"],rows.filter(x=>!q||x.name?.toLowerCase().includes(q)||String(x.id).includes(q)).map(x=>[esc(x.name??x.id)+' <small>['+x.id+']</small>',x.current?"Member":"Former member",money(x.money),fmt(x.points)]))+(snapshot?"":'<p class="ledger-status">No verified player balances yet.</p>');
  }
+ function playerHistory(rows,signed){
+  if(!rows.length)return '<p class="ledger-status">No observed player transactions match.</p>';
+  const cell=(label,value,extra="")=>'<div class="ledger-history-cell '+extra+'"><small>'+esc(label)+'</small><strong title="'+esc(value)+'">'+esc(value)+'</strong></div>';
+  return '<div class="ledger-history-list" role="list" aria-label="Player transactions">'+rows.slice(0,200).map(x=>{
+   const iso=new Date(x.at).toISOString(),day=iso.slice(0,10),time=iso.slice(11,19);
+   const movement=(x.member?x.member+" · ":"")+x.kind;
+   return '<article class="ledger-history-item" role="listitem"><time class="ledger-history-time" datetime="'+esc(iso)+'"><strong>'+esc(day)+'</strong><span>'+esc(time)+' TCT</span></time>'+
+    '<div class="ledger-history-main"><div class="ledger-history-summary">'+cell("Player / movement",movement,"ledger-history-movement")+cell("Amount",money(x.amount))+cell("Change",signed(x.memberDelta))+cell("Balance after",money(x.after))+'</div>'+
+    '<div class="ledger-history-detail">'+esc(x.text)+'</div></div></article>';
+  }).join("")+'</div>';
+ }
  function transactions(){
   const funds=tornFactionLog.rowsFor("funds",historySources,"",historyLocal.get("funds")??[]),crimes=tornFactionLog.rowsFor("crimes",historySources,"",historyLocal.get("crimes")??[]).filter(x=>/successfully completed.*deposited into the faction vault/i.test(x.text));
   const all=[...funds,...crimes].sort((a,b)=>b.at-a.at).map(tornFactionMoneyHistory.transaction);
   const q=query.trim().toLowerCase();
   const rows=all.filter(x=>mode==="ledger"?x.factionDelta!==0:x.kind!=="OC income"&&(!q||x.text.toLowerCase().includes(q)));
   const signed=x=>x===null||x===undefined?"—":(x>0?"+":"")+money(x);
-  return '<p class="ledger-status">'+esc(historyStatus||all.length+" observed funds / OC records · newest 200 displayed")+' · Historical coverage incomplete; unknown effects are not booked.</p>'+table(mode==="ledger"?["Time (TCT)","Movement","Amount","Faction change","Detail"]:["Time (TCT)","Player / movement","Amount","Change","Balance after","Detail"],rows.slice(0,200).map(x=>{
+  const intro='<p class="ledger-status">'+esc(historyStatus||all.length+" observed funds / OC records · newest 200 displayed")+' · Historical coverage incomplete; unknown effects are not booked.</p>';
+  if(mode!=="ledger")return intro+playerHistory(rows,signed);
+  return intro+table(["Time (TCT)","Movement","Amount","Faction change","Detail"],rows.slice(0,200).map(x=>{
    const at=new Date(x.at).toISOString().slice(0,19).replace("T"," ");
-   return mode==="ledger"?[at,esc(x.kind),esc(money(x.amount)),esc(signed(x.factionDelta)),esc(x.text)]:[at,esc((x.member?x.member+" · ":"")+x.kind),esc(money(x.amount)),esc(signed(x.memberDelta)),esc(money(x.after)),esc(x.text)];
+   return [at,esc(x.kind),esc(money(x.amount)),esc(signed(x.factionDelta)),esc(x.text)];
   }));
  }
  function paintHistory(){paint("[data-ledger-history]",transactions);}

@@ -2972,3 +2972,28 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
 .war-intel-compare th,.war-intel-compare td{padding:.4rem .25rem;border-bottom:1px solid var(--border);overflow-wrap:anywhere}
 .war-intel-compare tbody th{font-weight:500;color:var(--muted)}
 [data-war-intel]{display:grid;gap:.75rem;min-width:0}
+
+/* Player Accounts history: timestamp beside a fixed summary band and flowing detail. */
+.ledger-history-list{container-type:inline-size;min-width:0;font-size:.8rem}
+.ledger-history-item{display:grid;grid-template-columns:7.5rem minmax(0,1fr);gap:.65rem;padding:.5rem 0;border-top:1px solid var(--border)}
+.ledger-history-time{display:grid;align-content:start;gap:.12rem;padding-top:.3rem;font-variant-numeric:tabular-nums;color:var(--muted)}
+.ledger-history-time strong{color:var(--text);font-weight:600}
+.ledger-history-time span{white-space:nowrap;font-size:.73rem}
+.ledger-history-main{min-width:0;display:grid;gap:.3rem}
+.ledger-history-summary{display:grid;grid-template-columns:minmax(0,1.55fr) repeat(3,minmax(0,1fr));gap:.45rem;align-items:stretch;height:3.3rem;box-sizing:border-box;background:var(--raised);border-radius:4px;padding:.3rem .45rem}
+.ledger-history-cell{display:flex;flex-direction:column;justify-content:center;min-width:0;min-height:0;text-align:right;font-variant-numeric:tabular-nums}
+.ledger-history-cell small{font-size:.68rem;color:var(--muted);line-height:1.15;white-space:nowrap}
+.ledger-history-cell strong{font-size:.78rem;line-height:1.25;font-weight:600;overflow-wrap:anywhere;overflow:auto;min-height:0}
+.ledger-history-movement{text-align:left}
+.ledger-history-detail{padding:0 .45rem .12rem;min-width:0;overflow-wrap:anywhere;line-height:1.45;color:var(--text)}
+/* Use actual available history width, including the Guide sidebar and right rail. */
+@container (max-width: 660px){
+ .ledger-history-item{grid-template-columns:6.1rem minmax(0,1fr);gap:.4rem}
+ .ledger-history-summary{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));height:5.3rem;gap:.25rem .45rem}
+ .ledger-history-cell:nth-child(3){text-align:left}
+}
+@container (max-width: 340px){
+ .ledger-history-item{grid-template-columns:5.4rem minmax(0,1fr);gap:.3rem}
+ .ledger-history-summary{grid-template-columns:minmax(0,1fr);grid-template-rows:repeat(4,minmax(0,1fr));height:9.2rem}
+ .ledger-history-cell{text-align:left}
+}
