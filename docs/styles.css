@@ -2997,3 +2997,20 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
  .ledger-history-summary{grid-template-columns:minmax(0,1fr);grid-template-rows:repeat(4,minmax(0,1fr));height:9.2rem}
  .ledger-history-cell{text-align:left}
 }
+
+/* Player Accounts: two compact alphabetical balance groups. */
+.ledger-player-age{font-size:.78rem;font-weight:500;color:var(--muted);white-space:nowrap}
+.ledger-player-search{display:flex;justify-content:flex-end;margin:0 0 .2rem}
+.ledger-workspace .ledger-player-search input{width:100%;max-width:16rem;height:1.65rem;box-sizing:border-box}
+[data-ledger-players]{container-type:inline-size;min-width:0}
+.ledger-player-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:.65rem}
+.ledger-player-columns:has(>table:only-child){grid-template-columns:minmax(0,1fr)}
+.ledger-workspace .ledger-player-table{width:100%;table-layout:auto;border-collapse:collapse;font-size:.76rem;min-width:0}
+.ledger-workspace .ledger-player-table th,.ledger-workspace .ledger-player-table td{font-size:.76rem;padding:2px 4px;line-height:1.25;white-space:nowrap;border-bottom:1px solid var(--border)}
+.ledger-workspace .ledger-player-table th:first-child,.ledger-workspace .ledger-player-table td:first-child{text-align:left;max-width:0;width:100%}
+.ledger-workspace .ledger-player-table th:not(:first-child),.ledger-workspace .ledger-player-table td:not(:first-child){text-align:right;font-variant-numeric:tabular-nums}
+.ledger-workspace .ledger-player-table .ledger-player-name{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ledger-workspace .ledger-player-table .ledger-player-name small{display:inline;font-size:.68rem;color:var(--muted);margin:0}
+.ledger-workspace .ledger-player-table .ledger-player-name sup{color:var(--accent-strong);margin-left:2px}
+.ledger-workspace .ledger-player-table:nth-child(2){border-left:1px solid var(--border)}
+@container (max-width: 620px){.ledger-player-columns{grid-template-columns:minmax(0,1fr);gap:.3rem}.ledger-workspace .ledger-player-table:nth-child(2){border-left:0}}
