@@ -77,15 +77,70 @@ const tornFactionLog=(()=>{
   if(attempts.get(source)==="busy")return source+": waiting for shared API budget";
   return source+": waiting for idle API slot";
  }
- function rowMarkup(x){
+ // Presentation only: preserve raw news for search, reconciliation and settlement.
+ function factionNames(snap,data){
+  const names=new Set();
+  if(!snap||!Number.isSafeInteger(snap.faction)||snap.faction<=0)return names;
+  const profile=data?.profile?.profile;
+  if((profile?.faction_id??profile?.faction?.id)===snap.faction){
+   for(const name of [profile?.faction?.name,profile?.faction_name])if(typeof name==="string"&&name.trim())names.add(name.trim().toLowerCase());
+  }
+  for(const w of Array.isArray(data?.factionRankedWars?.rankedwars)?data.factionRankedWars.rankedwars:[]){
+   for(const x of Array.isArray(w?.factions)?w.factions:[])if(x.id===snap.faction&&typeof x.name==="string"&&x.name.trim())names.add(x.name.trim().toLowerCase());
+  }
+  return names;
+ }
+ function newsMarkup(text,channel,ownNames=new Set()){
+  text=String(text??"");
+  const spans=[];
+  const mark=(match,index,tone)=>{
+   const range=match?.indices?.[index];
+   if(range&&tone)spans.push({start:range[0],end:range[1],tone});
+  };
+  const respect=/\(([+-](?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\)(?=\s*(?:\[view\])?\s*$)/di.exec(text);
+  const sign=respect?Number(respect[1].replace(/,/g,"")):0;
+  const tone=sign>0?"positive":sign<0?"negative":null;
+  if(channel==="attacking"){
+   // Names remain plain. No roster guessing when an attack has no signed result.
+   const hit=/^(\S+)\s+(attacked|mugged|hospitalized|hospitalised|arrested|looted|defeated)\s+(\S+)(?:\s+(but lost))?(?=\s*(?:\([+-][\d,.]+\))?\s*(?:\[view\])?\s*$)/di.exec(text);
+   if(hit){mark(hit,2,hit[4]?"negative":tone);mark(hit,4,"negative");}
+   mark(respect,0,tone);
+  }else if(channel==="main"){
+   const result=/^(.+?) (defeated) (.+?) in a ranked war(?:\s+\[view\])?\s*$/di.exec(text);
+   if(result){mark(result,1,"positive");mark(result,3,"negative");}
+   else{
+    const scheduled=/^The ranked war between (.+?) and (.+?) (?:will begin\b|has begun\b)/di.exec(text);
+    if(scheduled){
+     const a=ownNames.has(scheduled[1].trim().toLowerCase()),b=ownNames.has(scheduled[2].trim().toLowerCase());
+     if(a!==b){mark(scheduled,1,a?"positive":"negative");mark(scheduled,2,b?"positive":"negative");}
+    }
+    const reward=/^(.+?) (?:remained at|was promoted to|was demoted to|ranked up to|ranked down to)\b.*\breceived\b/di.exec(text);
+    if(reward&&ownNames.has(reward[1].trim().toLowerCase()))mark(reward,1,"positive");
+   }
+  }else if(channel==="crimes"){
+   const outcome=/\b(successfully completed|failed to complete)\b/di.exec(text);
+   if(outcome)mark(outcome,0,/^successfully/i.test(outcome[0])?"positive":"negative");
+   mark(respect,0,tone);
+  }
+  // Render only escaped original substrings with fixed, allowlisted class names.
+  // No source HTML, profile links, changes to data, or extra API requests.
+  let output="",cursor=0;
+  for(const span of spans.sort((a,b)=>a.start-b.start)){
+   if(span.start<cursor)continue;
+   output+=esc(text.slice(cursor,span.start))+'<span class="faction-news-'+span.tone+'">'+esc(text.slice(span.start,span.end))+'</span>';
+   cursor=span.end;
+  }
+  return output+esc(text.slice(cursor));
+ }
+ function rowMarkup(x,channel,ownNames){
   const stamp=new Date(x.at).toISOString();
-  return '<tr><td class="faction-news-time"><time datetime="'+stamp+'" title="Torn City Time (UTC)">'+stamp.slice(0,10)+' '+stamp.slice(11,19)+'</time></td><td class="faction-news-entry">'+esc(x.text)+'</td><td class="faction-news-source">'+esc(x.displaySource)+'</td></tr>';
+  return '<tr><td class="faction-news-time"><time datetime="'+stamp+'" title="Torn City Time (UTC)">'+stamp.slice(0,10)+' '+stamp.slice(11,19)+'</time></td><td class="faction-news-entry">'+newsMarkup(x.text,channel,ownNames)+'</td><td class="faction-news-source">'+esc(x.displaySource)+'</td></tr>';
  }
  function content(){
-  const snap=current(),local=companion.get(selected),rows=rowsFor(selected,records,query,local?.rows??[]),sources=channels.find(x=>x[0]===selected)[2];
-  return '<div class="faction-news-status"><small>'+esc(!snap?"Waiting for faction access.":sources.map(apiStatus).join(" · "))+' · '+esc(local?.capturedAt?"Companion "+new Date(local.capturedAt).toISOString().slice(11,19)+" TCT · "+local.rows.length+" local rows":local?"Companion connected · no archive for this channel; open its news tab in Torn":"Companion awaiting response")+'</small><button type="button" data-faction-news-toggle '+(!snap?"disabled":"")+'>'+(enabled?"Pause sync":"Resume sync")+'</button></div><div class="faction-news-scroll">'+(rows.length?'<table class="faction-news-table" aria-label="Faction news records"><colgroup><col class="faction-news-time-col"><col><col class="faction-news-source-col"></colgroup><thead class="sr-only"><tr><th scope="col">Date and time (TCT)</th><th scope="col">Log entry</th><th scope="col">Source</th></tr></thead><tbody>'+rows.slice(0,200).map(rowMarkup).join("")+'</tbody></table>':'<p class="fine-print">No captured records for this channel yet.</p>')+'</div><small class="fine-print">'+rows.length+' matching records · newest 200 displayed · API session · Companion local archive · no server upload or verified complete history.</small>';
+  const snap=current(),local=companion.get(selected),rows=rowsFor(selected,records,query,local?.rows??[]),sources=channels.find(x=>x[0]===selected)[2],ownNames=factionNames(snap,tornGuideApi.state?.data);
+  return '<div class="faction-news-status"><small>'+esc(!snap?"Waiting for faction access.":sources.map(apiStatus).join(" · "))+' · '+esc(local?.capturedAt?"Companion "+new Date(local.capturedAt).toISOString().slice(11,19)+" TCT · "+local.rows.length+" local rows":local?"Companion connected · no archive for this channel; open its news tab in Torn":"Companion awaiting response")+'</small><button type="button" data-faction-news-toggle '+(!snap?"disabled":"")+'>'+(enabled?"Pause sync":"Resume sync")+'</button></div><div class="faction-news-scroll">'+(rows.length?'<table class="faction-news-table" aria-label="Faction news records"><colgroup><col class="faction-news-time-col"><col><col class="faction-news-source-col"></colgroup><thead class="sr-only"><tr><th scope="col">Date and time (TCT)</th><th scope="col">Log entry</th><th scope="col">Source</th></tr></thead><tbody>'+rows.slice(0,200).map(x=>rowMarkup(x,selected,ownNames)).join("")+'</tbody></table>':'<p class="fine-print">No captured records for this channel yet.</p>')+'</div><small class="fine-print">'+rows.length+' matching records · newest 200 displayed · API session · Companion local archive · no server upload or verified complete history.</small>';
  }
  function render(){current();return '<section class="panel faction-news"><div class="panel-heading faction-news-heading"><h2>Faction logs</h2><button type="button" class="faction-news-gear" data-faction-news-settings aria-label="Faction settings" title="Faction settings" aria-controls="faction-news-settings" aria-expanded="'+settingsOpen+'"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.09a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.5a2 2 0 0 1-1 1.73l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.09a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.09a2 2 0 0 0 2.73-.73l.22-.38a2 2 0 0 0-.73-2.73l-.15-.09a2 2 0 0 1-1-1.73v-.5a2 2 0 0 1 1-1.73l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.09a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></button></div><div id="faction-news-settings" class="faction-news-settings" '+(settingsOpen?"":"hidden")+'>'+tornFactionRoster.accessControls()+'</div><div class="faction-news-tabs" role="group" aria-label="Faction news channels">'+channels.map(([id,label])=>'<button type="button" data-faction-channel="'+id+'" aria-pressed="'+(id===selected)+'">'+label+'</button>').join("")+'</div><div class="panel-content faction-news-body"><label class="faction-news-search"><span>Search</span><input type="search" data-faction-news-query value="'+esc(query)+'" placeholder="Search this channel"></label><div data-faction-log-content>'+content()+'</div></div></section>';}
  function wire(view){if(view.dataset.factionNewsBound)return;view.dataset.factionNewsBound="1";view.addEventListener("click",e=>{if(location.hash!=="#faction")return;const gear=e.target.closest("[data-faction-news-settings]");if(gear){settingsOpen=!settingsOpen;gear.setAttribute("aria-expanded",String(settingsOpen));const settings=view.querySelector("#faction-news-settings");if(settings)settings.hidden=!settingsOpen;return;}const tab=e.target.closest("[data-faction-channel]");if(tab&&channels.some(x=>x[0]===tab.dataset.factionChannel)){selected=tab.dataset.factionChannel;query="";view.querySelector("[data-faction-news-query]").value="";for(const b of view.querySelectorAll("[data-faction-channel]"))b.setAttribute("aria-pressed",String(b===tab));paint(true);request();tick();}else if(e.target.closest("[data-faction-news-toggle]")){enabled=!enabled;if(enabled){errors.clear();attempts.clear();next=0;}paint();if(enabled)tick();}});view.addEventListener("input",e=>{if(location.hash==="#faction"&&e.target.matches("[data-faction-news-query]")){query=e.target.value;paint(true);}});}
- return {render,wire,tick,request,normalize,rowsFor,validateCompanion,reconcile,channels,rowMarkup};
+ return {render,wire,tick,request,normalize,rowsFor,validateCompanion,reconcile,channels,rowMarkup,newsMarkup,factionNames};
 })();

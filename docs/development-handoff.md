@@ -531,3 +531,7 @@ Baseline `d26de51`. User approves higher shared request budget and cumulative se
 
 ### Compact faction news layout (2026-12-02)
 Baseline `9e5d445`. User requested minimize vertical spacing and move settings gear into Faction logs title bar, timestamp left, source right. Shared access controls reused in collapsed header gear (management settings unchanged); compact inline search/status/tabs, three-column UTC date/time / text / provenance, 3px vertical cell padding, no forced newline or secondary source row, long entries wrap without truncation. Preserve scroll on routine updates; reset on channel/search changes. No collection/storage/API changes. Adapted layout assertions passed; live Pages visual and native suite pending.
+
+
+### Faction news semantic colors (2026-12-02)
+Baseline `06febc9`. User screenshots show Torn's attacking verbs/signed respect and ranked war faction names green/red, ordinary player names need not be blue/linkified. Added render-only escaped text spans with theme-aware green/red colors, signed attack changes and loss wording, winning/losing faction names, scheduled war side and reward faction only when verified own faction name available from existing cached profile/history, OC success/failure and signed respect. Unknown/no-sign attack direction remains neutral; ordinary names, other text, timestamp and source unchanged. No links, extra API calls, capture/schema changes or changes to matching/payout logic. Adapted layout/color assertions passed; live browser and native full suite pending.

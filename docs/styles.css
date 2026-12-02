@@ -2924,3 +2924,9 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
 .faction-news .faction-news-table .faction-news-source{width:auto;white-space:nowrap;text-align:right;font-size:.7rem;line-height:1.35;border-left:0;color:var(--muted)}
 .faction-news-body [data-faction-log-content]>.fine-print{display:block;margin-top:.2rem;font-size:.7rem;line-height:1.3}
 @media(max-width:560px){.faction-news-table .faction-news-time-col{width:7.5rem}.faction-news-table .faction-news-source-col{width:5.7rem}.faction-news .faction-news-table td{padding:3px}.faction-news-table .faction-news-time{font-size:.64rem}.faction-news .faction-news-table .faction-news-source{font-size:.63rem;white-space:normal}}
+
+/* Game-style semantic colors, independent of link styling and provenance. */
+.faction-news{--faction-news-positive:#9edb59;--faction-news-negative:#ff8364}
+:root[data-theme="light"] .faction-news{--faction-news-positive:#32670d;--faction-news-negative:#b33119}
+.faction-news-entry .faction-news-positive{color:var(--faction-news-positive);font-weight:600}
+.faction-news-entry .faction-news-negative{color:var(--faction-news-negative);font-weight:600}
