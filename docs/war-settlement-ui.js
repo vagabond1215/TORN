@@ -153,16 +153,27 @@ const tornWarSettlementUi=(()=>{
   const observedChains=c&&mainLocal?.capturedAt?M.logChains({...c,end:c.end??Math.floor(Date.now()/1000)},mainLocal.rows):null;
   return '<div class="war-sale-note">'+(d.gross===null?"Sale value not set":"Sale value: "+money(d.gross))+' · Net: '+money(d.gross===null?null:d.gross-adjTotal())+(saleNotice?' · '+esc(saleNotice):"")+'</div><div class="war-metrics">'+stat(o?.official?"War hits (report)":"War hits (observed)",fmt(sum("hits")))+stat("Participants",fmt(participants))+stat(count===null&&observedChains?"Chains (observed)":"Chains ended",fmt(count??(observedChains?.count||null)))+stat(max===null&&observedChains?"Max chain (observed)":"Max chain",fmt(max??(observedChains?.max||null)))+stat("Respect gained",fmt(sum("respect")))+stat("Assists",fmt(sum("assists")))+stat("Energy used (est.)",fmt(sum("attempts")===null?null:sum("attempts")*25))+stat("Pay per hit",money(p.result?.perHit??null))+'</div><small class="war-status" role="status">'+esc(p.error||status||(cacheNotice?cacheNotice:cachedPages&&war&&!jobs.length?"Restored saved war · "+cachedPages+" cached reads":fast?"Fast war collection · up to 15 requests/min":c?.local?"Local news dates · awaiting verified war report":c?.end===null?"Current war · provisional":!o?.ready?"Collecting war records…":"Draft · review before paying"))+'</small>';
  }
+ // Torn's native Give to User prefill URL (no submission, API call or balance mutation).
+ function payoutUrl(id,amount){
+  if(!Number.isSafeInteger(id)||id<=0||!Number.isSafeInteger(amount)||amount<=0)return null;
+  return "https://www.torn.com/factions.php?step=your#/tab=controls&option=give-to-user&giveMoneyTo="+id+"&money="+amount;
+ }
+ function payoutShortcut(member,allocation,allowed){
+  const url=allowed?payoutUrl(member.id,allocation?.payout):null;
+  if(!url)return '<span class="war-payout-unavailable" title="Requires a positive calculated payout and a verified current faction member">—</span>';
+  const label="Open Torn Give money for "+member.name+" ["+member.id+"] · "+money(allocation.payout)+"; review and submit manually";
+  return '<a class="war-payout-link" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer" title="'+esc(label)+'" aria-label="'+esc(label)+'">Give <span aria-hidden="true">↗</span></a>';
+ }
  function members(){
-  const o=observed(),p=payout(o),paid=new Map(p.result?.members.map(x=>[x.id,x])??[]);
+  const o=observed(),p=payout(o),paid=new Map(p.result?.members.map(x=>[x.id,x])??[]),eligible=new Set(M.adjustmentRecipients(roster()).map(x=>x.id));
   const rows=(o?.rows??[]).map(x=>{
    const allocation=p.result?(x.id===null?{payout:0,factionEarned:0}:paid.get(x.id)):null;
    const e=M.memberEconomics(x,allocation?.factionEarned??null,o.knownArmory,o.price);
-   return [esc(x.name)+" <small>["+esc(x.id??"unverified")+"]</small>",esc(o.knownHits?fmt(x.hits):"—"),esc(o.knownAttacks?fmt(x.assists):"—"),esc(money(allocation?.payout??null)),esc(fmt(e.xanax)),esc(money(e.xanaxValue)),esc(money(e.factionEarned)),esc(money(e.factionProfit))];
+   return [esc(x.name)+" <small>["+esc(x.id??"unverified")+"]</small>",esc(o.knownHits?fmt(x.hits):"—"),esc(o.knownAttacks?fmt(x.assists):"—"),esc(money(allocation?.payout??null)),payoutShortcut(x,allocation,!!o.official&&!!financialScope()&&eligible.has(x.id)),esc(fmt(e.xanax)),esc(money(e.xanaxValue)),esc(money(e.factionEarned)),esc(money(e.factionProfit))];
   });
   const note=o?.knownArmory&&!complete("armory")?'<small class="war-status">Xanax costs and faction net profit use observed usage only; armory history may be incomplete.</small>':"";
   const hitNote=o?.official?'<small class="war-status">Hits and payouts use the official ranked-war report.'+(complete("attacks")?"":" Assist, respect and energy data may still be incomplete.")+'</small>':"";
-  return table(["Member [ID]","Hits","Assists","Payout","Xanax","Xanax value","Faction earned","Faction net profit"],rows,"war-member-table")+hitNote+note;
+  return table(["Member [ID]","Hits","Assists","Payout","Give","Xanax","Xanax value","Faction earned","Faction net profit"],rows,"war-member-table")+hitNote+note;
  }
  function diagnostics(){
   const o=observed(),c=chosen(),d=draft(),cov=war?M.coverage(war,done):null,p=payout(o).result;
@@ -298,5 +309,5 @@ const tornWarSettlementUi=(()=>{
   if((apiHistory===null||forceHistory)&&!historyFailed){void discover();return;}
   if(fast){fast=false;paintSelect();}
  }
- return {render,wire,sync,tick,formatSale,parseSale};
+ return {render,wire,sync,tick,formatSale,parseSale,payoutUrl,payoutShortcut};
 })();
