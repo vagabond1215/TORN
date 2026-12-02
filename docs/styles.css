@@ -2889,3 +2889,11 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
 .faction-news-tabs{display:flex;flex-wrap:wrap;border-bottom:1px solid var(--border)}.faction-news-tabs button{flex:1 1 auto;padding:.65rem .5rem;color:var(--muted);background:var(--raised);border:0;border-right:1px solid var(--border);font:inherit;font-weight:700;font-size:.8rem;cursor:pointer}.faction-news-tabs button[aria-pressed=true]{color:var(--accent-strong);background:var(--canvas);box-shadow:inset 0 -2px var(--accent)}.faction-news-status{display:flex;align-items:center;justify-content:space-between;gap:.5rem;margin:.5rem 0}.faction-news-scroll{overflow:auto;max-height:640px}.faction-news-table{width:100%;border-collapse:collapse;font-size:.8rem}.faction-news-table td{padding:.5rem;border-bottom:1px solid var(--border)}.faction-news-table td:last-child{white-space:nowrap;text-align:center;font-size:.7rem;color:var(--muted);width:85px;border-left:1px solid var(--border)}
 
 .faction-settings{margin:.5rem 0}.faction-settings>summary{cursor:pointer;justify-content:flex-start;font-size:.8rem;color:var(--muted)}.faction-settings>summary span{display:inline-flex;align-items:center;gap:.4rem}.faction-settings .panel-content{display:flex;align-items:center;gap:.75rem;flex-wrap:wrap}.faction-settings .panel-content small{flex:1;min-width:140px}
+
+/* Faction management workspace navigation. */
+.faction-management-nav{display:flex;flex-wrap:wrap;gap:0;padding:0;overflow:hidden;margin:.5rem 0}
+.faction-management-nav button{flex:0 1 auto;min-width:9rem;padding:.75rem 1.15rem;border:0;border-right:1px solid var(--border);border-radius:0;background:var(--raised);color:var(--muted);font:inherit;font-size:.85rem;font-weight:700;cursor:pointer}
+.faction-management-nav button[aria-current="page"]{background:var(--canvas);color:var(--accent-strong);box-shadow:inset 0 -3px var(--accent)}
+.faction-management-nav button:hover{color:var(--accent-strong)}
+.faction-management-nav button:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}
+@media(max-width:560px){.faction-management-nav button{flex:1 1 0;min-width:0;padding:.75rem .5rem}}

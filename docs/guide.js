@@ -242,7 +242,7 @@ function renderTopic(route) {
   const topic = topics[route];
   const guest = '<p><a href="#profile">Open a local profile</a> to save progress in this browser.</p>';
   const view = byId("topic-view");
-  if (route === "faction-management") {view.innerHTML=tornFactionRoster.render()+tornWarSettlementUi.render();tornFactionRoster.wire(view);tornWarSettlementUi.wire(view);return;}
+  if (route === "faction-management") {view.innerHTML=tornFactionManagement.render();tornFactionManagement.wire(view);return;}
   if (route === "checklist") { view.innerHTML = tornRoadmap.render(); tornRoadmap.wire(view); return; }
   if (route === "calendar") {view.innerHTML=tornCrimeGuide.renderCalendar();tornCrimeGuide.wireCalendar(view);return;}
   if (route === "log") {view.innerHTML=tornLogGuide.render();tornLogGuide.wire(view);tornLogGuide.request();return;}
