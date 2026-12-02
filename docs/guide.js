@@ -257,7 +257,7 @@ function renderTopic(route) {
   if (route === "tools") { view.innerHTML = tornToolsGuide.render(); tornToolsGuide.wire(view); return; }
   view.innerHTML = `<header class="panel topic-header"><h1 id="topic-title" tabindex="-1">${topic.title}</h1><p>${topic.intro}</p></header>`;
 
-  if(route==="faction"){view.innerHTML+=tornFactionRoster.accessPanel()+tornFactionLog.render();tornFactionRoster.wire(view);tornFactionLog.wire(view);tornFactionLog.request();}
+  if(route==="faction"){view.innerHTML+=tornFactionLog.render();tornFactionRoster.wire(view);tornFactionLog.wire(view);tornFactionLog.request();}
   if (["money","war","attacking"].includes(route)) view.innerHTML += tornToolsGuide.contextLinks(route);
 
 }

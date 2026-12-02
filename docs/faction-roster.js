@@ -57,9 +57,12 @@ const tornFactionRoster=(()=>{
     const state=tornGuideApi.factionAccess();
     return (state.busy?"Checking…":state.message??(state.snapshot?"Faction access verified.":tornGuideApi.isConnected()?"Awaiting daily access check.":"Connect Torn API."))+(state.checkedAt?" · "+new Date(state.checkedAt).toISOString().slice(0,16).replace("T"," ")+" TCT":"");
   }
-  function accessPanel(){
+  function accessControls(){
     const state=tornGuideApi.factionAccess();
-    return '<details class="panel faction-settings" data-collapse-key="faction-settings"><summary class="panel-heading"><span><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4M5 5l3 3m8 8 3 3M19 5l-3 3M8 16l-3 3"/></svg> Faction settings</span></summary><div class="panel-content"><small data-faction-access-status role="status">'+esc(accessStatus())+'</small><button type="button" class="button secondary" data-faction-check '+(!tornGuideApi.isConnected()||state.busy?'disabled':'')+'>Check access &amp; refresh roster</button></div></details>';
+    return '<small data-faction-access-status role="status">'+esc(accessStatus())+'</small><button type="button" class="button secondary" data-faction-check '+(!tornGuideApi.isConnected()||state.busy?'disabled':'')+'>Check access &amp; refresh roster</button>';
+  }
+  function accessPanel(){
+    return '<details class="panel faction-settings" data-collapse-key="faction-settings"><summary class="panel-heading"><span><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4M5 5l3 3m8 8 3 3M19 5l-3 3M8 16l-3 3"/></svg> Faction settings</span></summary><div class="panel-content">'+accessControls()+'</div></details>';
   }
   function refreshStatus(){
     const state=tornGuideApi.factionAccess();
@@ -98,6 +101,6 @@ const tornFactionRoster=(()=>{
       try{rosterRows(snap.rows,Date.now(),next);prefs=next;renderRoute();}catch(error){form.querySelector("[data-faction-filter-error]").textContent=String(error.message??error);}
     });
   }
-  return {keyContext,verifyNews,normalizeMembers,visible,classify,rosterRows,accessPanel,refreshStatus,render,renderSection,wire};
+  return {keyContext,verifyNews,normalizeMembers,visible,classify,rosterRows,accessPanel,accessControls,refreshStatus,render,renderSection,wire};
 })();
 if(typeof module!=="undefined")module.exports=tornFactionRoster;
