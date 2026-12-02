@@ -1,0 +1,17 @@
+"use strict";
+const assert=require("node:assert/strict"),M=require("../war-payout-evidence.js");
+const data=new Map(),storage={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v)},s={owner:1,faction:2},w={id:3,end:1000};
+const cap=(at,rows)=>M.snapshot({balance:{faction:{money:1000},members:rows.map(([id,money])=>({id,money}))}},at);
+assert.equal(M.load(storage,s,w),null);
+const r=M.save(storage,s,w,cap(1001000,[[1,100],[2,-50],[3,0]]),"auto");
+assert.equal(M.match(r,1,100).state,"waiting");
+assert.equal(M.save(storage,s,w,cap(1002000,[[1,150]]),"manual").baseline.rows[0].money,100);
+const a=M.save(storage,s,w,cap(1003000,[[1,200],[2,70],[3,99],[4,1000]]),"check");
+assert.equal(M.match(a,1,100).state,"matched");assert.equal(M.match(a,2,100).state,"matched");assert.equal(M.match(a,3,100).state,"pending");assert.equal(M.match(a,4,100).state,"unknown");assert.equal(M.match(a,1,101).state,"pending");assert.equal(M.match(a,1,0).state,"not-due");
+assert.equal(M.match(M.save(storage,s,w,cap(1004000,[[1,0]]),"check"),1,100).state,"matched");
+assert.equal(M.load(storage,{...s,owner:9},w),null);
+assert.equal(M.load(storage,s,{...w,id:4}),null);
+assert.throws(()=>M.save(storage,s,{id:5,end:1000},cap(999999,[[1,0]]),"manual"),/post-war/);
+assert.equal(M.autoCandidate([w],1005000).id,3);assert.equal(M.autoCandidate([w],2800001),null);
+assert.throws(()=>cap(1000000,[[1,1],[1,2]]),/duplicate/);
+console.log("Payout evidence tests passed.");

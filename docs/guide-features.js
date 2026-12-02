@@ -829,22 +829,23 @@ const tornGuideApi=(()=>{
   }
   async function warSettlementRead(job){
     const snap=factionAccess().snapshot,owner=state.identity?.id,key=secret,connection=epoch;
-    if(!snap||!key||snap.faction!==job?.faction||routeName()!=="faction-management")throw Error("Verified own-faction management access required.");
+    const allowedRoute=()=>routeName()==="faction-management"||job?.kind==="payoutBalance"&&routeName()==="faction";
+    if(!snap||!key||snap.faction!==job?.faction||!allowedRoute())throw Error("Verified own-faction management access required.");
     if(factionDay(factionDecision?.at??0)!==factionDay(now()))throw Error("Refresh faction access before war import.");
-    const current=()=>epoch===connection&&secret===key&&state.identity?.id===owner&&factionAccess().snapshot?.faction===snap.faction&&routeName()==="faction-management";
+    const current=()=>epoch===connection&&secret===key&&state.identity?.id===owner&&factionAccess().snapshot?.faction===snap.faction&&allowedRoute();
     let path;
     if(job.kind==="report"){
       if(!Number.isSafeInteger(job.warId)||job.warId<=0)throw Error("Invalid war ID");
       path="faction/"+job.warId+"/rankedwarreport";
     }else if(job.kind==="history")path="faction/"+snap.faction+"/rankedwars?limit=20&offset=0";
     else if(job.kind==="stock")path="faction/inventory?cat=drugs&limit=100";
-    else if(job.kind==="ledgerBalance")path="faction/balance?cat=all";
+    else if(["ledgerBalance","payoutBalance"].includes(job.kind))path="faction/balance?cat=all";
     else{
       if(!["attacks","armory","chains"].includes(job.kind)||!Number.isSafeInteger(job.from)||!Number.isSafeInteger(job.to)||job.from<=0||job.to<job.from||job.to-job.from>31*86400||job.to>now()/1000+300)throw Error("Invalid war window");
       path=(job.kind==="attacks"?"faction/attacks?filters=outgoing&":job.kind==="chains"?"faction/chains?":"faction/news?cat=armoryAction&striptags=true&")+"from="+job.from+"&to="+job.to+"&limit=100&sort=ASC";
     }
     const wait=message=>Object.assign(Error(message),{warWait:true});
-    const fast=job.fast===true&&job.kind!=="stock"&&job.kind!=="ledgerBalance";
+    const fast=job.fast===true&&job.kind!=="stock"&&job.kind!=="ledgerBalance"&&job.kind!=="payoutBalance";
     if(document.visibilityState!=="visible")throw wait("Collection paused while page is hidden.");
     if(activeRequests||state.loading||inFlight||queued||now()<idleBlockedUntil)throw wait("API coordinator busy or backing off.");
     if(!navigator.locks?.request)throw Error("Safe API coordination unavailable.");
