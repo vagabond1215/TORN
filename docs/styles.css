@@ -3125,3 +3125,37 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
 @container(max-width:650px){.war-payout .war-payout-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:1100px){.war-combat-overview{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:520px){.war-combat-overview{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Compact payout workspace: shared pre-tax inputs, independent faction/player columns. */
+.war-payout .war-finance{gap:.3rem;margin:.35rem 0 .55rem}
+.war-payout .war-flow-sale{margin:0;gap:.3rem}
+.war-payout .war-flow-sale-input input::placeholder{color:var(--muted);opacity:1}
+.war-pretax-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.4rem;align-items:stretch}
+.war-pretax-row>[data-war-adjusted]>.war-flow-value{height:100%;box-sizing:border-box}
+.war-pretax-row .war-tax{align-items:stretch;gap:.2rem}
+.war-pretax-row .war-tax input{width:100%;max-width:6rem}
+.war-adjustment-control strong{color:#f2ae77;font-variant-numeric:tabular-nums;white-space:nowrap}
+:root[data-theme="light"] .war-adjustment-control strong{color:#a34e13}
+.war-adjustment-control .war-flow-sale-input{justify-content:space-between;flex-wrap:wrap}
+.war-payout-columns{display:grid;grid-template-columns:minmax(0, .95fr) minmax(0,1.05fr);gap:.45rem;align-items:start}
+.war-payout-side{min-width:0;border:1px solid var(--border);border-radius:4px;padding:.4rem}
+.war-payout-side>h3{font-size:.88rem;margin:0 0 .35rem}
+.war-branch-values{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.3rem}
+.war-branch-values .war-flow-value{min-height:2.4rem}
+.war-branch-values .war-flow-value strong{font-size:.94rem;white-space:nowrap;overflow-wrap:normal;font-variant-numeric:tabular-nums}
+.war-player-values .war-per-hit{grid-column:1/-1}
+.war-payout-side .war-flow-allocation{border:0;border-top:1px solid var(--border);border-radius:0;padding:.4rem 0 0;margin:.4rem 0 0}
+.war-payout-side .war-allocation-summary{margin:.25rem 0}
+.war-payout-side .war-budget-table input,.war-payout-side .war-budget-table select{min-width:2rem;max-width:100%}
+.war-payout-side .war-budget-table{table-layout:auto}
+.war-payout-side .faction-table td,.war-payout-side .faction-table th{padding:3px 3px;font-size:.72rem}
+.war-payout-side .war-player-member-table td:first-child small{display:inline;font-size:.65rem}
+.war-payout-side .war-player-member-table td:first-child{white-space:normal;min-width:5.5rem;overflow-wrap:anywhere}
+.war-player-member-table td:nth-child(4),.war-player-member-table th:nth-child(4),.war-player-member-table td:nth-child(5),.war-player-member-table th:nth-child(5){text-align:center}
+.war-faction-member-table td:nth-child(5),.war-faction-member-table th:nth-child(5){text-align:right}
+.war-payout-side .war-verify-bar{flex-wrap:wrap;gap:.25rem}
+.war-payout-side .war-general-input label{font-size:.72rem}
+.war-payout-side .war-general-cost{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.3rem;font-size:.7rem}
+.war-payout-side .war-general-cost strong{display:block}
+@container(max-width:740px){.war-payout-columns{grid-template-columns:minmax(0,1fr)}}
+@container(max-width:480px){.war-pretax-row{grid-template-columns:repeat(2,minmax(0,1fr))}.war-pretax-row .war-adjustment-control{grid-column:1/-1}.war-branch-values .war-flow-value strong{font-size:.82rem;white-space:normal;overflow-wrap:anywhere}.war-payout .war-flow-sale{display:grid;grid-template-columns:minmax(0,1fr);gap:.25rem}.war-payout .war-flow-sale>.war-flow-op{display:none}}
