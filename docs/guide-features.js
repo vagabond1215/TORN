@@ -792,6 +792,32 @@ const tornGuideApi=(()=>{
     inFlight={route,promise};
     return promise;
   }
+  async function warSettlementRead(job){
+    const snap=factionAccess().snapshot,owner=state.identity?.id,key=secret,connection=epoch;
+    if(!snap||!key||snap.faction!==job?.faction||routeName()!=="faction-management")throw Error("Verified own-faction management access required.");
+    if(factionDay(factionDecision?.at??0)!==factionDay(now()))throw Error("Refresh faction access before war import.");
+    const current=()=>epoch===connection&&secret===key&&state.identity?.id===owner&&factionAccess().snapshot?.faction===snap.faction&&routeName()==="faction-management";
+    let path;
+    if(job.kind==="report"){
+      if(!Number.isSafeInteger(job.warId)||job.warId<=0)throw Error("Invalid war ID");
+      path="faction/"+job.warId+"/rankedwarreport";
+    }else{
+      if(!["attacks","armory"].includes(job.kind)||!Number.isSafeInteger(job.from)||!Number.isSafeInteger(job.to)||job.from<=0||job.to<job.from||job.to-job.from>31*86400||job.to>now()/1000+300)throw Error("Invalid war window");
+      path=(job.kind==="attacks"?"faction/attacks?":"faction/news?cat=armoryAction&striptags=true&")+"from="+job.from+"&to="+job.to+"&limit=100&sort=ASC";
+    }
+    if(activeRequests||state.loading||inFlight||queued||now()<idleBlockedUntil)throw Error("API coordinator busy or backing off; try again later.");
+    if(!navigator.locks?.request)throw Error("Safe API coordination unavailable.");
+    return navigator.locks.request("torn-guide-idle-log:"+owner,{ifAvailable:true},async lock=>{
+      if(!lock||!current()||activeRequests||state.loading||inFlight||queued||now()<idleBlockedUntil)throw Error("Shared API slot busy; retry later.");
+      const storageKey="torn-city-guide:idle-log-at:"+owner;
+      const last=Number(localStorage.getItem(storageKey))||0;
+      if(now()-last<60000||now()-lastApiEnd<15000)throw Error("Waiting for shared API budget (one request per minute).");
+      localStorage.setItem(storageKey,String(now()));idleLastStart=now();
+      const result=await request(path,key,{idle:true});
+      if(!current())throw Error("Faction or account changed.");
+      return result;
+    });
+  }
   function loadPage(route,force=false){return refresh({route,force});}
   function loadInventory(cat,force=false){return refresh({route:"inventory",force,category:cat});}
   function disconnect(){
@@ -805,7 +831,7 @@ const tornGuideApi=(()=>{
   }
   return {state,connect,refresh,loadPage,loadInventory,acceptLocalSnapshot,gearUid,readGear,loadGear,checkGearDaily,readRwMarket,loadRwMarket,readPassiveRwMarket,acceptRwSnapshot,passiveRwReport,readCrimeProgress,loadCrimeProgress,refreshCrimeProgress,crimeVersion,
     disconnect,restore,setRemember,isRemembering:()=>remember,
-    isConnected:()=>Boolean(secret),factionAccess,checkFactionAccess,autoFactionAccess,validFactionDecision,verifyBackupOwner,refreshOnResume,idleLogSession,idleLogPage,idleEligible,cancelIdleLog:()=>idleAbort?.abort(),inventoryTypes,routeName,TTL,ROUTES};
+    isConnected:()=>Boolean(secret),warSettlementRead,factionAccess,checkFactionAccess,autoFactionAccess,validFactionDecision,verifyBackupOwner,refreshOnResume,idleLogSession,idleLogPage,idleEligible,cancelIdleLog:()=>idleAbort?.abort(),inventoryTypes,routeName,TTL,ROUTES};
 })();
 
 const guideSteps = [

@@ -1,0 +1,91 @@
+"use strict";
+// Draft only. All timestamps UTC seconds; money integer Torn dollars.
+const tornWarSettlement=(()=>{
+ const int=(x,label)=>{if(!Number.isSafeInteger(x)||x<0)throw Error("Invalid "+label);return x;};
+ const positive=(x,label)=>{if(!int(x,label))throw Error("Missing "+label);return x;};
+ const add=(a,b,label)=>int(a+b,label);
+ const mul=(a,b,label)=>int(a*b,label);
+ function report(payload,faction,warId){
+  const r=payload?.rankedwarreport;
+  if(!r||!Array.isArray(r.factions)||r.factions.length!==2||!Number.isSafeInteger(r.start)||!Number.isSafeInteger(r.end)||r.start<=0||r.end<r.start||r.end>Date.now()/1000+300)throw Error("Select a completed ranked war.");
+  if(r.id!==undefined&&r.id!==warId||r.war_id!==undefined&&r.war_id!==warId)throw Error("War ID mismatch");
+  const ours=r.factions.find(x=>x.id===faction),enemy=r.factions.find(x=>x.id!==faction);
+  if(!ours||!enemy||!Array.isArray(ours.members))throw Error("Own faction not present in report.");
+  positive(enemy.id,"opponent");const ids=new Set();
+  const members=ours.members.map(x=>{positive(x.id,"member ID");if(ids.has(x.id)||typeof x.name!=="string"||!x.name.trim())throw Error("Invalid report participant");ids.add(x.id);return {id:x.id,name:x.name,reportedHits:int(x.attacks,"report attacks"),reportedScore:Number.isFinite(x.score)?x.score:null};});
+  return {warId,faction,opponent:enemy.id,opponentName:String(enemy.name??enemy.id),start:r.start,end:r.end,members};
+ }
+ function windows(war){return [{kind:"attacks",from:war.start,to:war.end},{kind:"armory",from:war.start-172800,to:war.end}];}
+ function page(job,payload){
+  const rows=payload?.[job.kind==="attacks"?"attacks":"news"];
+  if(!Array.isArray(rows)||rows.length>100||!payload._metadata||!payload._metadata.links||!Object.hasOwn(payload._metadata.links,"next"))throw Error("Unexpected "+job.kind+" page/metadata");
+  const next=payload._metadata.links.next;if(next!==null&&typeof next!=="string")throw Error("Invalid pagination metadata");
+  if(rows.length===100||next){
+   if(job.from===job.to)throw Error("Saturated one-second window; coverage incomplete.");
+   const mid=Math.floor((job.from+job.to)/2);
+   return {rows:[],split:[{...job,to:mid},{...job,from:mid+1}]};
+  }
+  for(const x of rows){const time=job.kind==="attacks"?x?.started:x?.timestamp;if(!Number.isSafeInteger(time)||time<job.from||time>job.to||x?.id===null||x?.id===undefined||!String(x.id).trim())throw Error("Unexpected record identity or time window.");}
+  return {rows,split:[]};
+ }
+ const outcomes=new Set(["Attacked","Mugged","Hospitalized","Arrested","Looted","Stalemate","Escape","Timeout","Special","Bounty","Assist","Interrupted","None","Lost"]);
+ function summarize(war,attacks,news,roster=[]){
+  const members=new Map(war.members.map(x=>[x.id,{...x,hits:0,respect:0,xanax:0,losses:0}]));
+  const names=new Map(),issues=[],seen=new Map();
+  const putName=(id,name)=>{const k=String(name).trim().toLowerCase();if(!names.has(k))names.set(k,new Set());names.get(k).add(id);};
+  for(const x of [...war.members,...roster])if(Number.isSafeInteger(x.id)&&x.id>0&&x.name)putName(x.id,x.name);
+  const get=(id,name)=>{if(!members.has(id))members.set(id,{id,name,reportedHits:null,reportedScore:null,hits:0,respect:0,xanax:0,losses:0});return members.get(id);};
+  for(const x of attacks){
+   const k=String(x.id),signature=JSON.stringify(x);if(seen.has(k)){if(seen.get(k)!==signature)issues.push("Conflicting attack ID "+k);continue;}seen.set(k,signature);
+   if(x.ended<war.start||x.ended>war.end||x.is_ranked_war!==true||x.defender?.faction?.id!==war.opponent)continue;
+   if(x.attacker?.faction?.id!==war.faction){if(!x.attacker)issues.push("Unidentified outgoing war attack "+k);continue;}
+   const id=x.attacker.id;if(!Number.isSafeInteger(id)||id<=0||!outcomes.has(x.result)||!Number.isFinite(x.respect_gain)||x.respect_gain<0){issues.push("Unresolved war attack "+k);continue;}
+   const m=get(id,String(x.attacker.name??id));putName(id,m.name);
+   if(x.result==="Lost"){m.losses++;continue;}
+   // User requested non-loss attacks. Assist/interrupted/None are not finished hits.
+   if(["Assist","Interrupted","None"].includes(x.result)||x.is_interrupted===true){issues.push("Review non-finished attack "+k+" ("+x.result+")");continue;}
+   m.hits++;m.respect+=x.respect_gain;
+  }
+  seen.clear();let totalXanax=0,unassignedXanax=0;
+  for(const x of news){
+   const k=String(x.id),signature=JSON.stringify(x);if(seen.has(k)){if(seen.get(k)!==signature)issues.push("Conflicting armory ID "+k);continue;}seen.set(k,signature);
+   if(x.timestamp<war.start-172800||x.timestamp>war.end)continue;
+   const text=String(x.text??"").replace(/\s+/g," ").trim();
+   const match=text.match(/^(.+?) used one of the faction['’]s Xanax items[.!]?$/i);
+   if(!match){if(/\bXanax\b/i.test(text)&&/\bused\b/i.test(text))issues.push("Review Xanax wording: "+text.slice(0,200));continue;}
+   totalXanax++;
+   const ids=names.get(match[1].trim().toLowerCase());
+   if(ids?.size!==1){unassignedXanax++;issues.push("Unassigned Xanax: "+match[1]);continue;}
+   const id=[...ids][0];get(id,match[1]).xanax++;
+  }
+  return {members:[...members.values()].sort((a,b)=>b.hits-a.hits||a.id-b.id),totalXanax,unassignedXanax,issues};
+ }
+ function calculate({gross,taxBps,adjustments,members,stock,unitPrice,budgets}){
+  int(gross,"gross");int(taxBps,"tax");if(taxBps>10000)throw Error("Tax exceeds 100%");
+  let deductions=0;
+  for(const a of adjustments){if(!String(a.to??"").trim()||!String(a.why??"").trim())throw Error("Each adjustment needs recipient and reason.");deductions=add(deductions,int(a.amount,"adjustment amount"),"adjustments");}
+  if(deductions>gross)throw Error("Adjustments exceed gross.");
+  const net=gross-deductions,cut=Number(BigInt(net)*BigInt(taxBps)/10000n),pool=net-cut;
+  int(stock,"current Xanax stock");int(unitPrice,"Xanax unit price");const needed=Math.max(0,250-stock),restock=mul(needed,unitPrice,"restock cost");
+  if(needed&&unitPrice===0)throw Error("Enter Xanax replacement price.");
+  if(restock>cut)throw Error("Faction share does not cover Xanax restock (short "+(restock-cut)+").");
+  const available=cut-restock;
+  const weights=members.map(m=>({id:String(positive(m.id,"member ID")),weight:int(m.hits,"eligible hits")}));
+  const totalHits=weights.reduce((n,x)=>add(n,x.weight,"total hits"),0);
+  const amounts=tornFactionManagementModel.allocate(pool,weights);
+  const paid=members.map((m,i)=>({...m,payout:amounts[i].amount}));
+  const ids=new Set();let allocated=0;
+  const allocations=budgets.map(b=>{
+   if(!b.id||ids.has(b.id)||!String(b.name??"").trim())throw Error("Invalid budget account");ids.add(b.id);
+   const value=int(b.value,"budget allocation");
+   if(b.mode==="percent"&&value>10000||!["percent","flat"].includes(b.mode))throw Error("Invalid allocation mode or percentage");
+   const amount=b.mode==="flat"?value:Number(BigInt(available)*BigInt(value)/10000n);
+   allocated=add(allocated,amount,"budget total");
+   return {...b,amount};
+  });
+  if(allocated>available)throw Error("Budget allocations exceed remaining faction funds.");
+  return {gross,deductions,net,cut,pool,totalHits,perHit:totalHits?pool/totalHits:0,needed,restock,available,allocations,reserve:available-allocated,members:paid};
+ }
+ return {report,windows,page,summarize,calculate};
+})();
+if(typeof module!=="undefined")module.exports=tornWarSettlement;

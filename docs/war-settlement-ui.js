@@ -1,0 +1,70 @@
+"use strict";
+// Review-only workspace; no ledger balance or payment writes.
+const tornWarSettlementUi=(()=>{
+ const esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+ const money=x=>"$"+Number(x).toLocaleString("en-US",{maximumFractionDigits:2});
+ let key=null,war=null,summary=null,jobs=[],attacks=[],news=[],busy=false,error="",progress="",draft={gross:"",tax:"20",stock:"",price:"",adjustments:[],budgets:[]},seq=0;
+ function sync(){
+  const snap=tornGuideApi.factionAccess().snapshot,k=snap?JSON.stringify([snap.owner,snap.faction,snap.connection]):null;
+  if(key!==k){key=k;seq++;war=summary=null;jobs=[];attacks=[];news=[];busy=false;error=progress="";draft={gross:"",tax:"20",stock:"",price:"",adjustments:[],budgets:["Events","Medical","Armory","Misc"].map(name=>({name,mode:"percent",value:"0"}))};}
+  return snap;
+ }
+ const field=(name,value,placeholder="")=>'<input data-war-field="'+name+'" type="number" min="0" step="any" value="'+esc(value)+'" placeholder="'+esc(placeholder)+'">';
+ const table=(headers,rows)=>'<div class="faction-table-scroll"><table class="faction-table"><thead><tr>'+headers.map(x=>'<th>'+esc(x)+'</th>').join("")+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(x=>'<td>'+x+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>';
+ function preview(){
+  if(!summary)return '<p class="fine-print">Import a completed war and collect its detailed records first.</p>';
+  try{
+   if(["gross","tax","stock","price"].some(k=>draft[k]===""))throw Error("Enter gross sales, tax, current Xanax stock and replacement unit price.");
+   const result=tornWarSettlement.calculate({gross:Number(draft.gross),taxBps:Math.round(Number(draft.tax)*100),stock:Number(draft.stock),unitPrice:Number(draft.price),members:summary.members,adjustments:draft.adjustments.map(a=>({...a,amount:Number(a.amount)})),budgets:draft.budgets.map((b,i)=>({id:String(i+1),name:b.name,mode:b.mode,value:b.mode==="percent"?Math.round(Number(b.value)*100):Number(b.value)}))});
+   return '<div class="faction-summary">'+[["Net after adjustments",money(result.net)],["Player pool",money(result.pool)],["Faction cut",money(result.cut)],["Per hit",money(result.perHit)],["Restock "+result.needed+" Xanax",money(result.restock)],["Faction remainder",money(result.reserve)]].map(([l,v])=>'<div><small>'+esc(l)+'</small><strong>'+esc(v)+'</strong></div>').join("")+'</div>'+table(["Account","Allocation"],result.allocations.map(x=>[esc(x.name),esc(money(x.amount))]))+table(["Member","War hits","Respect","Faction Xanax","Hit payout"],result.members.map(x=>[esc(x.name),esc(x.hits),esc(x.respect.toFixed(2)),esc(x.xanax),esc(money(x.payout))]))+'<p class="fine-print">Draft only. Gross = pretax adjustments + member hit payouts + Xanax reserve + faction allocations + unallocated reserve. Review unresolved evidence before paying.</p>';
+  }catch(e){return '<p class="fine-print" role="status">'+esc(e.message)+'</p>';}
+ }
+ function content(){
+  const report=war?'<p><strong>War #'+war.warId+' vs '+esc(war.opponentName)+'</strong> · '+esc(new Date(war.start*1000).toISOString())+' to '+esc(new Date(war.end*1000).toISOString())+'</p>':'';
+  const data=summary?'<p>Faction Xanax used: <strong>'+summary.totalXanax+'</strong> · Unassigned: '+summary.unassignedXanax+' · '+summary.issues.length+' review items</p>'+table(["Member","Report attacks","Non-loss hits","Losses","Respect gained","Faction Xanax"],summary.members.map(x=>[esc(x.name),esc(x.reportedHits??"—"),esc(x.hits),esc(x.losses),esc(x.respect.toFixed(2)),esc(x.xanax)]))+(summary.issues.length?'<details><summary>Review unresolved evidence</summary>'+summary.issues.slice(0,100).map(x=>'<p>'+esc(x)+'</p>').join("")+'</details>':''):'';
+  const adjustments=draft.adjustments.map((a,i)=>['<input data-war-adjust="'+i+':to" value="'+esc(a.to)+'" placeholder="Recipient">','<input data-war-adjust="'+i+':amount" type="number" min="0" value="'+esc(a.amount)+'">','<input data-war-adjust="'+i+':why" value="'+esc(a.why)+'" placeholder="Reason">','<button type="button" data-war-remove="adjustments:'+i+'">Remove</button>']);
+  const budgets=draft.budgets.map((b,i)=>['<input data-war-budget="'+i+':name" value="'+esc(b.name)+'">','<select data-war-budget="'+i+':mode"><option value="percent" '+(b.mode==="percent"?"selected":"")+'>%</option><option value="flat" '+(b.mode==="flat"?"selected":"")+'>$</option></select>','<input data-war-budget="'+i+':value" type="number" min="0" step="any" value="'+esc(b.value)+'">','<button type="button" data-war-remove="budgets:'+i+'">Remove</button>']);
+  return report+'<p role="status">'+esc(error||progress)+'</p>'+data+'<h3>Cache proceeds and pretax adjustments</h3><div class="faction-filters"><label>Gross realized cache sales'+field("gross",draft.gross)+'</label><label>Faction tax %'+field("tax",draft.tax)+'</label><label>Current faction Xanax stock'+field("stock",draft.stock)+'</label><label>Replacement price per Xanax'+field("price",draft.price)+'</label></div>'+table(["To whom","Amount ($)","Why",""],adjustments)+'<button type="button" data-war-add="adjustments">Add adjustment</button><h3>Faction allocation after restocking to 250</h3><p class="fine-print">Percentages use the post-restock remainder; flat amounts use Torn dollars. Unassigned balance remains reserve.</p>'+table(["Account","Mode","Value",""],budgets)+'<button type="button" data-war-add="budgets">Add account</button><div data-war-preview>'+preview()+'</div>';
+ }
+ function render(){
+  if(!sync())return "";
+  return '<section class="panel"><div class="panel-heading"><h2>War settlement draft</h2></div><div class="panel-content"><p class="fine-print">Completed ranked war ID from its Torn report. Explicit read-only API import; detailed collection uses one shared idle slot at a time. No payouts are sent.</p><div class="faction-filters"><label>Ranked war ID<input data-war-id type="number" min="1" value="'+esc(war?.warId??"")+'"></label><button type="button" data-war-import '+(busy?"disabled":"")+'>Import war report</button><button type="button" data-war-collect '+(!war||busy||!jobs.length?"disabled":"")+'>Collect next data page</button></div><div data-war-content>'+content()+'</div></div></section>';
+ }
+ function repaint(view){const el=view.querySelector("[data-war-content]");if(el)el.innerHTML=content();const c=view.querySelector("[data-war-collect]"),i=view.querySelector("[data-war-import]");if(c)c.disabled=!war||busy||!jobs.length;if(i)i.disabled=busy;}
+ async function collect(view){
+  if(busy||!jobs.length||!sync()||!war)return;
+  const token=seq,job=jobs[0];busy=true;error="";progress="Collecting "+job.kind+" · "+jobs.length+" windows pending";repaint(view);
+  try{
+   const result=await tornGuideApi.warSettlementRead({kind:job.kind,from:job.from,to:job.to,faction:war.faction});
+   if(token!==seq||!sync()||token!==seq||location.hash!=="#faction-management")return;
+   const p=tornWarSettlement.page(job,result);jobs.shift();jobs.unshift(...p.split);
+   if(job.kind==="attacks")attacks.push(...p.rows);else news.push(...p.rows);
+   if(jobs.length){progress=jobs.length+" windows pending · "+attacks.length+" attacks · "+news.length+" armory rows";}
+   else{summary=tornWarSettlement.summarize(war,attacks,news,sync()?.rows??[]);progress="All requested windows collected · review outcomes and coverage before paying.";}
+  }catch(e){if(token===seq)error=String(e.message??e);}
+  finally{if(token===seq){busy=false;repaint(view);}}
+ }
+ function wire(view){
+  if(view.dataset.warSettlementWired)return;view.dataset.warSettlementWired="1";
+  view.addEventListener("click",async e=>{
+   if(location.hash!=="#faction-management"||!sync())return;
+   const b=e.target.closest("[data-war-import],[data-war-collect],[data-war-add],[data-war-remove]");if(!b||b.disabled)return;
+   if(b.hasAttribute("data-war-import")){
+    const id=Number(view.querySelector("[data-war-id]").value);if(!Number.isSafeInteger(id)||id<=0){error="Enter a valid ranked war ID.";repaint(view);return;}
+    const token=++seq,snap=sync();busy=true;war=summary=null;jobs=[];attacks=[];news=[];error="";progress="Reading report…";repaint(view);
+    try{const r=await tornGuideApi.warSettlementRead({kind:"report",warId:id,faction:snap.faction});if(token!==seq||!sync()||token!==seq||location.hash!=="#faction-management")return;war=tornWarSettlement.report(r,snap.faction,id);jobs=tornWarSettlement.windows(war);progress="Report imported. Collect detailed attacks and armory news in bounded pages.";}
+    catch(e){if(token===seq)error=String(e.message??e);}
+    finally{if(token===seq){busy=false;repaint(view);}}
+   }else if(b.hasAttribute("data-war-collect"))await collect(view);
+   else if(b.dataset.warAdd){const k=b.dataset.warAdd;if(k==="adjustments")draft.adjustments.push({to:"",amount:"0",why:""});if(k==="budgets")draft.budgets.push({name:"",mode:"percent",value:"0"});repaint(view);}
+   else if(b.dataset.warRemove){const [k,i]=b.dataset.warRemove.split(":");if(["adjustments","budgets"].includes(k))draft[k].splice(Number(i),1);repaint(view);}
+  });
+  view.addEventListener("input",e=>{
+   if(location.hash!=="#faction-management"||!sync())return;
+   const t=e.target;if(t.dataset.warField)draft[t.dataset.warField]=t.value;
+   else for(const [attr,k] of [["warAdjust","adjustments"],["warBudget","budgets"]])if(t.dataset[attr]){const [i,field]=t.dataset[attr].split(":");if(draft[k][i])draft[k][i][field]=t.value;}
+   const p=view.querySelector("[data-war-preview]");if(p)p.innerHTML=preview();
+  });
+ }
+ return {render,wire,sync};
+})();
