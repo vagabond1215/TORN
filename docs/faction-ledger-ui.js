@@ -3,12 +3,12 @@
 const tornFactionLedger=(()=>{
  const M=tornFactionLedgerModel,esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
  const fmt=x=>x===null||x===undefined?"—":Number(x).toLocaleString("en-US"),money=x=>x===null||x===undefined?"—":(x<0?"−$":"$")+fmt(Math.abs(x));
- let scope=null,seq=0,snapshot=null,checked=null,busy=false,next=0,requested=true,status="",query="",accounts=[];
+ let scope=null,seq=0,snapshot=null,checked=null,busy=false,next=0,requested=true,status="",query="",newName="",accountError="",accounts=[];
  const defaults=()=>["Armory","Xanax","Events"].map(name=>({name,value:"0"}));
  function current(){
   const a=tornGuideApi.factionAccess(),s=a.snapshot,valid=s&&!a.stale&&Array.isArray(s.rows);
   const k=valid?JSON.stringify([s.owner,s.faction,s.connection]):null;
-  if(scope!==k){scope=k;seq++;snapshot=null;checked=null;busy=false;next=0;requested=true;status="";query="";accounts=defaults();}
+  if(scope!==k){scope=k;seq++;snapshot=null;checked=null;busy=false;next=0;requested=true;status="";query="";newName="";accountError="";accounts=defaults();}
   return valid?s:null;
  }
  const mounted=()=>location.hash==="#faction-management"?document.querySelector("[data-ledger-workspace]"):null;
@@ -24,7 +24,7 @@ const tornFactionLedger=(()=>{
  }
  function accountRows(){
   const a=allocation();
-  return table(["Account","Earmarked amount",""],[...accounts.map((x,i)=>['<input aria-label="Account name" data-ledger-name="'+i+'" value="'+esc(x.name)+'" maxlength="60">','<input aria-label="Earmarked amount" inputmode="numeric" data-ledger-amount="'+i+'" value="'+esc(x.value)+'">','<button type="button" data-ledger-remove="'+i+'" aria-label="Remove earmark">×</button>']),["General (unallocated)",'<strong data-ledger-general>'+money(a.general)+'</strong>',""]]);
+  return table(["Account","Earmarked amount",""],[...accounts.map((x,i)=>['<strong>'+esc(x.name)+'</strong>','<input aria-label="Earmarked amount" inputmode="numeric" data-ledger-amount="'+i+'" value="'+esc(x.value)+'">','<button type="button" data-ledger-remove="'+i+'" aria-label="Remove earmark" '+(M.parseMoney(x.value)===0?"":"disabled")+' title="Only zero-value draft accounts can be removed">×</button>']),["General (unallocated)",'<strong data-ledger-general>'+money(a.general)+'</strong>',""]]);
  }
  function players(){
   const q=query.trim().toLowerCase(),rows=snapshot?.members??[];
@@ -32,7 +32,7 @@ const tornFactionLedger=(()=>{
  }
  function render(){
   if(!current())return '<section class="panel"><div class="panel-heading"><h2>Ledger</h2></div><div class="panel-content">Verified faction access and roster required.</div></section>';
-  return '<section class="panel ledger-workspace" data-ledger-workspace><div class="panel-heading ledger-heading"><h2>Faction funds</h2><button type="button" data-ledger-refresh '+(busy?"disabled":"")+'>Refresh balances</button></div><div class="panel-content"><div data-ledger-totals>'+totals()+'</div><div class="ledger-heading"><h3>Accounts / earmarks</h3><button type="button" data-ledger-add>Add account</button></div><div data-ledger-accounts>'+accountRows()+'</div><p class="ledger-status">Local session draft only. General is remaining available cash after earmarks; player funds are reserved. Shared Ledger accounts are not connected.</p></div><div class="panel-heading ledger-heading"><h2>Player accounts</h2><input type="search" aria-label="Search player accounts" placeholder="Search name or ID" data-ledger-search value="'+esc(query)+'"></div><div class="panel-content" data-ledger-players>'+players()+'</div></section>';
+  return '<section class="panel ledger-workspace" data-ledger-workspace><div class="panel-heading ledger-heading"><h2>Faction funds</h2><button type="button" data-ledger-refresh '+(busy?"disabled":"")+'>Refresh balances</button></div><div class="panel-content"><div data-ledger-totals>'+totals()+'</div><div class="ledger-heading"><h3>Accounts / earmarks</h3><div class="ledger-add-account"><input aria-label="New account name" data-ledger-new-name maxlength="60" placeholder="New account name" value="'+esc(newName)+'"><button type="button" data-ledger-add>Add account</button></div></div><p class="ledger-status" data-ledger-account-error role="status">'+esc(accountError)+'</p><div data-ledger-accounts>'+accountRows()+'</div><p class="ledger-status">Local session draft only. General is remaining available cash after earmarks; player funds are reserved. Shared Ledger accounts are not connected.</p></div><div class="panel-heading ledger-heading"><h2>Player accounts</h2><input type="search" aria-label="Search player accounts" placeholder="Search name or ID" data-ledger-search value="'+esc(query)+'"></div><div class="panel-content" data-ledger-players>'+players()+'</div></section>';
  }
  function paint(sel,fn){const n=mounted()?.querySelector(sel);if(n)n.innerHTML=fn();}
  function updateTotals(){
@@ -56,14 +56,18 @@ const tornFactionLedger=(()=>{
   view.addEventListener("click",e=>{
    if(!mounted()||!current())return;const b=e.target.closest("[data-ledger-refresh],[data-ledger-add],[data-ledger-remove]");if(!b)return;
    if(b.hasAttribute("data-ledger-refresh")){requested=true;next=0;void refresh();}
-   else if(b.hasAttribute("data-ledger-add")){let n=1;while(accounts.some(x=>x.name.toLowerCase()==="account "+n))n++;accounts.push({name:"Account "+n,value:"0"});redraw();}
-   else if(b.hasAttribute("data-ledger-remove")){accounts.splice(Number(b.dataset.ledgerRemove),1);redraw();}
+   else if(b.hasAttribute("data-ledger-add")){
+    try{const name=M.newAccountName(newName,accounts);accounts.push({name,value:"0"});newName="";accountError="";const input=mounted()?.querySelector("[data-ledger-new-name]");if(input)input.value="";redraw();}
+    catch(e){accountError=String(e.message??e);}
+    const error=mounted()?.querySelector("[data-ledger-account-error]");if(error)error.textContent=accountError;
+   }
+   else if(b.hasAttribute("data-ledger-remove")){const i=Number(b.dataset.ledgerRemove);if(accounts[i]&&M.parseMoney(accounts[i].value)===0){accounts.splice(i,1);redraw();}}
   });
   view.addEventListener("input",e=>{
    if(!mounted()||!current())return;const t=e.target;
    if(t.hasAttribute("data-ledger-search")){query=t.value;paint("[data-ledger-players]",players);return;}
-   if(t.hasAttribute("data-ledger-name")&&accounts[Number(t.dataset.ledgerName)])accounts[Number(t.dataset.ledgerName)].name=t.value;
-   else if(t.hasAttribute("data-ledger-amount")&&accounts[Number(t.dataset.ledgerAmount)]){const n=M.parseMoney(t.value);if(n!==null&&t.value!==fmt(n)){t.value=fmt(n);}accounts[Number(t.dataset.ledgerAmount)].value=t.value;}
+   if(t.hasAttribute("data-ledger-new-name")){newName=t.value;return;}
+   if(t.hasAttribute("data-ledger-amount")&&accounts[Number(t.dataset.ledgerAmount)]){const n=M.parseMoney(t.value);if(n!==null&&t.value!==fmt(n)){t.value=fmt(n);}const i=Number(t.dataset.ledgerAmount);accounts[i].value=t.value;const remove=mounted()?.querySelector('[data-ledger-remove="'+i+'"]');if(remove)remove.disabled=n!==0;}
    else return;updateTotals();
   });
  }

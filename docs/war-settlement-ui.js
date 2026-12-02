@@ -19,18 +19,40 @@ const tornWarSettlementUi=(()=>{
  }
  function parseSale(value){const raw=saleDigits(value);return /^\d+$/.test(raw)&&Number.isSafeInteger(Number(raw))?Number(raw):null;}
  const table=(heads,rows,cls="")=>'<div class="faction-table-scroll"><table class="faction-table '+cls+'"><thead><tr>'+heads.map(h=>'<th>'+esc(h)+'</th>').join("")+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(v=>'<td>'+v+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>';
- let scope=null,seq=0,history=null,apiHistory=null,archiveHistory=[],indexLoaded=false,restoredSelection=null,mainLocal=null,selected="",war=null,jobs=[],done=[],attacks=[],news=[],chains=[],chainFailed=false,local=null,request=null,requestSeq=0,localNext=0,next=0,busy=false,paused=false,status="",historyFailed=false,fast=false,cacheNotice="",cachedPages=0,forceHistory=false,drafts=new Map(),detailsOpen=false;
- const fresh=()=>({sale:"",gross:null,tax:"20",adjustments:[],stock:"",price:"",budgets:["Events","Medical","Armory","Misc"].map(name=>({name,mode:"percent",value:"0"}))});
+ let scope=null,seq=0,history=null,apiHistory=null,archiveHistory=[],indexLoaded=false,restoredSelection=null,mainLocal=null,selected="",war=null,jobs=[],done=[],attacks=[],news=[],chains=[],chainFailed=false,local=null,request=null,requestSeq=0,localNext=0,next=0,busy=false,paused=false,status="",historyFailed=false,fast=false,cacheNotice="",cachedPages=0,forceHistory=false,saleAliases=new Map(),saleNotice="",drafts=new Map(),detailsOpen=false;
+ const fresh=()=>({sale:"",gross:null,saleSavedAt:0,tax:"20",adjustments:[],stock:"",price:"",budgets:["Events","Medical","Armory","Misc"].map(name=>({name,mode:"percent",value:"0"}))});
  function draft(){if(!drafts.has(selected))drafts.set(selected,fresh());return drafts.get(selected);}
  function clearData(){restoredSelection=null;cachedPages=0;war=null;jobs=[];done=[];attacks=[];news=[];chains=[];chainFailed=false;paused=false;status="";next=0;}
  function cacheScope(){const a=tornGuideApi.factionAccess();return !a.stale&&Array.isArray(a.snapshot?.rows)?a.snapshot:null;}
  function sync(){
   const snap=tornGuideApi.factionAccess().snapshot,k=snap?JSON.stringify([snap.owner,snap.faction,snap.connection]):null;
-  if(scope!==k){scope=k;seq++;history=null;apiHistory=null;archiveHistory=[];indexLoaded=false;mainLocal=null;selected="";clearData();local=request=null;localNext=0;historyFailed=false;fast=false;cacheNotice="";forceHistory=false;busy=false;drafts=new Map();detailsOpen=false;}
+  if(scope!==k){scope=k;seq++;history=null;apiHistory=null;archiveHistory=[];indexLoaded=false;mainLocal=null;selected="";clearData();local=request=null;localNext=0;historyFailed=false;fast=false;cacheNotice="";forceHistory=false;saleAliases=new Map();saleNotice="";busy=false;drafts=new Map();detailsOpen=false;}
   return snap;
  }
  const mounted=()=>location.hash==="#faction-management"?document.querySelector("[data-war-workspace]"):null;
  const chosen=()=>history?.find(x=>String(x.id)===selected);
+ function restoreSale(){
+  const snap=cacheScope();if(!snap||!chosen())return false;
+  const d=draft();
+  try{
+   const saved=tornWarSaleStore.load(localStorage,snap,selected,saleAliases.get(selected)??[]);
+   if(!saved||saved.at<=d.saleSavedAt)return false;
+   const editing=d.sale!==""&&d.sale!== (d.gross===null?"":fmt(d.gross));
+   d.gross=saved.gross;d.saleSavedAt=saved.at;
+   if(!editing)d.sale=fmt(saved.gross);
+   saleNotice="";return !editing;
+  }catch(e){saleNotice="Sale value storage unavailable: "+String(e.message??e);return false;}
+ }
+ function setSale(){
+  const snap=cacheScope(),d=draft(),value=parseSale(d.sale);
+  if(!snap||!chosen()){saleNotice="Select a war with verified faction access.";return false;}
+  if(value===null){saleNotice="Enter a whole-dollar sale value.";return false;}
+  try{
+   const saved=tornWarSaleStore.save(localStorage,snap,selected,value,saleAliases.get(selected)??[]);
+   d.gross=saved.gross;d.saleSavedAt=saved.at;d.sale=fmt(saved.gross);
+   saleNotice="Sale value saved.";return true;
+  }catch(e){saleNotice="Sale value not saved: "+String(e.message??e);return false;}
+ }
  function mergeHistory(){
   const snap=tornGuideApi.factionAccess().snapshot;if(!snap)return;
   const data=tornGuideApi.state?.data,names=tornFactionLog.factionNames(snap,data);
@@ -42,9 +64,11 @@ const tornWarSettlementUi=(()=>{
   api=[...retained.values()];
   const localRows=M.logHistory(mainLocal?.rows??[],names);
   const old=chosen(),matched=old?.local?M.matchHistory(old,api??[]):null;
+  for(const row of localRows){const match=M.matchHistory(row,api??[]);if(match){const id=String(match.id),aliases=saleAliases.get(id)??[];if(!aliases.includes(String(row.id)))saleAliases.set(id,[...aliases,String(row.id)]);}}
   history=[...(api??[]),...localRows.filter(x=>!M.matchHistory(x,api??[]))].sort((a,b)=>(b.end===null)-(a.end===null)||(b.end??b.start)-(a.end??a.start));
-  if(matched){const prev=selected;selected=String(matched.id);if(drafts.has(prev)&&!drafts.has(selected))drafts.set(selected,drafts.get(prev));clearData();paintFinance();}
-  else if(!history.some(x=>String(x.id)===selected)){const id=history.length?String(history[0].id):"";if(id!==selected){selected=id;clearData();paintFinance();}}
+  if(matched){const prev=selected;selected=String(matched.id);if(drafts.has(prev)&&!drafts.has(selected))drafts.set(selected,drafts.get(prev));clearData();saleNotice="";restoreSale();paintFinance();}
+  else if(!history.some(x=>String(x.id)===selected)){const id=history.length?String(history[0].id):"";if(id!==selected){selected=id;clearData();saleNotice="";restoreSale();paintFinance();}}
+  else if(restoreSale())paintFinance();
  }
  function seedLocal(){
   if(!mainLocal)mainLocal=tornFactionLog.archive("main");
@@ -98,7 +122,7 @@ const tornWarSettlementUi=(()=>{
   const cm=new Map(chains.map(x=>[String(x.id),x])),count=war&&!chainFailed&&jobs.every(x=>x.kind!=="chains")&&done.some(x=>x.kind==="chains")?cm.size:null;
   const max=count===null?null:Math.max(o?.s.maxChain??0,...[...cm.values()].map(x=>Number.isSafeInteger(x.chain)?x.chain:0));
   const observedChains=c&&mainLocal?.capturedAt?M.logChains({...c,end:c.end??Math.floor(Date.now()/1000)},mainLocal.rows):null;
-  return '<div class="war-sale-note">'+(d.gross===null?"Sale value not set":"Sale value: "+money(d.gross))+' · Net: '+money(d.gross===null?null:d.gross-adjTotal())+'</div><div class="war-metrics">'+stat("War hits",fmt(sum("hits")))+stat("Participants",fmt(participants))+stat(count===null&&observedChains?"Chains (observed)":"Chains ended",fmt(count??(observedChains?.count||null)))+stat(max===null&&observedChains?"Max chain (observed)":"Max chain",fmt(max??(observedChains?.max||null)))+stat("Respect gained",fmt(sum("respect")))+stat("Assists",fmt(sum("assists")))+stat("Energy used (est.)",fmt(sum("attempts")===null?null:sum("attempts")*25))+stat("Pay per hit",money(p.result?.perHit??null))+'</div><small class="war-status" role="status">'+esc(p.error||status||(cacheNotice?cacheNotice:cachedPages&&war&&!jobs.length?"Restored saved war · "+cachedPages+" cached reads":fast?"Fast war collection · up to 15 requests/min":c?.local?"Local news dates · awaiting verified war report":c?.end===null?"Current war · provisional":!o?.ready?"Collecting war records…":"Draft · review before paying"))+'</small>';
+  return '<div class="war-sale-note">'+(d.gross===null?"Sale value not set":"Sale value: "+money(d.gross))+' · Net: '+money(d.gross===null?null:d.gross-adjTotal())+(saleNotice?' · '+esc(saleNotice):"")+'</div><div class="war-metrics">'+stat("War hits",fmt(sum("hits")))+stat("Participants",fmt(participants))+stat(count===null&&observedChains?"Chains (observed)":"Chains ended",fmt(count??(observedChains?.count||null)))+stat(max===null&&observedChains?"Max chain (observed)":"Max chain",fmt(max??(observedChains?.max||null)))+stat("Respect gained",fmt(sum("respect")))+stat("Assists",fmt(sum("assists")))+stat("Energy used (est.)",fmt(sum("attempts")===null?null:sum("attempts")*25))+stat("Pay per hit",money(p.result?.perHit??null))+'</div><small class="war-status" role="status">'+esc(p.error||status||(cacheNotice?cacheNotice:cachedPages&&war&&!jobs.length?"Restored saved war · "+cachedPages+" cached reads":fast?"Fast war collection · up to 15 requests/min":c?.local?"Local news dates · awaiting verified war report":c?.end===null?"Current war · provisional":!o?.ready?"Collecting war records…":"Draft · review before paying"))+'</small>';
  }
  function members(){
   const o=observed(),p=payout(o),paid=new Map(p.result?.members.map(x=>[x.id,x])??[]);
@@ -202,7 +226,7 @@ const tornWarSettlementUi=(()=>{
   view.addEventListener("click",async e=>{
    if(!mounted()||!sync())return;const b=e.target.closest("[data-war-set-sale],[data-war-add],[data-war-remove],[data-war-refresh],[data-war-pause],[data-war-read-stock],[data-war-budget-add],[data-war-budget-remove],[data-war-fast]");if(!b)return;const d=draft();
    if(b.hasAttribute("data-war-fast")){fast=!fast;paused=false;historyFailed=false;next=0;if(fast&&chosen()?.local){forceHistory=true;}paintSelect();paint();return;}
-   if(b.hasAttribute("data-war-set-sale")){const value=parseSale(d.sale);if(value===null){status="Enter a whole-dollar sale value.";paint();return;}d.gross=value;status="";paint();}
+   if(b.hasAttribute("data-war-set-sale")){if(setSale())paintFinance();paint();}
    else if(b.hasAttribute("data-war-add")){d.adjustments.push({to:"",amount:"0",why:""});paintFinance();paint();}
    else if(b.hasAttribute("data-war-remove")){d.adjustments.splice(Number(b.dataset.warRemove),1);paintFinance();paint();}
    else if(b.hasAttribute("data-war-refresh")&&!busy){forceHistory=true;historyFailed=false;paused=false;next=0;paintSelect();paint();}
@@ -211,10 +235,10 @@ const tornWarSettlementUi=(()=>{
    else if(b.hasAttribute("data-war-budget-add")){d.budgets.push({name:"",mode:"percent",value:"0"});paintDetails();}
    else if(b.hasAttribute("data-war-budget-remove")){d.budgets.splice(Number(b.dataset.warBudgetRemove),1);paintDetails();}
   });
-  view.addEventListener("change",e=>{if(!mounted()||!sync())return;const t=e.target;if(t.hasAttribute("data-war-history-select")&&!busy){selected=t.value;fast=false;clearData();paintFinance();paintSelect();paint();}else if(t.dataset.warAdjust){const [i,k]=t.dataset.warAdjust.split(":");if(k==="to"&&draft().adjustments[i]){draft().adjustments[i].to=t.value;paint();}}else if(t.dataset.warBudget)paintDetails();});
+  view.addEventListener("change",e=>{if(!mounted()||!sync())return;const t=e.target;if(t.hasAttribute("data-war-history-select")&&!busy){selected=t.value;fast=false;clearData();saleNotice="";restoreSale();paintFinance();paintSelect();paint();}else if(t.dataset.warAdjust){const [i,k]=t.dataset.warAdjust.split(":");if(k==="to"&&draft().adjustments[i]){draft().adjustments[i].to=t.value;paint();}}else if(t.dataset.warBudget)paintDetails();});
   view.addEventListener("input",e=>{
    if(!mounted()||!sync())return;const t=e.target,d=draft();
-   if(t.hasAttribute("data-war-sale")){const formatted=formatSale(t.value,t.selectionStart??t.value.length);if(formatted.value!==t.value){t.value=formatted.value;t.setSelectionRange(formatted.caret,formatted.caret);}d.sale=t.value;return;}
+   if(t.hasAttribute("data-war-sale")){const formatted=formatSale(t.value,t.selectionStart??t.value.length);if(formatted.value!==t.value){t.value=formatted.value;t.setSelectionRange(formatted.caret,formatted.caret);}d.sale=t.value;saleNotice="";return;}
    if(t.hasAttribute("data-war-tax"))d.tax=t.value;
    else if(t.hasAttribute("data-war-stock"))d.stock=t.value;
    else if(t.hasAttribute("data-war-price"))d.price=t.value;
@@ -227,6 +251,7 @@ const tornWarSettlementUi=(()=>{
   if(!sync()||!mounted()||document.visibilityState!=="visible"){if(fast){fast=false;next=0;}return;}
   if(Date.now()>=localNext)readLocal();if(!cacheScope()||busy)return;
   if(!indexLoaded){void restoreIndex();return;}
+  if(chosen()&&draft().saleSavedAt===0&&restoreSale()){paintFinance();paint();}
   const c=chosen();
   if(c&&!c.local&&c.end!==null&&restoredSelection!==selected&&!war){void restoreSelected(c);return;}
   if(paused||Date.now()<next)return;

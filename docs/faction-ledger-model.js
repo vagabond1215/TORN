@@ -32,7 +32,12 @@ const tornFactionLedgerModel=(()=>{
   if(cash!==null&&(!Number.isSafeInteger(cash)||cash<0||reserved>cash))throw Error("Earmarks exceed available faction cash.");
   return {rows,reserved,general:cash===null?null:cash-reserved};
  }
+ function newAccountName(value,accounts){
+  const name=String(value??"").trim();
+  if(!name||name.length>60||name.toLowerCase()==="general"||accounts.some(x=>String(x.name).trim().toLowerCase()===name.toLowerCase()))throw Error("Enter a unique account name (1–60 characters). General is reserved.");
+  return name;
+ }
  function parseMoney(value){const s=String(value).trim().replace(/^\$/,"").replaceAll(",","");if(!/^\d+$/.test(s))return null;const n=Number(s);return Number.isSafeInteger(n)?n:null;}
- return {balances,earmarks,parseMoney};
+ return {balances,earmarks,parseMoney,newAccountName};
 })();
 if(typeof module!=="undefined")module.exports=tornFactionLedgerModel;
