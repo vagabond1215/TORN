@@ -64,3 +64,14 @@ assert.ok(!scheduler.render([],{now,full:true,view:"timeline"}).includes('data-a
 assert.ok(scheduler.renderTimeline([],now,7,null,null,false).includes("activity-time-track"));
 assert.ok(!scheduler.renderTimeline([],now,7,null,null,false).includes("activity-timeline-agenda"));
 console.log("Standalone timeline and Home-only view restriction passed.");
+
+// A ranked war start from both the countdown and activity schedule is one event.
+const start=now+36*H,finish=now+48*H;
+const warMarker={id:"war-start",kind:"war",title:"Ranked war begins",start,end:start,source:"Faction API"};
+const rankedStart={id:"rw",title:"Ranked war starts",at:start,note:"From faction API"};
+assert.equal(scheduler.railEvents([warMarker],now,[rankedStart]).filter(e=>e.kind==="war").length,1);
+assert.equal(scheduler.railEvents([warMarker],now,[rankedStart]).find(e=>e.kind==="war").id,"war-start");
+assert.equal(scheduler.railEvents([],now,[rankedStart]).find(e=>e.kind==="war").id,"api-rw");
+assert.equal(scheduler.railEvents([warMarker],now,[{...rankedStart,title:"Ranked war ends",at:finish}]).filter(e=>e.kind==="war").length,2);
+assert.equal(scheduler.railEvents([warMarker],now,[{...rankedStart,at:finish}]).filter(e=>e.kind==="war").length,2);
+assert.equal(scheduler.railEvents([warMarker],now,[{...rankedStart,title:"Ranked war ends"}]).filter(e=>e.kind==="war").length,2);

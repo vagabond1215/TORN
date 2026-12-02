@@ -784,6 +784,9 @@ const tornActivityScheduler=(()=>{
     const long=new Set(["education","collection"]);
     for(const t of timers){
       if(!Number.isFinite(t.at)||t.at<=now||t.id==="flight"&&live?.suppressFlight)continue;
+      // The planned war marker and ranked-war countdown can describe the same start.
+      // Prefer the richer schedule marker, but never suppress a distinct war end.
+      if(t.id==="rw"&&/^(?:Ranked war starts?|Ranked war)$/i.test(String(t.title??""))&&rows.some(e=>e.id==="war-start"&&e.start===t.at))continue;
       const bar=liveBars.has(t.id),kind=t.id==="flight"?"travel":bar?"health":t.id==="education"?"education":t.id==="rw"||t.id==="raid"?"war":t.id==="oc"?"oc":"collection";
       rows.push({id:"api-"+t.id,kind,title:t.id==="raid"&&t.fighting?"Raid war ends":t.title??t.label??t.id,start:bar?now:t.at,end:t.at,railBar:bar,railColor:t.id,cooldownCap:["medical","booster"].includes(t.id)?caps?.[t.id]:undefined,source:t.note??"Timer estimate",detail:bar?"Remaining duration only; original start unknown. "+(t.note??""):t.note});
     }

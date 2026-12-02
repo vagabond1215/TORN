@@ -52,12 +52,15 @@ const tornFactionLedger=(()=>{
  function playerHistory(rows,signed){
   if(!rows.length)return '<p class="ledger-status">No observed player transactions match.</p>';
   const cell=(label,value,extra="",tip="")=>'<div class="ledger-history-cell '+extra+'"><strong aria-label="'+esc(label)+': '+esc(value)+'" title="'+esc(tip||value)+'">'+esc(value)+'</strong></div>';
-  const labels='<div class="ledger-history-labels"><div class="ledger-history-time-label">Time (TCT)</div><div class="ledger-history-summary ledger-history-column-labels"><span class="ledger-history-movement">Player / movement</span><span>Amount</span><span>Change</span><span>Balance after</span></div></div>';
+  const labels='<div class="ledger-history-labels"><div class="ledger-history-time-label">Time (TCT)</div><div class="ledger-history-summary ledger-history-column-labels"><span class="ledger-history-movement">Player / type</span><span>Amount</span><span>Total</span></div></div>';
   return '<div class="ledger-history-list">'+labels+'<div role="list" aria-label="Player transactions">'+rows.slice(0,200).map(x=>{
    const iso=new Date(x.at).toISOString(),day=iso.slice(0,10),time=iso.slice(11,19);
    const movement=(x.member?x.member+" · ":"")+x.kind;
+   const hasChange=Number.isSafeInteger(x.memberDelta),hasCash=Number.isSafeInteger(x.cashDelta);
+   const amount=hasChange?signed(x.memberDelta):hasCash?signed(x.cashDelta):money(x.amount);
+   const amountTip=hasChange?(x.memberDeltaSource?"Deposit amount; balance change derived from deposit rule.":"Confirmed member balance change."):hasCash?"Cash movement only; member balance effect not verified.": "Transaction direction not verified.";
    return '<article class="ledger-history-item" role="listitem"><time class="ledger-history-time" datetime="'+esc(iso)+'"><strong>'+esc(day)+'</strong><span>'+esc(time)+' TCT</span></time>'+
-    '<div class="ledger-history-main"><div class="ledger-history-summary">'+cell("Player / movement",movement,"ledger-history-movement")+cell("Amount",money(x.amount))+cell("Change",signed(x.memberDelta),"",x.memberDeltaSource?"Derived from deposit amount; not an explicit before/after balance":x.memberDelta===null?(x.cashDelta<0?"Money paid out; member balance effect not verified (withdrawal or payday)":"Member balance effect not stated"):"")+cell("Balance after",money(x.after),"",x.after===null?"Ending balance not included in this record":"")+'</div>'+
+    '<div class="ledger-history-main"><div class="ledger-history-summary">'+cell("Player / type",movement,"ledger-history-movement")+cell("Amount",amount,"",amountTip)+cell("Total",money(x.after),"",x.after==null?"Ending balance not included in this record":"Confirmed balance after transaction")+'</div>'+
     '<div class="ledger-history-detail">'+esc(x.text)+'</div></div></article>';
   }).join("")+'</div></div>';
  }
