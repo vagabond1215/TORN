@@ -44,3 +44,12 @@ assert.equal(restored.liquid,null);
 assert.equal(restored.factionMoney,null);
 assert.equal(M.restoreBalance(M.chooseBalance(null,partial,scope,roster),scope,roster).snapshot.members.find(x=>x.id===2).money,null);
 assert.equal(M.restoreBalance(M.chooseBalance(combined,later,scope,roster),scope,roster).snapshot.members.find(x=>x.id===1).money,225);
+
+const sortable=[{id:3,name:"Charlie",money:100,points:9999999},{id:1,name:"Alpha",money:-50,points:0},{id:2,name:"Bravo",money:null,points:null}];
+assert.equal(M.sortPlayers(sortable,"name","desc").map(x=>x.id).join(","),"3,2,1");
+assert.equal(M.sortPlayers(sortable,"id","asc").map(x=>x.id).join(","),"1,2,3");
+assert.equal(M.sortPlayers(sortable,"money","asc").map(x=>x.id).join(","),"1,3,2");
+assert.equal(M.sortPlayers(sortable,"money","desc").map(x=>x.id).join(","),"3,1,2");
+assert.equal(M.sortPlayers(sortable,"points","desc").map(x=>x.id).join(","),"3,1,2");
+assert.equal(sortable.map(x=>x.id).join(","),"3,1,2");
+assert.throws(()=>M.sortPlayers(sortable,"bad"),/Invalid/);

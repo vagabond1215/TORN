@@ -3,12 +3,12 @@
 const tornFactionLedger=(()=>{
  const M=tornFactionLedgerModel,esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
  const fmt=x=>x===null||x===undefined?"—":Number(x).toLocaleString("en-US"),money=x=>x===null||x===undefined?"—":(x<0?"−$":"$")+fmt(Math.abs(x));
- let scope=null,seq=0,snapshot=null,checked=null,busy=false,next=0,requested=true,status="",query="",newName="",accountError="",accounts=[],mode="ledger",historyStatus="",historyNext=0,historySources=new Map(),historyLocal=new Map(),historyRequest=null,historySeq=0,historyBusy=false,historyLoaded=false,historyRestoring=false,historyChecked=new Map(),balanceLoaded=false,balanceRestoring=false,balanceRecord=null,balanceRoster=null,cacheStatus="",balanceDenied=false;
+ let scope=null,seq=0,snapshot=null,checked=null,busy=false,next=0,requested=true,status="",query="",playerSort="name",playerDirection="asc",newName="",accountError="",accounts=[],mode="ledger",historyStatus="",historyNext=0,historySources=new Map(),historyLocal=new Map(),historyRequest=null,historySeq=0,historyBusy=false,historyLoaded=false,historyRestoring=false,historyChecked=new Map(),balanceLoaded=false,balanceRestoring=false,balanceRecord=null,balanceRoster=null,cacheStatus="",balanceDenied=false;
  const defaults=()=>["Armory","Xanax","Events"].map(name=>({name,value:"0"}));
  function current(){
   const a=tornGuideApi.factionAccess(),s=a.snapshot,valid=s&&!a.stale&&s.owner===tornGuideApi.state.identity?.id&&Array.isArray(s.rows);
   const k=valid?JSON.stringify([s.owner,s.faction,s.connection]):null;
-  if(scope!==k){scope=k;seq++;snapshot=null;checked=null;busy=false;next=0;requested=true;status="";query="";newName="";accountError="";accounts=defaults();historyStatus="";historyNext=0;historySources=new Map();historyLocal=new Map();historyRequest=null;historyBusy=false;historyLoaded=false;historyRestoring=false;historyChecked=new Map();balanceLoaded=false;balanceRestoring=false;balanceRecord=null;balanceRoster=null;cacheStatus="";balanceDenied=false;}
+  if(scope!==k){scope=k;seq++;snapshot=null;checked=null;busy=false;next=0;requested=true;status="";query="";playerSort="name";playerDirection="asc";newName="";accountError="";accounts=defaults();historyStatus="";historyNext=0;historySources=new Map();historyLocal=new Map();historyRequest=null;historyBusy=false;historyLoaded=false;historyRestoring=false;historyChecked=new Map();balanceLoaded=false;balanceRestoring=false;balanceRecord=null;balanceRoster=null;cacheStatus="";balanceDenied=false;}
   if(valid&&balanceRecord&&balanceRoster!==s.rows){const restored=M.restoreBalance(balanceRecord,s,s.rows);snapshot=restored?.snapshot??null;checked=restored?.at??null;balanceRoster=s.rows;}
   return valid?s:null;
  }
@@ -18,7 +18,7 @@ const tornFactionLedger=(()=>{
   try{const rows=accounts.map(x=>{const n=M.parseMoney(x.value);if(n===null)throw Error("Enter whole-dollar earmarks.");return {name:x.name,amount:n};});return {...M.earmarks(snapshot?.liquid??null,rows),error:""};}
   catch(e){return {reserved:null,general:null,error:e.message};}
  }
- function observationStatus(){const observed=checked?"Last verified balance · "+new Date(checked).toISOString().slice(0,19).replace("T"," ")+" TCT":"Awaiting verified balances";return [observed,status,cacheStatus,snapshot?.missing?snapshot.missing+" current roster balances missing from latest response; retained individual values marked; available funds unknown.":"",checked&&Date.now()-checked>=300000?"Saved observation; refresh for current amounts.":""].filter(Boolean).join(" · ");}
+ function observationStatus(){const observed=checked?"Last verified balance · "+new Date(checked).toISOString().slice(0,19).replace("T"," ")+" TCT":"Awaiting verified balances";return [observed,mode!=="ledger"&&status==="Waiting for shared API budget."?"":status,cacheStatus,snapshot?.missing?snapshot.missing+" current roster balances missing from latest response; retained individual values marked; available funds unknown.":"",checked&&Date.now()-checked>=300000?"Saved observation; refresh for current amounts.":""].filter(Boolean).join(" · ");}
  const stat=(label,value)=>'<div><small>'+esc(label)+'</small><strong>'+esc(value)+'</strong></div>';
  function totals(){
   const a=allocation(),s=snapshot;
@@ -29,13 +29,16 @@ const tornFactionLedger=(()=>{
   return table(["Account","Earmarked amount",""],[...accounts.map((x,i)=>['<strong>'+esc(x.name)+'</strong>','<input aria-label="Earmarked amount" inputmode="numeric" data-ledger-amount="'+i+'" value="'+esc(x.value)+'">','<button type="button" data-ledger-remove="'+i+'" aria-label="Remove earmark" '+(M.parseMoney(x.value)===0?"":"disabled")+' title="Only zero-value draft accounts can be removed">×</button>']),["General (unallocated)",'<strong data-ledger-general>'+money(a.general)+'</strong>',""]]);
  }
  function players(){
-  const q=query.trim().toLowerCase(),rows=(snapshot?.members??[]).filter(x=>!q||x.name?.toLowerCase().includes(q)||String(x.id).includes(q));
+  const q=query.trim().toLowerCase(),rows=M.sortPlayers((snapshot?.members??[]).filter(x=>!q||x.name?.toLowerCase().includes(q)||String(x.id).includes(q)),playerSort,playerDirection);
   if(!snapshot)return '<p class="ledger-status">No verified player balances yet.</p>';
   if(!rows.length)return '<p class="ledger-status">No matching player accounts.</p>';
-  const middle=Math.ceil(rows.length/2);
-  const group=(list,label)=>'<table class="faction-table ledger-player-table" aria-label="'+label+'"><thead><tr><th scope="col">Player [ID]</th><th scope="col">Balance</th><th scope="col">Points</th></tr></thead><tbody>'+list.map(x=>{
-   const detail=[x.current?"Current member":"Former member",x.retained?"Retained earlier observation":"",x.observedAt?"Observed "+new Date(x.observedAt).toISOString().slice(0,19).replace("T"," ")+" TCT":"No observed balance"].filter(Boolean).join(" · ");
-   return '<tr><td><span class="ledger-player-name" title="'+esc(detail)+'">'+esc(x.name??x.id)+' <small>['+x.id+']</small>'+(x.retained?'<sup aria-label="Retained earlier balance" title="Retained earlier balance">*</sup>':'')+'</span></td><td title="'+esc(detail)+'">'+esc(money(x.money))+'</td><td>'+esc(fmt(x.points))+'</td></tr>';
+  const roster=new Map((current()?.rows??[]).map(x=>[x.id,x])),now=Date.now(),middle=Math.ceil(rows.length/2);
+  const sortButton=(field,label)=>'<button type="button" class="ledger-player-sort" data-ledger-sort="'+field+'" title="Sort '+esc(label)+(playerSort===field&&playerDirection==="asc"?" descending":" ascending")+'">'+esc(label)+(playerSort===field?'<span aria-hidden="true">'+(playerDirection==="asc"?" ▲":" ▼")+'</span>':"")+'</button>';
+  const aria=fields=>fields.includes(playerSort)?' aria-sort="'+(playerDirection==="asc"?"ascending":"descending")+'"':"";
+  const group=(list,label)=>'<table class="faction-table ledger-player-table" aria-label="'+label+'"><thead><tr><th scope="col"'+aria(["name","id"])+'>'+sortButton("name","Player")+' '+sortButton("id","[ID]")+'</th><th scope="col"'+aria(["money"])+'>'+sortButton("money","Balance")+'</th><th scope="col"'+aria(["points"])+'>'+sortButton("points","Points")+'</th></tr></thead><tbody>'+list.map(x=>{
+   const member=roster.get(x.id),inactive=x.current&&member&&tornFactionRoster.classify(member,now).flag==="inactive",former=!x.current;
+   const detail=[String(x.name??x.id)+" ["+x.id+"]",former?"Former member":inactive?"Inactive (7+ days since last action)":"Current member",x.retained?"Retained earlier observation":"",x.observedAt?"Observed "+new Date(x.observedAt).toISOString().slice(0,19).replace("T"," ")+" TCT":"No observed balance"].filter(Boolean).join(" · ");
+   return '<tr><td><span class="ledger-player-name'+(former||inactive?' ledger-player-red':'')+'" title="'+esc(detail)+'">'+esc(x.name??x.id)+' <small>['+x.id+']</small>'+(x.retained?'<sup aria-label="Retained earlier balance" title="Retained earlier balance">*</sup>':'')+'</span></td><td'+(x.money<0?' class="ledger-player-negative"':'')+' title="'+esc(detail)+'">'+esc(money(x.money))+'</td><td'+(x.points<0?' class="ledger-player-negative"':'')+'>'+esc(fmt(x.points))+'</td></tr>';
   }).join("")+'</tbody></table>';
   return '<div class="ledger-player-columns">'+group(rows.slice(0,middle),"Player accounts, first group")+(rows.length>middle?group(rows.slice(middle),"Player accounts, second group"):"")+'</div>'+(rows.some(x=>x.retained)?'<p class="ledger-status">* Retained earlier balance; hover for observation time.</p>':"");
  }
@@ -63,7 +66,7 @@ const tornFactionLedger=(()=>{
   const q=query.trim().toLowerCase();
   const rows=all.filter(x=>mode==="ledger"?x.factionDelta!==0:x.kind!=="OC income"&&(!q||x.text.toLowerCase().includes(q)));
   const signed=x=>x===null||x===undefined?"—":(x>0?"+":"")+money(x);
-  const intro='<p class="ledger-status">'+esc(historyStatus||all.length+" observed funds / OC records · newest 200 displayed")+' · Historical coverage incomplete; unknown effects are not booked.</p>';
+  const intro='<p class="ledger-status">'+esc((mode!=="ledger"&&/^Waiting for shared API budget\b/i.test(historyStatus)?"":historyStatus)||all.length+" observed funds / OC records · newest 200 displayed")+' · Historical coverage incomplete; unknown effects are not booked.</p>';
   if(mode!=="ledger")return intro+playerHistory(rows,signed);
   return intro+table(["Time (TCT)","Movement","Amount","Faction change","Detail"],rows.slice(0,200).map(x=>{
    const at=new Date(x.at).toISOString().slice(0,19).replace("T"," ");
@@ -118,12 +121,13 @@ const tornFactionLedger=(()=>{
   mode=section;
   if(!current())return '<section class="panel"><div class="panel-heading"><h2>Ledger</h2></div><div class="panel-content">Verified faction access and roster required.</div></section>';
   const heading=mode==="ledger"?"Faction Ledger":'Player Accounts <span class="ledger-player-age" data-ledger-age title="'+esc(observationStatus())+'">- '+esc(playerAge(checked))+'</span>';
-  const top=mode==="ledger"?'<div data-ledger-totals>'+totals()+'</div><div class="ledger-heading"><h3>Accounts / earmarks</h3><div class="ledger-add-account"><input aria-label="New account name" data-ledger-new-name maxlength="60" placeholder="New account name" value="'+esc(newName)+'"><button type="button" data-ledger-add>Add account</button></div></div><p class="ledger-status" data-ledger-account-error role="status">'+esc(accountError)+'</p><div data-ledger-accounts>'+accountRows()+'</div><p class="ledger-status">Local earmark draft; shared Ledger not connected.</p>':'<div class="ledger-player-search"><input type="search" aria-label="Search player accounts" placeholder="Search name or ID" data-ledger-search value="'+esc(query)+'"></div><div data-ledger-totals>'+playerStatus()+'</div><div data-ledger-players>'+players()+'</div>';
-  return '<section class="panel ledger-workspace" data-ledger-workspace><div class="panel-heading ledger-heading"><h2>'+heading+'</h2><button type="button" class="'+(mode==="ledger"?"":"nice-refresh-button ledger-player-refresh")+'" data-ledger-refresh aria-label="Refresh balances" title="Refresh balances" aria-busy="'+busy+'" '+(busy?"disabled":"")+'>'+(mode==="ledger"?"Refresh balances":refreshIcon)+'</button></div><div class="panel-content">'+top+'</div><div class="panel-heading ledger-heading"><h2>'+ (mode==="ledger"?"Faction fund movements":"Player transaction history")+'</h2></div><div class="panel-content" data-ledger-history>'+transactions()+'</div></section>';
+  const top=mode==="ledger"?'<div data-ledger-totals>'+totals()+'</div><div class="ledger-heading"><h3>Accounts / earmarks</h3><div class="ledger-add-account"><input aria-label="New account name" data-ledger-new-name maxlength="60" placeholder="New account name" value="'+esc(newName)+'"><button type="button" data-ledger-add>Add account</button></div></div><p class="ledger-status" data-ledger-account-error role="status">'+esc(accountError)+'</p><div data-ledger-accounts>'+accountRows()+'</div><p class="ledger-status">Local earmark draft; shared Ledger not connected.</p>':'<div data-ledger-totals>'+playerStatus()+'</div><div data-ledger-players>'+players()+'</div>';
+  const search=mode==="ledger"?"":'<div class="ledger-player-search"><input type="search" aria-label="Search player accounts" placeholder="Search name or ID" data-ledger-search value="'+esc(query)+'"></div>';
+  return '<section class="panel ledger-workspace" data-ledger-workspace><div class="panel-heading ledger-heading'+(mode==="ledger"?"":" ledger-player-heading")+'"><h2>'+heading+'</h2>'+search+'<button type="button" class="'+(mode==="ledger"?"":"nice-refresh-button ledger-player-refresh")+'" data-ledger-refresh aria-label="Refresh balances" title="Refresh balances" aria-busy="'+busy+'" '+(busy?"disabled":"")+'>'+(mode==="ledger"?"Refresh balances":refreshIcon)+'</button></div><div class="panel-content">'+top+'</div><div class="panel-heading ledger-heading"><h2>'+ (mode==="ledger"?"Faction fund movements":"Player transaction history")+'</h2></div><div class="panel-content" data-ledger-history>'+transactions()+'</div></section>';
  }
  function paint(sel,fn){const n=mounted()?.querySelector(sel);if(n)n.innerHTML=fn();}
  function playerStatus(){
-  const warning=[status,cacheStatus&&/failed|unavailable/i.test(cacheStatus)?cacheStatus:"",snapshot?.missing?snapshot.missing+" current balances missing from latest response.":""].filter(Boolean).join(" · ");
+  const warning=[status==="Waiting for shared API budget."?"":status,cacheStatus&&/failed|unavailable/i.test(cacheStatus)?cacheStatus:"",snapshot?.missing?snapshot.missing+" current balances missing from latest response.":""].filter(Boolean).join(" · ");
   return warning?'<p class="ledger-status" role="status">'+esc(warning)+'</p>':"";
  }
  function updateAge(){
@@ -183,7 +187,14 @@ const tornFactionLedger=(()=>{
  function wire(view){
   if(view.dataset.ledgerWired)return;view.dataset.ledgerWired="1";
   view.addEventListener("click",e=>{
-   if(!mounted()||!current())return;const b=e.target.closest("[data-ledger-refresh],[data-ledger-add],[data-ledger-remove]");if(!b)return;
+   if(!mounted()||!current())return;const b=e.target.closest("[data-ledger-refresh],[data-ledger-add],[data-ledger-remove],[data-ledger-sort]");if(!b)return;
+   if(b.hasAttribute("data-ledger-sort")){
+    const field=b.dataset.ledgerSort;if(!["name","id","money","points"].includes(field)||mode==="ledger")return;
+    playerDirection=playerSort===field&&playerDirection==="asc"?"desc":"asc";playerSort=field;
+    const groupIndex=Array.from(mounted()?.querySelectorAll("[data-ledger-sort=\""+field+"\"]")??[]).indexOf(b);
+    paint("[data-ledger-players]",players);
+    const controls=mounted()?.querySelectorAll("[data-ledger-sort=\""+field+"\"]");(controls?.[Math.max(0,groupIndex)]??controls?.[0])?.focus({preventScroll:true});return;
+   }
    if(b.hasAttribute("data-ledger-refresh")){requested=true;next=0;void refresh();}
    else if(b.hasAttribute("data-ledger-add")){
     try{const name=M.newAccountName(newName,accounts);accounts.push({name,value:"0"});newName="";accountError="";const input=mounted()?.querySelector("[data-ledger-new-name]");if(input)input.value="";redraw();}

@@ -75,6 +75,17 @@ const tornFactionLedgerModel=(()=>{
   const retained=[...retainedById.values()].sort((a,b)=>b.observedAt-a.observedAt).slice(0,5000).map(x=>({id:x.id,name:x.name,money:x.money,points:x.points,observedAt:x.observedAt}));
   return {...next,retained};
  }
- return {balances,earmarks,parseMoney,newAccountName,balanceRecord,restoreBalance,chooseBalance};
+ function sortPlayers(rows,field="name",direction="asc"){
+  if(!["name","id","money","points"].includes(field)||!["asc","desc"].includes(direction))throw Error("Invalid player sort.");
+  const nameOrder=(a,b)=>String(a.name??a.id).localeCompare(String(b.name??b.id))||a.id-b.id;
+  const sign=direction==="desc"?-1:1;
+  return [...rows].sort((a,b)=>{
+   if(field==="name")return sign*nameOrder(a,b);
+   const av=a[field],bv=b[field],ak=Number.isFinite(av),bk=Number.isFinite(bv);
+   if(ak!==bk)return ak?-1:1; // Unknowns remain last in either direction.
+   return (ak&&av!==bv?(av<bv?-1:1)*sign:0)||nameOrder(a,b);
+  });
+ }
+ return {balances,earmarks,parseMoney,newAccountName,balanceRecord,restoreBalance,chooseBalance,sortPlayers};
 })();
 if(typeof module!=="undefined")module.exports=tornFactionLedgerModel;
