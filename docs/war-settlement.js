@@ -123,7 +123,12 @@ const tornWarSettlement=(()=>{
   return {from,to,oldest,newest,archiveRows:rows.length,windowRows,atCap:rows.length>=2000,spans:oldest!==null&&oldest<=from&&newest>=to,total,prep,active,byName:[...byName.values()].sort((a,b)=>b.total-a.total||a.name.localeCompare(b.name)),unresolved};
  }
  function reportDiscrepancies(summary){
-  return summary.members.filter(m=>m.reportedHits!==null&&m.reportedHits!==m.hits).map(m=>({id:m.id,name:m.name,report:m.reportedHits,calculated:m.hits}));
+  return summary.members.filter(m=>(m.reportedHits??0)!==m.hits).map(m=>({id:m.id,name:m.name,report:m.reportedHits??0,calculated:m.hits,unlisted:m.reportedHits===null}));
+ }
+ // Only a validated completed ranked-war report is authoritative for payouts.
+ // Retain the independent attack-derived counts for reconciliation.
+ function settlementRows(rows,official){
+  return rows.map(m=>({...m,detailHits:m.hits,hits:official?(m.reportedHits??0):m.hits}));
  }
  function page(job,payload){
   const rows=payload?.[job.kind==="attacks"?"attacks":job.kind==="chains"?"chains":"news"];
@@ -137,7 +142,8 @@ const tornWarSettlement=(()=>{
   for(const x of rows){const time=job.kind==="attacks"?x?.ended:job.kind==="chains"?x?.end:x?.timestamp;if(!Number.isSafeInteger(time)||time<job.from||time>job.to||x?.id===null||x?.id===undefined||!String(x.id).trim())throw Error("Unexpected record identity or time window.");}
   return {rows,split:[]};
  }
- const outcomes=new Set(["Attacked","Mugged","Hospitalized","Arrested","Looted","Stalemate","Escape","Timeout","Special","Bounty","Assist","Interrupted","None","Lost"]);
+ const wins=new Set(["Attacked","Mugged","Hospitalized","Arrested","Looted","Special","Bounty"]);
+ const outcomes=new Set([...wins,"Stalemate","Escape","Timeout","Assist","Interrupted","None","Lost"]);
  function summarize(war,attacks,news,roster=[]){
   const members=new Map(war.members.map(x=>[x.id,{...x,hits:0,assists:0,respect:0,xanax:0,losses:0,attempts:0}]));
   const names=new Map(),issues=[],seen=new Map(),unassigned=new Map();let maxChain=0;
@@ -155,8 +161,9 @@ const tornWarSettlement=(()=>{
    m.attempts++;if(Number.isSafeInteger(x.chain)&&x.chain>0)maxChain=Math.max(maxChain,x.chain);
    if(x.result==="Lost"){m.losses++;continue;}
    if(x.result==="Assist"&&x.is_interrupted!==true){m.assists++;m.respect+=x.respect_gain;continue;}
-   // User requested non-loss attacks. Assist/interrupted/None are not finished hits.
+   // Ranked-war flag also covers unsuccessful attempts; only wins are hits.
    if(["Assist","Interrupted","None"].includes(x.result)||x.is_interrupted===true){issues.push("Review non-finished attack "+k+" ("+x.result+")");continue;}
+   if(!wins.has(x.result))continue;
    m.hits++;m.respect+=x.respect_gain;
   }
   seen.clear();let totalXanax=0,unassignedXanax=0;
@@ -247,6 +254,6 @@ const tornWarSettlement=(()=>{
   if(allocated>available)throw Error("Budget allocations exceed remaining faction funds.");
   return {gross,deductions,net,cut,pool,totalHits,perHit:totalHits?pool/totalHits:0,needed,restock,available,allocations,reserve:available-allocated,members:paid};
  }
- return {history,logHistory,matchHistory,logChains,report,windows,coverage,stockSnapshot,localXanax,reportDiscrepancies,page,summarize,calculate,pay,memberEconomics,marketPrice,cacheValue,adjustmentRecipients,validateAdjustments};
+ return {history,logHistory,matchHistory,logChains,report,windows,coverage,stockSnapshot,localXanax,reportDiscrepancies,settlementRows,page,summarize,calculate,pay,memberEconomics,marketPrice,cacheValue,adjustmentRecipients,validateAdjustments};
 })();
 if(typeof module!=="undefined")module.exports=tornWarSettlement;

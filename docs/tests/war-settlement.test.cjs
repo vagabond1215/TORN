@@ -39,6 +39,21 @@ const attack=(id,member,result,respect=1)=>({id,started:1000000,ended:1000001,is
 const a=attack(1,10,"Attacked",3);
 const summary=w.summarize(war,[a,a,attack(2,10,"Lost"),attack(3,20,"Hospitalized",2),attack(4,20,"Assist"),{...attack(5,10,"Mugged"),defender:{faction:{id:3}}}],[{id:"x",timestamp:827200,text:"Alice used one of the faction's Xanax items"},{id:"y",timestamp:1100000,text:"Bob used one of the faction's Xanax items"},{id:"z",timestamp:827199,text:"Alice used one of the faction's Xanax items"},{id:"d",timestamp:1000000,text:"Alice deposited 5x Xanax"}]);
 assert.equal(summary.totalXanax,2);assert.equal(summary.members[0].hits,1);assert.equal(summary.members[0].respect,3);assert.equal(summary.members[0].losses,1);assert.equal(summary.members[1].xanax,1);assert.equal(summary.issues.length,0);assert.equal(summary.members[1].assists,1);assert.equal(summary.members[1].attempts,2);assert.equal(w.reportDiscrepancies(summary).length,1);
+// All non-winning outcomes remain attempts, never payout hits. Test the
+// actual screenshot pattern with synthetic extra unsuccessful attacks.
+const unsuccessful=["Stalemate","Escape","Timeout","Lost","Assist","Interrupted","None"];
+const extra=unsuccessful.map((result,i)=>attack(100+i,10,result,0));
+const filtered=w.summarize(war,[a,...extra,{...attack(200,10,"Attacked"),is_interrupted:true},{...attack(201,10,"Attacked"),is_ranked_war:false},{...attack(202,10,"Attacked"),defender:{faction:{id:3}}},{...attack(203,10,"Attacked"),ended:1100001},{...attack(204,10,"Attacked"),attacker:{id:10,faction:{id:3}}}],[]);
+const alice=filtered.members.find(x=>x.id===10);
+assert.equal(alice.hits,1);assert.equal(alice.assists,1);assert.equal(alice.losses,1);assert.equal(alice.attempts,9);
+const validWins=["Attacked","Mugged","Hospitalized","Arrested","Looted","Special","Bounty"].map((result,i)=>attack(300+i,10,result));
+assert.equal(w.summarize(war,validWins,[]).members[0].hits,7);
+const sample=[{id:3279350,name:"Killian20",reportedHits:101,hits:107},{id:4233197,name:"ilker",reportedHits:92,hits:94},{id:3529506,name:"Feckless",reportedHits:88,hits:88},{id:4143265,name:"Sehir",reportedHits:86,hits:86},{id:4091771,name:"ValenCael",reportedHits:64,hits:65},{id:4069673,name:"Pipty",reportedHits:57,hits:58},{id:99,name:"Unlisted",reportedHits:null,hits:2},{id:100,name:"Xanax only",reportedHits:null,hits:0}];
+const official=w.settlementRows(sample,true);
+assert.equal(official[0].hits,101);assert.equal(official[1].hits,92);assert.equal(official[4].hits,64);assert.equal(official[5].hits,57);assert.equal(official[6].hits,0);assert.equal(official[0].detailHits,107);
+assert.equal(w.settlementRows(sample,false)[0].hits,107);assert.equal(sample[0].hits,107);
+assert.equal(w.reportDiscrepancies({members:sample}).length,5);
+assert.equal(w.pay({gross:488000,taxBps:2000,adjustments:[],members:official}).totalHits,488);
 const local=w.localXanax(war,{rows:[{id:null,at:827200000,text:"Alice used one of the faction's Xanax items"},{id:null,at:827200000,text:"Alice used one of the faction's Xanax items"},{id:"n1",at:1000000000,text:"Bob used one of the faction's Xanax items"},{id:"n1",at:1000000000,text:"Bob used one of the faction's Xanax items"},{id:null,at:1100000000,text:"Bob used one of the faction's Xanax items"},{id:null,at:827199000,text:"Alice used one of the faction's Xanax items"},{id:null,at:1000001000,text:"Alice deposited 5x Xanax"}]});
 assert.equal(local.total,4);assert.equal(local.prep,2);assert.equal(local.active,2);assert.equal(local.byName.length,2);assert.equal(local.spans,true);assert.equal(local.windowRows,5);assert.equal(local.atCap,false);
 assert.equal(w.localXanax(war,{rows:[]}).spans,false);
