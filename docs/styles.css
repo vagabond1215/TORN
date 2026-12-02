@@ -3174,3 +3174,23 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
 .war-compact-finance .war-adjust-table select{max-width:100%;min-width:5rem}
 .war-compact-finance .war-adjust-table td,.war-compact-finance .war-adjust-table th{padding:3px;font-size:.72rem}
 @container(max-width:420px){.war-compact-finance .war-flow-value strong{white-space:normal;overflow-wrap:anywhere;font-size:.82rem}}
+
+/* Compact account rows: fixed names, segmented %/$ selector and spinner-free text input. */
+.war-payout-side .war-budget-compact{width:100%;table-layout:fixed}
+.war-payout-side .war-budget-compact th:first-child{width:28%}
+.war-payout-side .war-budget-compact th:nth-child(2){width:39%}
+.war-payout-side .war-budget-compact th:last-child{width:33%;text-align:right}
+.war-payout-side .war-budget-compact td:first-child{white-space:normal;overflow-wrap:anywhere;font-weight:600}
+.war-payout-side .war-budget-compact td:last-child{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.war-budget-control{display:flex;align-items:center;gap:3px;min-width:0}
+.war-budget-switch{display:inline-flex;flex:none;border:1px solid var(--border);border-radius:4px;overflow:hidden}
+#topic-view .war-budget-switch button{background:transparent;color:var(--muted);border:0;border-radius:0;padding:2px 5px;min-width:19px;min-height:23px;line-height:1;box-shadow:none}
+#topic-view .war-budget-switch button[aria-pressed=true]{background:var(--raised);color:var(--accent-strong);font-weight:700}
+#topic-view .war-budget-switch button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.war-payout-side .war-budget-compact .war-budget-control input{flex:1;min-width:0;width:0;padding:2px 4px;height:25px;border:1px solid var(--border);border-radius:4px;font-variant-numeric:tabular-nums;text-align:right;background:transparent}
+.war-budget-general{font-size:.66rem;color:var(--muted);white-space:normal}
+.war-allocation-footer{justify-content:space-between;gap:.35rem;margin-top:.4rem}
+.war-flow-allocation .war-allocation-footer [data-war-reserve]{margin-left:0;text-align:left;font-size:.7rem;flex:1}
+#topic-view .war-allocation-footer [data-war-budget-set]{padding:.3rem .65rem;color:var(--accent-strong);border:1px solid var(--border);background:var(--raised);border-radius:4px}
+#topic-view .war-allocation-footer [data-war-budget-set]:disabled{opacity:.5}
+@container(max-width:380px){.war-payout-side .war-budget-compact{table-layout:auto;min-width:260px}}

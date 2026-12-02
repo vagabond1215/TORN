@@ -20,7 +20,7 @@ const tornWarSettlementUi=(()=>{
  function parseSale(value){const raw=saleDigits(value);return /^\d+$/.test(raw)&&Number.isSafeInteger(Number(raw))?Number(raw):null;}
  const table=(heads,rows,cls="")=>'<div class="faction-table-scroll"><table class="faction-table '+cls+'"><thead><tr>'+heads.map(h=>'<th>'+esc(h)+'</th>').join("")+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(v=>'<td>'+v+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>';
  let scope=null,seq=0,history=null,apiHistory=null,archiveHistory=[],indexLoaded=false,restoredSelection=null,mainLocal=null,selected="",war=null,jobs=[],done=[],attacks=[],news=[],chains=[],chainFailed=false,local=null,request=null,requestSeq=0,localNext=0,next=0,busy=false,paused=false,status="",historyFailed=false,fast=false,cacheNotice="",cachedPages=0,forceHistory=false,saleAliases=new Map(),saleNotice="",selectionRestored=false,drafts=new Map(),detailsOpen=false;
- const fresh=()=>({sale:"",gross:null,saleSavedAt:0,marketEnd:null,marketEndSavedAt:0,xanaxBasis:null,xanaxBasisSavedAt:0,actualXanax:null,actualXanaxSavedAt:0,taxSavedAt:0,adjustmentsSavedAt:0,tax:"20",adjustments:[],stock:"",price:"",budgets:["Events","Medical","Armory","Misc"].map(name=>({name,mode:"percent",value:"0"}))});
+ const fresh=()=>({sale:"",gross:null,saleSavedAt:0,marketEnd:null,marketEndSavedAt:0,xanaxBasis:null,xanaxBasisSavedAt:0,actualXanax:null,actualXanaxSavedAt:0,taxSavedAt:0,adjustmentsSavedAt:0,tax:"20",adjustments:[],stock:"",price:"",budgets:[],savedBudgets:[],budgetsAt:0,budgetDirty:false,budgetNotice:""});
  function draft(){if(!drafts.has(selected))drafts.set(selected,fresh());return drafts.get(selected);}
  function clearData(){restoredSelection=null;cachedPages=0;war=null;jobs=[];done=[];attacks=[];news=[];chains=[];chainFailed=false;paused=false;status="";next=0;}
  function cacheScope(){const a=tornGuideApi.factionAccess();return !a.stale&&Array.isArray(a.snapshot?.rows)?a.snapshot:null;}
@@ -51,6 +51,7 @@ const tornWarSettlementUi=(()=>{
    if((saved.actualXanaxAt??0)>d.actualXanaxSavedAt){d.actualXanax=saved.actualXanax;d.actualXanaxSavedAt=saved.actualXanaxAt;changed=true;}
    if((saved.taxAt??0)>d.taxSavedAt){d.tax=saved.tax;d.taxSavedAt=saved.taxAt;changed=true;}
    if((saved.adjustmentsAt??0)>d.adjustmentsSavedAt){d.adjustments=saved.adjustments.map(x=>({...x}));d.adjustmentsSavedAt=saved.adjustmentsAt;changed=true;}
+   if((saved.budgetsAt??0)>d.budgetsAt){d.savedBudgets=saved.budgets;d.budgetsAt=saved.budgetsAt;if(!d.budgetDirty)d.budgets=[];changed=true;}
    if(changed)saleNotice="";
    return changed;
   }catch(e){saleNotice="Saved settlement unavailable: "+String(e.message??e);return false;}
@@ -66,6 +67,7 @@ const tornWarSettlementUi=(()=>{
    if(Object.hasOwn(patch,"actualXanax")){d.actualXanax=saved.actualXanax;d.actualXanaxSavedAt=saved.actualXanaxAt;}
    if(Object.hasOwn(patch,"tax"))d.taxSavedAt=saved.taxAt;
    if(Object.hasOwn(patch,"adjustments"))d.adjustmentsSavedAt=saved.adjustmentsAt;
+   if(Object.hasOwn(patch,"budgets")){d.savedBudgets=saved.budgets;d.budgetsAt=saved.budgetsAt;d.budgetDirty=false;}
    saleNotice=Object.hasOwn(patch,"gross")?"Sale value saved.":"Settlement inputs saved.";return true;
   }catch(e){saleNotice="Settlement not saved: "+String(e.message??e);return false;}
  }
@@ -246,14 +248,49 @@ const tornWarSettlementUi=(()=>{
   const discrepancies=o?.official&&complete("attacks")?M.reportDiscrepancies(o.s):[];
   return '<p>'+esc(c?date(c.start)+" → "+(c.end===null?"current":date(c.end)):"No war selected")+'</p><p>'+esc(cov?Object.entries(cov).map(([k,v])=>k+" "+(v.total?100*v.covered/v.total:0).toFixed(1)+"% requested window").join(" · "):"No data window")+' · '+jobs.length+' windows pending · '+cachedPages+' cached reads</p><p>'+esc(o?.evidence?o.evidence.archiveRows+" local armory rows; "+(o.evidence.spans?"date span observed, gaps possible":"incomplete date span"):"No local armory evidence")+'</p><p>'+esc((o?.official&&complete("attacks")?discrepancies.length+" report hit differences":"Hit reconciliation pending")+" · "+(o?.s.issues.length??0)+" review items. Energy estimate: 25 per outgoing war attempt. Chains count completed chains ending in the war window. Historical MV needs timestamped prices.")+'</p>'+(discrepancies.length?table(["Member [ID]","Report hits","Detailed wins","Difference"],discrepancies.map(x=>[esc(x.name+" ["+x.id+"]"),esc(x.report),esc(x.calculated),esc(x.calculated-x.report)]),"war-member-table"):"")+((o?.s.issues??[]).slice(0,20).map(x=>'<p>'+esc(x)+'</p>').join(""))+'<div class="war-inline"><button type="button" data-war-refresh>Refresh history / resume missing data</button><button type="button" data-war-pause>'+(paused?"Resume":"Pause")+' collection</button></div>';
  }
+ function accountDirectory(){
+  const names=typeof tornFactionLedger!=="undefined"?tornFactionLedger.accountNames?.():null;
+  return Array.isArray(names)?names:null;
+ }
+ const generalAccount=name=>/^(?:general(?: funds)?|xanax)$/i.test(name);
+ function reconcileBudgets(d,names){
+  if(!names)return [];
+  const prior=new Map(d.budgets.map(b=>[b.name.toLowerCase(),b]));
+  const saved=new Map(d.savedBudgets.map(b=>[b.name.toLowerCase(),b]));
+  d.budgets=names.filter(n=>!generalAccount(n)).map(name=>{
+   const k=name.toLowerCase(),old=prior.get(k),s=saved.get(k);
+   return old?{...old,name}:{name,mode:s?.mode??"percent",value:s?String(s.mode==="percent"?s.value/100:s.value):"0"};
+  });
+  return d.budgets;
+ }
+ function budgetRules(rows){
+  let percent=0;
+  const rules=rows.map(b=>{
+   const raw=String(b.value).trim(),value=b.mode==="percent"&&tornWarSaleStore.validTax(raw)?Math.round(Number(raw)*100):b.mode==="flat"?parseSale(raw):null;
+   if(value===null)throw Error("Enter a valid percentage or whole-dollar amount for "+b.name+".");
+   if(b.mode==="percent")percent+=value;
+   return {name:b.name,mode:b.mode,value};
+  });
+  if(percent>10000)throw Error("Percent allocations exceed 100%.");
+  return rules;
+ }
  function allocationData(o=observed(),p=payout(o).result){
-  const d=draft(),v=flowData(d,o,p);let alloc=null,error="";
-  if(p&&v.profit!==null&&complete("armory")){
-   try{alloc=M.allocateWithGeneral(p.cut,v.usage,d.budgets.map((b,i)=>({id:String(i+1),name:b.name,mode:b.mode,value:b.mode==="percent"?Math.round(Number(b.value)*100):Number(b.value)})),d.actualXanax);}
+  const d=draft(),v=flowData(d,o,p),names=accountDirectory();let alloc=null,error="",rules=null;
+  const rows=reconcileBudgets(d,names);
+  if(!names)error="Faction accounts unavailable.";
+  else try{rules=budgetRules(rows);}catch(e){error=e.message;}
+  if(!error&&p&&v.profit!==null&&complete("armory")){
+   try{alloc=M.allocateWithGeneral(p.cut,v.usage,rules.map((b,i)=>({...b,id:String(i+1)})),d.actualXanax);}
    catch(e){error=String(e.message??e);}
-  }
-  else if(p&&!complete("armory"))error="Awaiting complete Xanax usage history.";
-  return {alloc,error,pool:p&&complete("armory")?v.profit:null,estimate:v.usage};
+  }else if(!error&&p&&!complete("armory"))error="Awaiting complete Xanax usage history.";
+  return {alloc,error,rules,names,pool:p&&complete("armory")?v.profit:null,estimate:v.usage};
+ }
+ function setAllocations(){
+  const d=draft(),a=allocationData();
+  if(!a.alloc||!a.rules||!d.xanaxBasis){d.budgetNotice=a.error||"Awaiting verified payout and saved Xanax valuation.";return false;}
+  const present=new Set(a.rules.map(b=>b.name.toLowerCase())),saved=[...a.rules,...d.savedBudgets.filter(b=>!present.has(b.name.toLowerCase()))];
+  if(!persistFinancial({budgets:saved})){d.budgetNotice=saleNotice;return false;}
+  d.budgetNotice="Allocations saved.";return true;
  }
  function allocationSummary(a,d){
   const f=(label,value,tip="")=>flowValue(label,money(value),"",tip);
@@ -261,21 +298,30 @@ const tornWarSettlementUi=(()=>{
  }
  function generalSummary(a,d){
   const x=a.alloc,basis=d.xanaxBasis?.end===chosen()?.end?d.xanaxBasis:null;
-  return '<div class="war-inline war-general-cost"><span title="'+esc(basis?"Saved Xanax unit MV "+money(basis.price)+" · "+date(Math.floor(basis.at/1000)):"Estimate will be saved when complete war evidence and fresh item MV are available.")+'">Xanax provision: <strong>'+money(a.estimate)+'</strong></span><span>General Funds credit: <strong>'+money(x?.generalCredit??null)+'</strong></span><span title="After estimated or entered actual Xanax cost; named accounts are unaffected.">General Funds net'+(d.actualXanax===null?" (est.)":"") +': <strong>'+money(x?.generalNet??null)+'</strong></span>'+(x?.variance==null?"":'<span title="Estimated minus actual cost; General Funds only.">Cost variance: <strong>'+money(x.variance)+'</strong></span>')+'</div>';
+  return '<div class="war-inline war-general-cost"><span title="'+esc(basis?"Saved Xanax unit MV "+money(basis.price)+" · "+date(Math.floor(basis.at/1000)):"Estimate will be saved when complete war evidence and fresh item MV are available.")+'">Xanax provision: <strong>'+money(a.estimate)+'</strong></span><span>General Funds credit: <strong>'+money(x?.generalCredit??null)+'</strong></span><span title="After estimated or previously recorded actual Xanax cost; named accounts are unaffected.">General Funds net'+(d.actualXanax===null?" (est.)":"") +': <strong>'+money(x?.generalNet??null)+'</strong></span>'+(x?.variance==null?"":'<span title="Estimated minus actual cost; General Funds only.">Cost variance: <strong>'+money(x.variance)+'</strong></span>')+'</div>';
  }
  function allocationPanel(){
   if(!chosen()||!financialScope())return "";
-  const d=draft(),o=observed(),a=allocationData(o);
+  const d=draft(),a=allocationData();
+  const byName=new Map(d.budgets.map((b,i)=>[b.name.toLowerCase(),i]));
+  const rows=(a.names??[]).map(name=>{
+   if(generalAccount(name))return [esc(name),'<span class="war-budget-general" title="Xanax is funded from General Funds; no separate earmark.">General-funded</span>',"—"];
+   const i=byName.get(name.toLowerCase()),b=d.budgets[i];
+   const toggle=(mode,label)=>'<button type="button" data-war-budget-mode="'+i+':'+mode+'" aria-label="'+esc(name+" "+(mode==="percent"?"percentage":"fixed dollars"))+'" aria-pressed="'+(b.mode===mode)+'">'+label+'</button>';
+   return [esc(name),'<div class="war-budget-control"><div class="war-budget-switch">'+toggle("percent","%")+toggle("flat","$")+'</div>'+field('data-war-budget="'+i+':value" aria-label="'+esc(name+" allocation value")+'" inputmode="'+(b.mode==="percent"?"decimal":"numeric")+'"',b.value,"0","text")+'</div>','<span data-war-allocated="'+i+'">'+money(a.alloc?.allocations?.[i]?.amount??null)+'</span>'];
+  });
+  const label=a.error||d.budgetNotice||(d.budgetDirty?"Unsaved allocation draft":d.budgetsAt?"Saved allocation rules":"");
   return '<section class="war-flow-allocation"><h3>Faction allocations</h3><div class="war-flow-equation war-allocation-summary" data-war-allocation-summary>'+allocationSummary(a,d)+'</div>'+
-   table(["Account","Mode","Value","Allocation",""],d.budgets.map((b,i)=>[field('data-war-budget="'+i+':name"',b.name,"Account","text"),'<select data-war-budget="'+i+':mode" aria-label="Allocation mode"><option value="percent" '+(b.mode==="percent"?"selected":"")+'>%</option><option value="flat" '+(b.mode==="flat"?"selected":"")+'>$</option></select>',field('data-war-budget="'+i+':value"',b.value),'<span data-war-allocated="'+i+'">'+money(a.alloc?.allocations?.[i]?.amount??null)+'</span>','<button type="button" data-war-budget-remove="'+i+'" aria-label="Remove allocation">×</button>']),"war-budget-table")+
-   '<div class="war-inline"><button type="button" data-war-budget-add>Add account</button><span data-war-reserve role="status">'+esc(a.error||"")+'</span></div><div class="war-inline war-general-input"><label>Actual Xanax cost (optional)'+field('data-war-actual-xanax inputmode="numeric"',d.actualXanax===null?"":fmt(d.actualXanax),"Not recorded","text")+'</label><button type="button" data-war-set-actual-xanax>Set</button></div><div data-war-general-summary>'+generalSummary(a,d)+'</div></section>';
+   table(["Account","Value","Allocation"],rows,"war-budget-table war-budget-compact")+
+   '<div class="war-inline war-allocation-footer"><span data-war-reserve role="status">'+esc(label)+'</span><button type="button" data-war-budget-set title="Save allocation rules for this war; no funds are transferred" '+(!a.alloc||!d.xanaxBasis?'disabled':'')+'>Set allocations</button></div><div data-war-general-summary>'+generalSummary(a,d)+'</div></section>';
  }
  function paintAllocation(force=false){
   const panel=mounted()?.querySelector("[data-war-allocation]");if(!panel)return;
   if(force||!panel.contains(document.activeElement)){panel.innerHTML=allocationPanel();return;}
   const a=allocationData();
   for(const n of panel.querySelectorAll("[data-war-allocated]"))n.textContent=money(a.alloc?.allocations?.[Number(n.dataset.warAllocated)]?.amount??null);
-  const reserve=panel.querySelector("[data-war-reserve]");if(reserve)reserve.textContent=a.error||"";
+  const reserve=panel.querySelector("[data-war-reserve]");if(reserve)reserve.textContent=a.error||draft().budgetNotice||(draft().budgetDirty?"Unsaved allocation draft":draft().budgetsAt?"Saved allocation rules":"");
+  const set=panel.querySelector("[data-war-budget-set]");if(set)set.disabled=!a.alloc||!draft().xanaxBasis;
   const summary=panel.querySelector("[data-war-allocation-summary]");if(summary)summary.innerHTML=allocationSummary(a,draft());
   const general=panel.querySelector("[data-war-general-summary]");if(general)general.innerHTML=generalSummary(a,draft());
  }
@@ -363,28 +409,26 @@ const tornWarSettlementUi=(()=>{
   if(view.dataset.warSettlementWired)return;view.dataset.warSettlementWired="1";
   view.addEventListener("toggle",e=>{if(e.target.matches?.("[data-war-details]")){detailsOpen=e.target.open;if(detailsOpen)paintDetails();}},true);
   view.addEventListener("click",async e=>{
-   if(!mounted()||!sync())return;const b=e.target.closest("[data-war-set-sale],[data-war-set-actual-xanax],[data-war-add],[data-war-remove],[data-war-refresh],[data-war-pause],[data-war-read-stock],[data-war-budget-add],[data-war-budget-remove],[data-war-fast],[data-war-verify]");if(!b)return;const d=draft();
+   if(!mounted()||!sync())return;const b=e.target.closest("[data-war-set-sale],[data-war-add],[data-war-remove],[data-war-refresh],[data-war-pause],[data-war-read-stock],[data-war-budget-mode],[data-war-budget-set],[data-war-fast],[data-war-verify]");if(!b)return;const d=draft();
    if(b.hasAttribute("data-war-verify")){const c=chosen();if(c&&!c.local&&c.end){const v=verification();tornWarPayoutVerification.request(c,v.record?"check":"manual");}return;}
    if(b.hasAttribute("data-war-fast")){fast=!fast;paused=false;historyFailed=false;next=0;if(fast&&chosen()?.local){forceHistory=true;}paintSelect();paint();return;}
    if(b.hasAttribute("data-war-set-sale")){if(setSale())paintFinance();paint();}
-   else if(b.hasAttribute("data-war-set-actual-xanax")){const raw=mounted()?.querySelector("[data-war-actual-xanax]")?.value??"",value=parseSale(raw);if(!chosen()?.end||!draft().xanaxBasis){saleNotice="Wait for saved Xanax valuation before recording actual cost.";paint();return;}if(raw.trim()!==""&&value===null){saleNotice="Enter a whole-dollar actual Xanax cost.";paint();return;}if(persistFinancial({actualXanax:raw.trim()===""?null:value}))paintAllocation(true);paint();}
    else if(b.hasAttribute("data-war-add")){if(chosen()&&financialScope()){d.adjustments.push({to:"",amount:"0",why:""});persistFinancial({adjustments:d.adjustments});paintFinance();paint();}}
    else if(b.hasAttribute("data-war-remove")){if(chosen()&&financialScope()){d.adjustments.splice(Number(b.dataset.warRemove),1);persistFinancial({adjustments:d.adjustments});paintFinance();paint();}}
    else if(b.hasAttribute("data-war-refresh")&&!busy){forceHistory=true;historyFailed=false;paused=false;next=0;paintSelect();paint();}
    else if(b.hasAttribute("data-war-pause")){paused=!paused;if(!paused)historyFailed=false;next=0;paintDetails();paint();}
    else if(b.hasAttribute("data-war-read-stock")&&!busy){await task({kind:"stock"},r=>{d.stock=String(M.stockSnapshot(r).stock);});paintAllocation(true);paint();}
-   else if(b.hasAttribute("data-war-budget-add")){d.budgets.push({name:"",mode:"percent",value:"0"});paintAllocation(true);}
-   else if(b.hasAttribute("data-war-budget-remove")){d.budgets.splice(Number(b.dataset.warBudgetRemove),1);paintAllocation(true);}
+   else if(b.hasAttribute("data-war-budget-mode")){const [i,mode]=b.dataset.warBudgetMode.split(":");if(d.budgets[i]&&["percent","flat"].includes(mode)&&d.budgets[i].mode!==mode){d.budgets[i].mode=mode;d.budgets[i].value="0";d.budgetDirty=true;d.budgetNotice="";paintAllocation(true);mounted()?.querySelector('[data-war-budget-mode="'+i+':'+mode+'"]')?.focus({preventScroll:true});}}
+   else if(b.hasAttribute("data-war-budget-set")){setAllocations();paintAllocation(true);paint();}
   });
   view.addEventListener("change",e=>{if(!mounted()||!sync())return;const t=e.target;if(t.hasAttribute("data-war-history-select")&&!busy){selected=t.value;selectionRestored=true;fast=false;clearData();saleNotice="";restoreSale();rememberWar();paintFinance();paintSelect();paint();}else if(t.dataset.warAdjust){const [i,k]=t.dataset.warAdjust.split(":");if(k==="to"&&draft().adjustments[i]){draft().adjustments[i].to=t.value;persistFinancial({adjustments:draft().adjustments});paint();}}else if(t.dataset.warBudget){paintAllocation(true);paint();}});
   view.addEventListener("input",e=>{
    if(!mounted()||!sync())return;const t=e.target,d=draft();
    if(t.hasAttribute("data-war-sale")){const formatted=formatSale(t.value,t.selectionStart??t.value.length);if(formatted.value!==t.value){t.value=formatted.value;t.setSelectionRange(formatted.caret,formatted.caret);}d.sale=t.value;saleNotice="";return;}
-   if(t.hasAttribute("data-war-actual-xanax")){const formatted=formatSale(t.value,t.selectionStart??t.value.length);if(formatted.value!==t.value){t.value=formatted.value;t.setSelectionRange(formatted.caret,formatted.caret);}return;}
    if(t.hasAttribute("data-war-tax")){d.tax=t.value;if(tornWarSaleStore.validTax(d.tax))persistFinancial({tax:d.tax});else saleNotice="Invalid tax rate; last valid value retained.";}
    else if(t.hasAttribute("data-war-stock"))d.stock=t.value;
    else if(t.hasAttribute("data-war-price"))d.price=t.value;
-   else for(const [attr,k] of [["warAdjust","adjustments"],["warBudget","budgets"]])if(t.dataset[attr]){const [i,key]=t.dataset[attr].split(":");if(d[k][i]){d[k][i][key]=t.value;if(k==="adjustments")persistFinancial({adjustments:d.adjustments});}}
+   else for(const [attr,k] of [["warAdjust","adjustments"],["warBudget","budgets"]])if(t.dataset[attr]){const [i,key]=t.dataset[attr].split(":");if(d[k][i]){d[k][i][key]=t.value;if(k==="adjustments")persistFinancial({adjustments:d.adjustments});else{d.budgetDirty=true;d.budgetNotice="";}}}
    paint();
   });
   view.addEventListener("focusout",e=>{if(e.target.matches?.("[data-war-stock],[data-war-price],[data-war-budget]")){const v=mounted();if(v)paint();}});

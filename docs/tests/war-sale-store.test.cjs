@@ -84,3 +84,14 @@ assert.equal(S.load(storage,s,20).gross,123);
 assert.throws(()=>S.savePatch(storage,s,20,{actualXanax:-1}),/actual/);
 S.savePatch(storage,s,20,{actualXanax:null},[],7003);
 assert.equal(S.load(storage,s,20).actualXanax,null);
+
+S.savePatch(storage,s,20,{budgets:[{name:"Armory",mode:"percent",value:1250},{name:"Events",mode:"flat",value:50000}]},[],8000);
+assert.equal(S.load(storage,s,20).budgets[0].value,1250);
+assert.equal(S.load(storage,s,20).budgets[1].value,50000);
+assert.equal(S.load(storage,s,20).gross,123);
+assert.equal(S.load(storage,{...s,owner:9},20),null);
+assert.throws(()=>S.savePatch(storage,s,20,{budgets:[{name:"Xanax",mode:"flat",value:1}]}),/allocation rule/);
+assert.throws(()=>S.savePatch(storage,s,20,{budgets:[{name:"Armory",mode:"percent",value:10001}]}),/allocation rule/);
+assert.throws(()=>S.savePatch(storage,s,20,{budgets:[{name:"Armory",mode:"flat",value:1},{name:"armory",mode:"flat",value:1}]}),/allocation rule/);
+S.savePatch(storage,s,20,{tax:"20"},[],8001);
+assert.equal(S.load(storage,s,20).budgets[0].value,1250);

@@ -6,7 +6,7 @@ const scope={owner:1,faction:2,connection:"test",rows:[{id:10,name:"Example"}]};
 const history={rankedwars:[{id:123,start:1700000000,end:1700000100,winner:2,factions:[{id:2,name:"Own"},{id:3,name:"Opponent"}]}]};
 const make=(withWar,withAdjustment,uiCode=read("war-settlement-ui.js"))=>{
  const localStorage=storage(),sessionStorage=storage();
- const context=vm.createContext({localStorage,sessionStorage,window:{addEventListener(){}},document:{querySelector:()=>null},location:{hash:"#faction-management"},tornGuideApi:{state:{identity:{id:1},data:withWar?{factionRankedWars:history}:{}},factionAccess:()=>({snapshot:scope,stale:false}),isConnected:()=>true},tornFactionLog:{archive:()=>null,factionNames:()=>new Set(["own"])},tornFactionRoster:{renderSection:h=>'<section>'+h()+'</section>',wire(){}},tornFactionLedger:{wire(){}}});
+ const context=vm.createContext({localStorage,sessionStorage,window:{addEventListener(){}},document:{querySelector:()=>null},location:{hash:"#faction-management"},tornGuideApi:{state:{identity:{id:1},data:withWar?{factionRankedWars:history}:{}},factionAccess:()=>({snapshot:scope,stale:false}),isConnected:()=>true},tornFactionLog:{archive:()=>null,factionNames:()=>new Set(["own"])},tornFactionRoster:{renderSection:h=>'<section>'+h()+'</section>',wire(){}},tornFactionLedger:{wire(){},accountNames:()=>["Armory","Xanax","Events","Custom account"]}});
  for(const name of ["faction-management-model.js","war-settlement.js","war-sale-store.js"])vm.runInContext(read(name),context);
  if(withWar)vm.runInContext('tornWarSaleStore.savePatch(localStorage,{owner:1,faction:2},123,{gross:1000000,tax:"15",adjustments:'+(withAdjustment?'[{to:"10",amount:"1000",why:"Test adjustment"}]':'[]')+'});',context);
  vm.runInContext(uiCode,context);
@@ -66,3 +66,14 @@ const player=adjusted.U.payoutFlow({tax:"15"},{official:true},p,true,"players");
 assert.ok(f.includes("$185,689,852")&&f.includes("$162,310,148")&&f.includes("196"));
 assert.ok(player.includes("$1,071,739.13")&&player.includes("$1,972,000,000")&&player.includes("1,840"));
 assert.ok(!f.includes("Player cut")&&!player.includes("Faction cut"));
+
+assert.ok(markup.includes("Custom account"));
+assert.ok(markup.includes("General-funded"));
+assert.ok(markup.includes("Set allocations"));
+assert.ok(markup.includes('data-war-budget-mode="0:percent"'));
+assert.ok(markup.includes('data-war-budget="0:value"'));
+assert.ok(!markup.includes("Actual Xanax cost (optional)"));
+assert.ok(!markup.includes("data-war-set-actual-xanax"));
+assert.ok(!markup.includes("data-war-budget-add"));
+assert.ok(!markup.includes("data-war-budget-remove"));
+assert.ok(!markup.includes('data-war-budget="0:name"'));

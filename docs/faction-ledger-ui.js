@@ -239,5 +239,7 @@ const tornFactionLedger=(()=>{
   if(!busy&&requested&&Date.now()>=next){void refresh();return;}
   if(!busy&&!requested)void collectHistory();
  }
- return {render,wire,tick};
+ // Read-only account directory for payout drafts; no balance or ledger posting.
+ function accountNames(){return current()?accounts.map(x=>x.name):null;}
+ return {render,wire,tick,accountNames};
 })();

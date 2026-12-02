@@ -13,6 +13,15 @@ const tornWarSaleStore=(()=>{
   if(!Array.isArray(rows)||rows.length>500)throw Error("Invalid adjustment draft.");
   return rows.map(x=>{if(!x||["to","amount","why"].some(k=>typeof x[k]!=="string"||x[k].length>10000))throw Error("Invalid adjustment draft.");return {to:x.to,amount:x.amount,why:x.why};});
  }
+ function cleanBudgets(rows){
+  if(!Array.isArray(rows)||rows.length>500)throw Error("Invalid allocation rules.");
+  const names=new Set();
+  return rows.map(x=>{
+   const name=typeof x?.name==="string"?x.name.trim():"",k=name.toLowerCase();
+   if(!name||name.length>60||names.has(k)||/^(?:general(?: funds)?|xanax)$/i.test(name)||!["percent","flat"].includes(x.mode)||!Number.isSafeInteger(x.value)||x.value<0||x.mode==="percent"&&x.value>10000)throw Error("Invalid allocation rule.");
+   names.add(k);return {name,mode:x.mode,value:x.value};
+  });
+ }
  function marketEnd(x){
   if(x===null)return null;
   if(!Number.isSafeInteger(x?.value)||x.value<0||!valid(x.end)||!["manual historical","near-end catalog"].includes(x.source)||!valid(x.at)||x.source==="near-end catalog"&&(x.at>x.end*1000||x.end*1000-x.at>900000))throw Error("Invalid war-end market value.");
@@ -38,6 +47,7 @@ const tornWarSaleStore=(()=>{
   if(Object.hasOwn(x,"xanaxBasis")){if(!valid(x.xanaxBasisAt))throw Error("Invalid Xanax valuation timestamp.");out.xanaxBasis=xanaxBasis(x.xanaxBasis);out.xanaxBasisAt=x.xanaxBasisAt;}
   if(Object.hasOwn(x,"actualXanax")){if(!valid(x.actualXanaxAt))throw Error("Invalid actual cost timestamp.");out.actualXanax=actualCost(x.actualXanax);out.actualXanaxAt=x.actualXanaxAt;}
   if(Object.hasOwn(x,"tax")){if(!validTax(x.tax)||!valid(x.taxAt))throw Error("Saved tax rate is invalid.");out.tax=x.tax;out.taxAt=x.taxAt;}
+  if(Object.hasOwn(x,"budgets")){if(!valid(x.budgetsAt))throw Error("Invalid allocation save timestamp.");out.budgets=cleanBudgets(x.budgets);out.budgetsAt=x.budgetsAt;}
   if(Object.hasOwn(x,"adjustments")){if(!valid(x.adjustmentsAt))throw Error("Saved adjustments are invalid.");out.adjustments=cleanAdjustments(x.adjustments);out.adjustmentsAt=x.adjustmentsAt;}
   return out;
  }
@@ -63,7 +73,7 @@ const tornWarSaleStore=(()=>{
  function combine(a,b){
   if(!a)return b;if(!b)return a;
   const out={...a,at:Math.max(a.at,b.at)};
-  for(const field of ["gross","commission","marketEnd","xanaxBasis","actualXanax","tax","adjustments"]){const stamp=field+"At";if((b[stamp]??0)>(out[stamp]??0)){out[field]=b[field];out[stamp]=b[stamp];}}
+  for(const field of ["gross","commission","marketEnd","xanaxBasis","actualXanax","tax","adjustments","budgets"]){const stamp=field+"At";if((b[stamp]??0)>(out[stamp]??0)){out[field]=b[field];out[stamp]=b[stamp];}}
   return out;
  }
  function load(storage,scope,id,aliases=[]){
@@ -84,6 +94,7 @@ const tornWarSaleStore=(()=>{
   if(Object.hasOwn(patch,"xanaxBasis")){if(!x.xanaxBasis){x.xanaxBasis=xanaxBasis(patch.xanaxBasis);x.xanaxBasisAt=stamp;}}
   if(Object.hasOwn(patch,"actualXanax")){x.actualXanax=actualCost(patch.actualXanax);x.actualXanaxAt=stamp;}
   if(Object.hasOwn(patch,"tax")){if(!validTax(patch.tax))throw Error("Enter a tax rate from 0 to 100, with at most two decimal places.");x.tax=patch.tax;x.taxAt=stamp;}
+  if(Object.hasOwn(patch,"budgets")){x.budgets=cleanBudgets(patch.budgets);x.budgetsAt=stamp;}
   if(Object.hasOwn(patch,"adjustments")){x.adjustments=cleanAdjustments(patch.adjustments);x.adjustmentsAt=stamp;}
   storage.setItem(key(scope,id),JSON.stringify(x));
   // Other aliases remain readable through durable links even if a mirror fails.
