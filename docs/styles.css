@@ -3028,3 +3028,21 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
 :root[data-theme="light"] .ledger-workspace .ledger-player-table .ledger-player-red,:root[data-theme="light"] .ledger-workspace .ledger-player-table .ledger-player-negative{color:#b4232c}
 :root[data-theme="light"] .ledger-workspace .ledger-player-table .ledger-player-negative{background:#b4232c10}
 @container(max-width:680px){.ledger-player-columns{grid-template-columns:minmax(0,1fr);gap:.3rem}.ledger-workspace .ledger-player-table:nth-child(2){border-left:0}}
+
+/* Transactions: one aligned label band, compact value-only rows. */
+.ledger-history-labels{display:grid;grid-template-columns:7.5rem minmax(0,1fr);gap:.65rem;align-items:center;padding:.15rem 0 .25rem;font-size:.72rem;font-weight:600;color:var(--muted)}
+.ledger-history-column-labels{height:auto;min-height:0;background:transparent;padding:.1rem .45rem;text-align:right;align-items:center}
+.ledger-history-column-labels span{min-width:0;overflow-wrap:anywhere;line-height:1.2}
+.ledger-history-column-labels .ledger-history-movement{text-align:left}
+.ledger-history-item .ledger-history-summary{height:2.35rem}
+@container(max-width:660px){
+ .ledger-history-labels{grid-template-columns:6.1rem minmax(0,1fr);gap:.4rem}
+ .ledger-history-column-labels{height:auto}
+ .ledger-history-column-labels span:nth-child(3){text-align:left}
+ .ledger-history-item .ledger-history-summary{height:3.6rem}
+}
+@container(max-width:340px){
+ .ledger-history-labels{grid-template-columns:5.4rem minmax(0,1fr);gap:.3rem}
+ .ledger-history-column-labels span{text-align:left}
+ .ledger-history-item .ledger-history-summary{height:6rem}
+}
