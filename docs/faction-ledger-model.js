@@ -38,6 +38,24 @@ const tornFactionLedgerModel=(()=>{
   return name;
  }
  function parseMoney(value){const s=String(value).trim().replace(/^\$/,"").replaceAll(",","");if(!/^\d+$/.test(s))return null;const n=Number(s);return Number.isSafeInteger(n)?n:null;}
- return {balances,earmarks,parseMoney,newAccountName};
+ // Archive only the necessary verified fields, never the key, metadata or arbitrary API data.
+ function balanceRecord(payload,roster,scope,at=Date.now()){
+  if(!Number.isSafeInteger(scope?.owner)||scope.owner<=0||!Number.isSafeInteger(scope?.faction)||scope.faction<=0||!Number.isSafeInteger(at)||at<=0||at>Date.now())throw Error("Invalid balance archive scope or time.");
+  const snapshot=balances(payload,roster);
+  if(snapshot.missing)throw Error("Incomplete balance snapshot; previous observation retained.");
+  const b=payload.balance;
+  return {version:1,owner:scope.owner,faction:scope.faction,at,payload:{balance:{faction:{money:b.faction.money,points:b.faction.points},members:b.members.map(x=>({id:x.id,username:x.username,money:x.money,points:x.points}))}}};
+ }
+ function restoreBalance(record,scope,roster,now=Date.now()){
+  if(record?.version!==1||record.owner!==scope?.owner||record.faction!==scope?.faction||!Number.isSafeInteger(record.at)||record.at<=0||record.at>now)return null;
+  try{return {snapshot:balances(record.payload,roster),at:record.at,record};}catch{return null;}
+ }
+ function chooseBalance(old,next,scope,roster,now=Date.now()){
+  const incoming=restoreBalance(next,scope,roster,now);
+  if(!incoming||incoming.snapshot.missing)throw Error("Incomplete or invalid balance archive update.");
+  const prior=restoreBalance(old,scope,roster,now);
+  return prior&&prior.at>=incoming.at?old:next;
+ }
+ return {balances,earmarks,parseMoney,newAccountName,balanceRecord,restoreBalance,chooseBalance};
 })();
 if(typeof module!=="undefined")module.exports=tornFactionLedgerModel;
