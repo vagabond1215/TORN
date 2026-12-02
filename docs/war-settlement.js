@@ -5,24 +5,25 @@ const tornWarSettlement=(()=>{
  const positive=(x,label)=>{if(!int(x,label))throw Error("Missing "+label);return x;};
  const add=(a,b,label)=>int(a+b,label);
  const mul=(a,b,label)=>int(a*b,label);
- function history(payload,faction,now=Date.now()/1000){
+ function history(payload,faction,now=Date.now()/1000,includeCurrent=false){
   positive(faction,"faction ID");
   if(!Array.isArray(payload?.rankedwars)||payload.rankedwars.length>20)throw Error("Unexpected ranked war history.");
   const rows=new Map();
   for(const w of payload.rankedwars){
    const id=w?.id??w?.war_id;
    positive(id,"war ID");
-   if(!Number.isSafeInteger(w.start)||w.start<=0||!Number.isSafeInteger(w.end)||w.end<0||!Array.isArray(w.factions)||w.factions.length!==2)throw Error("Invalid ranked war history row.");
+   if(!Number.isSafeInteger(w.start)||w.start<=0||!(w.end===null||Number.isSafeInteger(w.end)&&w.end>=0)||!Array.isArray(w.factions)||w.factions.length!==2)throw Error("Invalid ranked war history row.");
    const ours=w.factions.filter(x=>x.id===faction),enemy=w.factions.filter(x=>x.id!==faction);
    if(ours.length!==1||enemy.length!==1)throw Error("History contains another faction.");
    positive(enemy[0].id,"opponent ID");
-   if(w.end===0)continue;
-   if(w.end<w.start||w.end>now+300)throw Error("Invalid completed war dates.");
-   const row={id,start:w.start,end:w.end,opponent:enemy[0].id,opponentName:String(enemy[0].name??enemy[0].id),result:w.winner===faction?"Victory":w.winner===enemy[0].id?"Defeat":"Unknown"};
+   const open=w.end===0||w.end===null;
+   if(open&&!includeCurrent)continue;
+   if(!open&&(w.end<w.start||w.end>now+300))throw Error("Invalid completed war dates.");
+   const row={id,start:w.start,end:open?null:w.end,opponent:enemy[0].id,opponentName:String(enemy[0].name??enemy[0].id),result:open?(w.start>now?"Scheduled":"Active"):w.winner===faction?"Victory":w.winner===enemy[0].id?"Defeat":"Unknown"};
    if(rows.has(id)&&JSON.stringify(rows.get(id))!==JSON.stringify(row))throw Error("Conflicting ranked war history.");
    rows.set(id,row);
   }
-  return [...rows.values()].sort((a,b)=>b.end-a.end||b.id-a.id);
+  return [...rows.values()].sort((a,b)=>(b.end===null)-(a.end===null)||(b.end??b.start)-(a.end??a.start)||b.id-a.id);
  }
  function report(payload,faction,warId){
   const r=payload?.rankedwarreport;
@@ -32,7 +33,7 @@ const tornWarSettlement=(()=>{
   if(!ours||!enemy||!Array.isArray(ours.members))throw Error("Own faction not present in report.");
   positive(enemy.id,"opponent");const ids=new Set();
   const members=ours.members.map(x=>{positive(x.id,"member ID");if(ids.has(x.id)||typeof x.name!=="string"||!x.name.trim())throw Error("Invalid report participant");ids.add(x.id);return {id:x.id,name:x.name,reportedHits:int(x.attacks,"report attacks"),reportedScore:Number.isFinite(x.score)?x.score:null};});
-  return {warId,faction,opponent:enemy.id,opponentName:String(enemy.name??enemy.id),start:r.start,end:r.end,members};
+  return {warId,faction,opponent:enemy.id,opponentName:String(enemy.name??enemy.id),start:r.start,end:r.end,members,rewards:Array.isArray(ours.rewards?.items)&&ours.rewards.items.every(x=>Number.isSafeInteger(x.id)&&x.id>0&&Number.isSafeInteger(x.quantity)&&x.quantity>0&&typeof x.name==="string")?ours.rewards.items:null};
  }
  function windows(war){
   const jobs=[];
@@ -45,7 +46,7 @@ const tornWarSettlement=(()=>{
    const rows=completed.filter(x=>x.kind===kind).sort((a,b)=>a.from-b.from);
    let cursor=from,valid=true;
    for(const r of rows){if(r.from!==cursor||r.to<r.from||r.to>to){valid=false;break;}cursor=r.to+1;}
-   out[kind]={covered:cursor-from,total:to-from+1,complete:valid&&cursor===to+1};
+   out[kind]={covered:cursor-from,total:Math.max(0,to-from+1),complete:valid&&cursor===to+1};
   }
   return out;
  }
@@ -78,7 +79,7 @@ const tornWarSettlement=(()=>{
   return summary.members.filter(m=>m.reportedHits!==null&&m.reportedHits!==m.hits).map(m=>({id:m.id,name:m.name,report:m.reportedHits,calculated:m.hits}));
  }
  function page(job,payload){
-  const rows=payload?.[job.kind==="attacks"?"attacks":"news"];
+  const rows=payload?.[job.kind==="attacks"?"attacks":job.kind==="chains"?"chains":"news"];
   if(!Array.isArray(rows)||rows.length>100||!payload._metadata||!payload._metadata.links||!Object.hasOwn(payload._metadata.links,"next"))throw Error("Unexpected "+job.kind+" page/metadata");
   const next=payload._metadata.links.next;if(next!==null&&typeof next!=="string")throw Error("Invalid pagination metadata");
   if(rows.length===100||next){
@@ -86,16 +87,16 @@ const tornWarSettlement=(()=>{
    const mid=Math.floor((job.from+job.to)/2);
    return {rows:[],split:[{...job,to:mid},{...job,from:mid+1}]};
   }
-  for(const x of rows){const time=job.kind==="attacks"?x?.ended:x?.timestamp;if(!Number.isSafeInteger(time)||time<job.from||time>job.to||x?.id===null||x?.id===undefined||!String(x.id).trim())throw Error("Unexpected record identity or time window.");}
+  for(const x of rows){const time=job.kind==="attacks"?x?.ended:job.kind==="chains"?x?.end:x?.timestamp;if(!Number.isSafeInteger(time)||time<job.from||time>job.to||x?.id===null||x?.id===undefined||!String(x.id).trim())throw Error("Unexpected record identity or time window.");}
   return {rows,split:[]};
  }
  const outcomes=new Set(["Attacked","Mugged","Hospitalized","Arrested","Looted","Stalemate","Escape","Timeout","Special","Bounty","Assist","Interrupted","None","Lost"]);
  function summarize(war,attacks,news,roster=[]){
-  const members=new Map(war.members.map(x=>[x.id,{...x,hits:0,respect:0,xanax:0,losses:0}]));
-  const names=new Map(),issues=[],seen=new Map();
+  const members=new Map(war.members.map(x=>[x.id,{...x,hits:0,assists:0,respect:0,xanax:0,losses:0,attempts:0}]));
+  const names=new Map(),issues=[],seen=new Map(),unassigned=new Map();let maxChain=0;
   const putName=(id,name)=>{const k=String(name).trim().toLowerCase();if(!names.has(k))names.set(k,new Set());names.get(k).add(id);};
   for(const x of [...war.members,...roster])if(Number.isSafeInteger(x.id)&&x.id>0&&x.name)putName(x.id,x.name);
-  const get=(id,name)=>{if(!members.has(id))members.set(id,{id,name,reportedHits:null,reportedScore:null,hits:0,respect:0,xanax:0,losses:0});return members.get(id);};
+  const get=(id,name)=>{if(!members.has(id))members.set(id,{id,name,reportedHits:null,reportedScore:null,hits:0,assists:0,respect:0,xanax:0,losses:0,attempts:0});return members.get(id);};
   for(const x of attacks){
    const k=String(x.id),signature=JSON.stringify(x);if(seen.has(k)){if(seen.get(k)!==signature)issues.push("Conflicting attack ID "+k);continue;}seen.set(k,signature);
    if(!Number.isSafeInteger(x.ended)){issues.push("Missing attack end time "+k);continue;}
@@ -104,7 +105,9 @@ const tornWarSettlement=(()=>{
    if(x.attacker?.faction?.id!==war.faction){if(!x.attacker)issues.push("Unidentified outgoing war attack "+k);continue;}
    const id=x.attacker.id;if(!Number.isSafeInteger(id)||id<=0||!outcomes.has(x.result)||!Number.isFinite(x.respect_gain)||x.respect_gain<0){issues.push("Unresolved war attack "+k);continue;}
    const m=get(id,String(x.attacker.name??id));putName(id,m.name);
+   m.attempts++;if(Number.isSafeInteger(x.chain)&&x.chain>0)maxChain=Math.max(maxChain,x.chain);
    if(x.result==="Lost"){m.losses++;continue;}
+   if(x.result==="Assist"&&x.is_interrupted!==true){m.assists++;m.respect+=x.respect_gain;continue;}
    // User requested non-loss attacks. Assist/interrupted/None are not finished hits.
    if(["Assist","Interrupted","None"].includes(x.result)||x.is_interrupted===true){issues.push("Review non-finished attack "+k+" ("+x.result+")");continue;}
    m.hits++;m.respect+=x.respect_gain;
@@ -118,10 +121,30 @@ const tornWarSettlement=(()=>{
    if(!match){if(/\bXanax\b/i.test(text)&&/\bused\b/i.test(text))issues.push("Review Xanax wording: "+text.slice(0,200));continue;}
    totalXanax++;
    const ids=names.get(match[1].trim().toLowerCase());
-   if(ids?.size!==1){unassignedXanax++;issues.push("Unassigned Xanax: "+match[1]);continue;}
+   if(ids?.size!==1){unassignedXanax++;issues.push("Unassigned Xanax: "+match[1]);const name=match[1].trim(),k=name.toLowerCase(),row=unassigned.get(k)??{id:null,name,hits:0,assists:0,losses:0,attempts:0,respect:0,xanax:0,reportedHits:null};row.xanax++;unassigned.set(k,row);continue;}
    const id=[...ids][0];get(id,match[1]).xanax++;
   }
-  return {members:[...members.values()].sort((a,b)=>b.hits-a.hits||a.id-b.id),totalXanax,unassignedXanax,issues};
+  return {members:[...members.values()].sort((a,b)=>b.hits-a.hits||a.id-b.id),unassigned:[...unassigned.values()],totalXanax,unassignedXanax,issues,maxChain};
+ }
+ function pay({gross,taxBps,adjustments,members}){
+  int(gross,"gross");int(taxBps,"tax");if(taxBps>10000)throw Error("Tax exceeds 100%");
+  let deductions=0;for(const a of adjustments){const amount=int(a.amount,"adjustment amount");if(amount&&(!String(a.to??"").trim()||!String(a.why??"").trim()))throw Error("Adjustment needs recipient and reason.");deductions=add(deductions,amount,"adjustments");}
+  if(deductions>gross)throw Error("Adjustments exceed gross.");
+  const net=gross-deductions,cut=Number(BigInt(net)*BigInt(taxBps)/10000n),pool=net-cut;
+  const weights=members.map(x=>({id:String(positive(x.id,"member ID")),weight:int(x.hits,"eligible hits")}));
+  const totalHits=weights.reduce((n,x)=>add(n,x.weight,"hits"),0);
+  const amounts=tornFactionManagementModel.allocate(pool,weights);
+  return {net,cut,pool,deductions,totalHits,perHit:totalHits?pool/totalHits:null,members:members.map((x,i)=>({...x,payout:amounts[i].amount}))};
+ }
+ function marketPrice(payload,id){
+  const raw=payload?.items??payload?.data?.items??payload?.payload?.items;
+  const rows=Array.isArray(raw)?raw:Object.entries(raw??{}).map(([id,x])=>({...x,id:x.id??id}));
+  const item=rows.find(x=>Number(x.id)===id),v=item?.market_value??item?.value?.market_price??item?.value?.market_value??item?.market_price;
+  return Number.isSafeInteger(v)&&v>0?v:null;
+ }
+ function cacheValue(rewards,catalog){
+  if(!Array.isArray(rewards))return null;let sum=0;
+  for(const x of rewards.filter(x=>/\bCache$/i.test(x.name))){const price=marketPrice(catalog,x.id);if(price===null)return null;sum=add(sum,mul(x.quantity,price,"cache value"),"cache total");}return sum;
  }
  function calculate({gross,taxBps,adjustments,members,stock,unitPrice,budgets}){
   int(gross,"gross");int(taxBps,"tax");if(taxBps>10000)throw Error("Tax exceeds 100%");
@@ -149,6 +172,6 @@ const tornWarSettlement=(()=>{
   if(allocated>available)throw Error("Budget allocations exceed remaining faction funds.");
   return {gross,deductions,net,cut,pool,totalHits,perHit:totalHits?pool/totalHits:0,needed,restock,available,allocations,reserve:available-allocated,members:paid};
  }
- return {history,report,windows,coverage,stockSnapshot,localXanax,reportDiscrepancies,page,summarize,calculate};
+ return {history,report,windows,coverage,stockSnapshot,localXanax,reportDiscrepancies,page,summarize,calculate,pay,marketPrice,cacheValue};
 })();
 if(typeof module!=="undefined")module.exports=tornWarSettlement;
