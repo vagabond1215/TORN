@@ -4,10 +4,16 @@ const tornFactionMoneyHistory=(()=>{
  const dollars=s=>{const n=Number(s.replaceAll(",",""));return Number.isSafeInteger(n)?n:null;};
  function transaction(row){
   const t=String(row.text??"").replace(/\s+/g," ").trim();
-  let x=t.match(/^(.+?) (increased|decreased) (.+?)['’]s (.+?) money balance by \$([\d,]+) from (-?\$[\d,]+|\$-?[\d,]+) to (-?\$[\d,]+|\$-?[\d,]+)(?: as (.+?))?\.?$/i);
+  let x=t.match(/^(.+?) (increased|decreased) (.+?)['’]s(?: (.+?))? money balance by \$([\d,]+) from (-?\$[\d,]+|\$-?[\d,]+) to (-?\$[\d,]+|\$-?[\d,]+)(?: as (.+?))?\.?$/i);
   if(x){
    const amount=dollars(x[5]),before=dollars(x[6].replace("$","")),after=dollars(x[7].replace("$","")),sign=x[2].toLowerCase()==="increased"?1:-1;
-   if(amount!==null&&before!==null&&after!==null&&BigInt(after)-BigInt(before)===BigInt(sign)*BigInt(amount))return {...row,kind:"Balance adjustment",member:x[3],actor:x[1],amount,memberDelta:sign*amount,factionDelta:-sign*amount,before,after,detail:x[8]??""};
+   if(amount!==null&&before!==null&&after!==null&&BigInt(after)-BigInt(before)===BigInt(sign)*BigInt(amount)){
+    const detail=x[8]??"";
+    // Only explicit crime-share wording identifies an OC payout; bare adjustments
+    // can be transfers, corrections or other management actions.
+    const oc=sign===1&&/^their \d+(?:\.\d+)?% cut for their role as .+? in the faction['’]s .+? scenario(?:\s*\[view\])?\.?$/i.test(detail);
+    return {...row,kind:oc?"OC payout":"Balance adjustment",member:x[3],actor:x[1],amount,memberDelta:sign*amount,factionDelta:-sign*amount,before,after,detail};
+   }
   }
   x=t.match(/^(.+?) was given \$([\d,]+) by (.+?)[.!]?$/i);
   if(x&&dollars(x[2])!==null)return {...row,kind:"Money given / withdrawal",member:x[1],actor:x[3],amount:dollars(x[2]),memberDelta:null,cashDelta:-dollars(x[2]),factionDelta:null,before:null,after:null};
