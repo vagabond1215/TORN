@@ -138,24 +138,12 @@ const tornWarSettlementUi=(()=>{
  }
  function selector(){return '<div class="war-inline"><label class="war-select-label">War<select data-war-history-select '+(busy?"disabled":"")+'><option value="" '+(!selected?"selected":"")+'>Select ranked war</option>'+(history??[]).map(x=>'<option value="'+x.id+'" '+(String(x.id)===selected?"selected":"")+'>'+esc((x.end===null?x.result:new Date(x.end*1000).toISOString().slice(0,10)+" · "+x.result)+" · "+x.opponentName+(x.local?" · local news":" · #"+x.id))+'</option>').join("")+'</select></label><button type="button" data-war-fast>'+ (fast?"Stop fast fetch":"Fetch war logs")+'</button></div>';}
  const stat=(label,v)=>'<div><small>'+esc(label)+'</small><strong>'+esc(v)+'</strong></div>';
- function battleStats(o){
-  const c=chosen(),sum=k=>(k==="hits"?o?.knownHits:o?.knownAttacks)?o.rows.reduce((n,x)=>n+(x[k]??0),0):null;
-  const participants=o?.knownHits?o.rows.filter(x=>x.attempts>0||x.reportedHits>0).length:null;
-  const cm=new Map(chains.map(x=>[String(x.id),x])),count=war&&!chainFailed&&jobs.every(x=>x.kind!=="chains")&&done.some(x=>x.kind==="chains")?cm.size:null;
-  const max=count===null?null:Math.max(o?.s.maxChain??0,...[...cm.values()].map(x=>Number.isSafeInteger(x.chain)?x.chain:0));
-  const observedChains=c&&mainLocal?.capturedAt?M.logChains({...c,end:c.end??Math.floor(Date.now()/1000)},mainLocal.rows):null;
-  return stat(o?.official?"War hits (report)":"War hits (observed)",fmt(sum("hits")))+stat("Participants",fmt(participants))+stat(count===null&&observedChains?"Chains (observed)":"Chains ended",fmt(count??(observedChains?.count||null)))+stat(max===null&&observedChains?"Max chain (observed)":"Max chain",fmt(max??(observedChains?.max||null)))+stat("Respect gained",fmt(sum("respect")))+stat("Assists",fmt(sum("assists")))+stat("Energy used (est.)",fmt(sum("attempts")===null?null:sum("attempts")*25));
- }
  function values(){
-  const o=observed(),cache=war&&!war.provisional?M.cacheValue(war.rewards,tornGuideApi.state?.data?.itemCatalog):null,x=o?.totalXanax??null,price=o?.price??null;
-  return '<div class="war-values war-summary-values" aria-label="War summary"><div class="war-summary-row war-summary-finance">'+stat("Xanax used",fmt(x)+(o?.useLocal?" (observed)":""))+stat(draft().xanaxBasis?.end===chosen()?.end&&draft().xanaxBasis?"Xanax MV · saved":"Xanax MV · current",money(x!==null&&price!==null?x*price:null))+stat("Cache MV · war end",money(selectedMarket()?.value??null))+stat("Cache MV · current estimate",money(cache))+'</div><div class="war-summary-row war-summary-combat">'+battleStats(o)+'</div></div>';
+  const o=observed(),saved=selectedMarket(),cache=war&&!war.provisional?M.cacheValue(war.rewards,tornGuideApi.state?.data?.itemCatalog):null,x=o?.totalXanax??null,price=o?.price??null;
+  const hits=o?.knownHits?o.rows.reduce((n,r)=>n+(r.hits??0),0):null;
+  const label=saved?"Cache MV · saved":"Cache MV · current estimate";
+  return '<div class="war-values war-payout-summary" aria-label="Payout summary">'+stat("Xanax used",fmt(x)+(o?.useLocal?" (observed)":""))+stat(draft().xanaxBasis?.end===chosen()?.end&&draft().xanaxBasis?"Xanax MV · saved":"Xanax MV · current",money(x!==null&&price!==null?x*price:null))+stat(label,money(saved?.value??cache))+stat(o?.official?"War hits (report)":"War hits (observed)",fmt(hits))+'</div>';
  }
- const adjTotal=()=>draft().adjustments.reduce((n,x)=>n+(Number(x.amount)||0),0);
- function recipient(i,value){
-  const choices=M.adjustmentRecipients(roster()),valid=choices.some(x=>String(x.id)===String(value));
-  return '<select data-war-adjust="'+i+':to" aria-label="Adjustment recipient" '+(!choices.length?'disabled':'')+'><option value="" '+(!value?"selected":"")+'>'+(!choices.length?"Roster unavailable":"Select faction member")+'</option>'+(value&&!valid?'<option value="'+esc(value)+'" selected disabled>Invalid member ['+esc(value)+']</option>':'')+choices.map(x=>'<option value="'+x.id+'" '+(String(x.id)===String(value)?"selected":"")+'>'+esc(x.name+" ["+x.id+"]")+'</option>').join("")+'</select>';
- }
- const flowValue=(label,value,cls="",tip="")=>'<div class="war-flow-value '+cls+'"'+(tip?' title="'+esc(tip)+'"':'')+'><small>'+esc(label)+'</small><strong>'+esc(value)+'</strong></div>';
  const op=s=>'<span class="war-flow-op" aria-hidden="true">'+esc(s)+'</span>';
  const equation=(...parts)=>'<div class="war-flow-equation">'+parts.join("")+'</div>';
  function saleBreakdown(gross,sample){return M.saleComparison(gross,sample);}
@@ -418,5 +406,5 @@ const tornWarSettlementUi=(()=>{
   if(fast){fast=false;paintSelect();}
  }
  window.addEventListener("torn-guide-payout-verification",()=>{if(mounted())paint();});
- return {render,wire,sync,tick,formatSale,parseSale,payoutUrl,payoutShortcut,saleBreakdown,flowData,payoutFlow,battleStats};
+ return {render,wire,sync,tick,formatSale,parseSale,payoutUrl,payoutShortcut,saleBreakdown,flowData,payoutFlow};
 })();

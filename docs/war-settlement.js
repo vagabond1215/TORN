@@ -181,6 +181,19 @@ const tornWarSettlement=(()=>{
   return {members:[...members.values()].sort((a,b)=>b.hits-a.hits||a.id-b.id),unassigned:[...unassigned.values()],totalXanax,unassignedXanax,issues,maxChain};
  }
  // Resolve adjustment recipients against a current, verified own-faction roster.
+ function combatSummary(war,attacks=[],chains=[],done=[],mainNews=[],official=false){
+  const summary=summarize(war,attacks,[]);
+  const rows=settlementRows(summary.members,official),attacksComplete=coverage(war,done).attacks.complete;
+  const knownAttacks=attacksComplete||attacks.length>0;
+  const unique=new Map(chains.map(x=>[String(x.id),x]));
+  const chainComplete=coverage(war,done.map(x=>({...x,kind:x.kind==="chains"?"attacks":"ignore"}))).attacks.complete;
+  const logged=logChains(war,mainNews);
+  // News and API may describe the same chains. Never add their counts.
+  const count=chainComplete?unique.size:Math.max(unique.size,logged.count)||null;
+  const max=Math.max(summary.maxChain,logged.max,...[...unique.values()].map(x=>Number.isSafeInteger(x.chain)?x.chain:0));
+  const sum=k=>rows.reduce((n,x)=>n+(x[k]??0),0);
+  return {hits:official||knownAttacks?sum("hits"):null,participants:official||knownAttacks?rows.filter(x=>x.attempts>0||x.reportedHits>0).length:null,chains:count,maxChain:chainComplete||max>0?max:null,respect:knownAttacks?sum("respect"):null,assists:knownAttacks?sum("assists"):null,energy:knownAttacks?sum("attempts")*25:null,official,attacksComplete,chainComplete,knownAttacks};
+ }
  function adjustmentRecipients(rows){
   const ids=new Map(),duplicates=new Set();
   for(const x of Array.isArray(rows)?rows:[]){
@@ -292,6 +305,6 @@ const tornWarSettlement=(()=>{
   if(allocated>available)throw Error("Budget allocations exceed remaining faction funds.");
   return {gross,deductions,net,cut,pool,totalHits,perHit:totalHits?pool/totalHits:0,needed,restock,available,allocations,reserve:available-allocated,members:paid};
  }
- return {history,logHistory,matchHistory,logChains,report,windows,coverage,stockSnapshot,localXanax,reportDiscrepancies,settlementRows,page,summarize,calculate,pay,memberEconomics,marketPrice,cacheValue,usageProfit,allocateProfit,allocateWithGeneral,endMarketSample,saleComparison,adjustmentRecipients,validateAdjustments};
+ return {history,logHistory,matchHistory,logChains,combatSummary,report,windows,coverage,stockSnapshot,localXanax,reportDiscrepancies,settlementRows,page,summarize,calculate,pay,memberEconomics,marketPrice,cacheValue,usageProfit,allocateProfit,allocateWithGeneral,endMarketSample,saleComparison,adjustmentRecipients,validateAdjustments};
 })();
 if(typeof module!=="undefined")module.exports=tornWarSettlement;
