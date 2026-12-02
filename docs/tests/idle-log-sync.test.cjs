@@ -18,6 +18,14 @@ assert.equal(api.fastWarEligible(now,Array.from({length:25},()=>attempt(now-2000
 assert.equal(api.fastWarEligible(now,[attempt(now-60000)]),true);
 assert.equal(api.fastWarEligible(now,[attempt(now-1000,"passive")]),false);
 assert.equal(api.attemptBudget([attempt(now+1),attempt(now-60000),attempt(now-10,"normal")],now).length,1);
+assert.equal(api.factionPassiveEligible(now,[]),true);
+assert.equal(api.factionPassiveEligible(now,[attempt(now-11999,"faction")]),false);
+assert.equal(api.factionPassiveEligible(now,[attempt(now-12000,"faction")]),true);
+assert.equal(api.factionPassiveEligible(now,Array.from({length:5},(_,i)=>attempt(now-12000*(i+1)+1,"faction"))),false);
+assert.equal(api.factionPassiveEligible(now,Array.from({length:25},()=>attempt(now-30000,"normal"))),false);
+assert.equal(api.factionPassiveEligible(now,[attempt(now-4000,"war")]),false);
+assert.equal(api.fastWarEligible(now,[attempt(now-4000,"faction")]),true);
+assert.equal(api.fastWarEligible(now,[attempt(now-3999,"faction")]),false);
 const mod=new Function("tornGuideApi","window","document",read("log-guide.js")+"\nreturn tornLogGuide;")({},win,doc);
 const row=(id,at=now)=>({id,timestamp:at/1000,details:{id:123,title:"Used item",category:"Drug"},data:{quantity:1,api_key:"not retained",secret:"not retained"},params:{key:"not retained"}});
 const decode=(rows,cursor)=>mod.decodeApiPage({log:rows,_metadata:{nanostamp:cursor}},now);

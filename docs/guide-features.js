@@ -226,27 +226,32 @@ const tornGuideApi=(()=>{
   // Normal foreground calls are never rejected by the historical budget.
   // Counts cover cooperating Guide tabs with a known connected account, not external apps.
   function attemptBudget(raw,at){
-    const list=Array.isArray(raw)?raw.filter(x=>Number.isSafeInteger(x?.at)&&x.at>at-60000&&x.at<=at&&["normal","passive","war"].includes(x.mode)):[];
+    const list=Array.isArray(raw)?raw.filter(x=>Number.isSafeInteger(x?.at)&&x.at>at-60000&&x.at<=at&&["normal","passive","faction","war"].includes(x.mode)):[];
     return list.sort((a,b)=>a.at-b.at);
   }
   function fastWarEligible(at,list){
     const recent=attemptBudget(list,at),historical=recent.filter(x=>x.mode!=="normal"),last=historical.at(-1);
     return recent.length<25&&historical.length<15&&(!last||at-last.at>=4000);
   }
+  function factionPassiveEligible(at,list){
+    const recent=attemptBudget(list,at),historical=recent.filter(x=>x.mode!=="normal"),last=historical.at(-1);
+    return recent.length<25&&historical.length<15&&recent.filter(x=>x.mode==="faction").length<5&&(!last||at-last.at>=12000);
+  }
   async function registerAttempt(owner,mode){
-    if(!Number.isSafeInteger(owner)||owner<=0||typeof navigator==="undefined"||!navigator.locks?.request){if(mode==="war")throw Object.assign(Error("Safe shared API budget unavailable."),{warWait:true});return;}
+    if(!Number.isSafeInteger(owner)||owner<=0||typeof navigator==="undefined"||!navigator.locks?.request){if(mode==="war"||mode==="faction")throw Object.assign(Error("Safe shared API budget unavailable."),{warWait:true});return;}
     const k="torn-city-guide:api-attempts:"+owner;
     try{await navigator.locks.request("torn-guide-api-attempts:"+owner,{},()=>{
       const at=now(),raw=localStorage.getItem(k);let parsed;
-      try{parsed=JSON.parse(raw??"[]");}catch{if(mode==="war")throw Object.assign(Error("Shared API budget unreadable."),{warWait:true});parsed=[];}
-      if(!Array.isArray(parsed)&&mode==="war")throw Object.assign(Error("Shared API budget unreadable."),{warWait:true});
+      try{parsed=JSON.parse(raw??"[]");}catch{if(mode==="war"||mode==="faction")throw Object.assign(Error("Shared API budget unreadable."),{warWait:true});parsed=[];}
+      if(!Array.isArray(parsed)&&(mode==="war"||mode==="faction"))throw Object.assign(Error("Shared API budget unreadable."),{warWait:true});
       const list=attemptBudget(parsed,at);
       if(mode==="war"&&!fastWarEligible(at,list))throw Object.assign(Error("Fast war collection waiting for shared rolling budget."),{warWait:true});
+      if(mode==="faction"&&!factionPassiveEligible(at,list))throw Object.assign(Error("Faction log collection waiting for shared rolling budget."),{warWait:true});
       list.push({at,mode});localStorage.setItem(k,JSON.stringify(list));
-      if(mode==="war"){localStorage.setItem("torn-city-guide:idle-log-at:"+owner,String(at));idleLastStart=at;}
-    });}catch(e){if(mode==="war")throw Object.assign(Error(e.message??"Shared API budget unavailable."),{warWait:true});}
+      if(mode==="war"||mode==="faction"){localStorage.setItem("torn-city-guide:idle-log-at:"+owner,String(at));idleLastStart=at;}
+    });}catch(e){if(mode==="war"||mode==="faction")throw Object.assign(Error(e.message??"Shared API budget unavailable."),{warWait:true});}
   }
-  async function request(path,key,{idle=false,fastWar=false}={}){
+  async function request(path,key,{idle=false,fastWar=false,factionPassive=false}={}){
     // Abort a background fetch immediately when an interactive request arrives.
     // Record attempts before transport, including requests which subsequently fail.
     const owner=key===secret?state.identity?.id:null;
@@ -257,7 +262,7 @@ const tornGuideApi=(()=>{
     let timedOut=false;
     const timeout=setTimeout(()=>{timedOut=true;controller.abort();},15000);
     try{
-      if(fastWar||Number.isSafeInteger(owner))await registerAttempt(owner,fastWar?"war":idle?"passive":"normal");
+      if(fastWar||factionPassive||Number.isSafeInteger(owner))await registerAttempt(owner,fastWar?"war":factionPassive?"faction":idle?"passive":"normal");
       const response=await fetch("https://api.torn.com/v2/"+path,{
         method:"GET",headers:{Authorization:"ApiKey "+key,Accept:"application/json"},
         credentials:"omit",cache:"no-store",referrerPolicy:"no-referrer",signal:controller.signal
@@ -282,7 +287,7 @@ const tornGuideApi=(()=>{
       throw error;
     }finally{clearTimeout(timeout);activeRequests--;lastApiEnd=now();if(!idle)lastForegroundEnd=lastApiEnd;if(idleAbort===controller)idleAbort=null;}
   }
-  // At most one idle attempt per minute across cooperating Guide tabs. No
+  // Ordinary idle: one/min; faction page: five/min; explicit war: fifteen/min, shared. No
   // foreground request waits for this worker. Never follow a response URL.
   // Nonsecret, connection-bound capability; restored identity is not verified.
   function idleLogSession(){
@@ -300,7 +305,8 @@ const tornGuideApi=(()=>{
     if(!allowed())return {status:"changed"};
     if(cursor!==null&&(typeof cursor!=="string"||!/^\d{1,30}$/.test(cursor)))return {status:"stopped",reason:"Invalid pagination cursor"};
     if(typeof document==="undefined"||document.visibilityState!=="visible")return {status:"busy"};
-    const eligible=()=>idleEligible(now(),activeRequests,lastApiEnd,idleLastStart,!!(inFlight||queued||state.loading||idleAbort),idleBlockedUntil);
+    const factionFast=!!factionJob&&routeName()==="faction";
+    const eligible=()=>factionFast?routeName()==="faction"&&!activeRequests&&!inFlight&&!queued&&!state.loading&&!idleAbort&&now()>=idleBlockedUntil&&now()-lastForegroundEnd>=15000&&now()-idleLastStart>=12000:idleEligible(now(),activeRequests,lastApiEnd,idleLastStart,!!(inFlight||queued||state.loading||idleAbort),idleBlockedUntil);
     const current=()=>epoch===accountEpoch&&secret===key&&state.identity?.id===id&&allowed();
     if(authorization?.verifyOnly&&idleVerifiedEpoch===accountEpoch)return {status:"verified"};
     if(!eligible())return {status:"busy"};
@@ -312,13 +318,13 @@ const tornGuideApi=(()=>{
       const storageKey="torn-city-guide:idle-log-at:"+id;
       try{
         const last=Number(localStorage.getItem(storageKey))||0;
-        if(now()-last<60000)return {status:"busy"};
-        localStorage.setItem(storageKey,String(now()));
+        if(now()-last<(factionFast?12000:60000))return {status:"busy"};
+        if(!factionFast)localStorage.setItem(storageKey,String(now()));
       }catch{return {status:"stopped",reason:"Safe request coordination storage unavailable"};}
-      idleLastStart=now();
+      if(!factionFast)idleLastStart=now();
       try{
         if(idleVerifiedEpoch!==accountEpoch){
-          const result=await request("user/basic",key,{idle:true});
+          const result=await request("user/basic",key,{idle:true,factionPassive:factionFast});
           if(!current())return {status:"changed"};
           if(result?.profile?.id!==id)return {status:"stopped",reason:"Account identity verification failed"};
           idleVerifiedEpoch=accountEpoch;return {status:"verified"};
@@ -326,7 +332,7 @@ const tornGuideApi=(()=>{
         if(authorization?.verifyOnly)return {status:"verified"};
         if(!current())return {status:"changed"};
         const path=factionJob?"faction/news?cat="+factionJob.category+"&limit=100&sort=DESC&striptags=true":"user/log?limit=100"+(cursor===null?"":"&nanostamp="+cursor);
-        const payload=await request(path,key,{idle:true});
+        const payload=await request(path,key,{idle:true,factionPassive:factionFast});
         return current()?{status:"ok",payload}:{status:"changed"};
       }catch(error){
         if(!current())return {status:"changed"};
@@ -335,7 +341,7 @@ const tornGuideApi=(()=>{
           return {status:"stopped",reason:factionJob?"API key cannot read this faction news category.":"API key cannot read logs. Verify its permissions before resuming."};
         }
         if(error.tornCode===14)return {status:"stopped",reason:"Torn daily read limit reached; resume after reset."};
-        if(error.interrupted)return {status:"busy"};
+        if(error.interrupted||error.warWait)return {status:"busy"};
         idleBlockedUntil=Math.max(idleBlockedUntil,now()+10*mins);
         return {status:"backoff",reason:"API unavailable or rate limited; retry after 10 minutes."};
       }
@@ -870,7 +876,7 @@ const tornGuideApi=(()=>{
   }
   return {state,connect,refresh,loadPage,loadInventory,acceptLocalSnapshot,gearUid,readGear,loadGear,checkGearDaily,readRwMarket,loadRwMarket,readPassiveRwMarket,acceptRwSnapshot,passiveRwReport,readCrimeProgress,loadCrimeProgress,refreshCrimeProgress,crimeVersion,
     disconnect,restore,setRemember,isRemembering:()=>remember,
-    isConnected:()=>Boolean(secret),warSettlementRead,attemptBudget,fastWarEligible,factionAccess,checkFactionAccess,autoFactionAccess,validFactionDecision,verifyBackupOwner,refreshOnResume,idleLogSession,idleLogPage,idleEligible,cancelIdleLog:()=>idleAbort?.abort(),inventoryTypes,routeName,TTL,ROUTES};
+    isConnected:()=>Boolean(secret),warSettlementRead,attemptBudget,fastWarEligible,factionPassiveEligible,factionAccess,checkFactionAccess,autoFactionAccess,validFactionDecision,verifyBackupOwner,refreshOnResume,idleLogSession,idleLogPage,idleEligible,cancelIdleLog:()=>idleAbort?.abort(),inventoryTypes,routeName,TTL,ROUTES};
 })();
 
 const guideSteps = [
