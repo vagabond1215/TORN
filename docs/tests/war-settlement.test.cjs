@@ -44,6 +44,15 @@ assert.equal(local.total,4);assert.equal(local.prep,2);assert.equal(local.active
 assert.equal(w.localXanax(war,{rows:[]}).spans,false);
 assert.equal(w.localXanax(war,{rows:Array.from({length:2000},()=>({at:1100000000,text:"other"}))}).atCap,true);
 const input={gross:100000000,taxBps:2000,adjustments:[{to:"Alice",why:"Cache selling fee",amount:5000000}],members:[{id:10,hits:3},{id:20,hits:1}],stock:240,unitPrice:800000,budgets:[{id:"a",name:"Medical",mode:"percent",value:5000},{id:"b",name:"Events",mode:"flat",value:1000000}]};
+const roster=[{id:10,name:"Alice"},{id:20,name:"Bob"}];
+assert.equal(w.adjustmentRecipients(roster).length,2);
+assert.equal(w.validateAdjustments([{to:"20",amount:"100",why:"Sale fee"}],roster)[0].recipientId,20);
+assert.equal(w.validateAdjustments([{to:"",amount:"0",why:""}],roster)[0].amount,0);
+assert.throws(()=>w.validateAdjustments([{to:"Alice",amount:100,why:"Sale fee"}],roster),/verified faction member/);
+assert.throws(()=>w.validateAdjustments([{to:"99",amount:100,why:"Sale fee"}],roster),/verified faction member/);
+assert.throws(()=>w.validateAdjustments([{to:"10",amount:100,why:""}],roster),/reason/);
+assert.throws(()=>w.validateAdjustments([{to:"10",amount:100,why:"Fee"}],[]),/verified faction member/);
+assert.equal(w.adjustmentRecipients([...roster,{id:10,name:"Other"}]).length,1);
 const simple=w.pay(input);assert.equal(simple.pool,76000000);assert.equal(simple.perHit,19000000);assert.equal(simple.members[0].payout,57000000);
 assert.equal(w.pay({...input,adjustments:[{amount:0,to:"",why:""}]}).deductions,0);
 const prices={items:[{id:206,value:{market_price:830000}},{id:100,market_value:10000000}]};

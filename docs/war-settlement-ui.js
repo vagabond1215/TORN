@@ -6,13 +6,13 @@ const tornWarSettlementUi=(()=>{
  const date=x=>new Date(x*1000).toISOString().slice(0,16).replace("T"," ")+" TCT";
  const field=(attr,value,placeholder="",type="number")=>'<input '+attr+' type="'+type+'" '+(type==="number"?'min="0" step="any" ':'')+'value="'+esc(value)+'" placeholder="'+esc(placeholder)+'">';
  const table=(heads,rows,cls="")=>'<div class="faction-table-scroll"><table class="faction-table '+cls+'"><thead><tr>'+heads.map(h=>'<th>'+esc(h)+'</th>').join("")+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(v=>'<td>'+v+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>';
- let scope=null,seq=0,history=null,apiHistory=null,mainLocal=null,selected="",war=null,jobs=[],done=[],attacks=[],news=[],chains=[],chainFailed=false,local=null,request=null,requestSeq=0,localNext=0,next=0,busy=false,paused=false,status="",historyFailed=false,drafts=new Map(),detailsOpen=false;
+ let scope=null,seq=0,history=null,apiHistory=null,mainLocal=null,selected="",war=null,jobs=[],done=[],attacks=[],news=[],chains=[],chainFailed=false,local=null,request=null,requestSeq=0,localNext=0,next=0,busy=false,paused=false,status="",historyFailed=false,fast=false,drafts=new Map(),detailsOpen=false;
  const fresh=()=>({sale:"",gross:null,tax:"20",adjustments:[],stock:"",price:"",budgets:["Events","Medical","Armory","Misc"].map(name=>({name,mode:"percent",value:"0"}))});
  function draft(){if(!drafts.has(selected))drafts.set(selected,fresh());return drafts.get(selected);}
  function clearData(){war=null;jobs=[];done=[];attacks=[];news=[];chains=[];chainFailed=false;paused=false;status="";next=0;}
  function sync(){
   const snap=tornGuideApi.factionAccess().snapshot,k=snap?JSON.stringify([snap.owner,snap.faction,snap.connection]):null;
-  if(scope!==k){scope=k;seq++;history=null;apiHistory=null;mainLocal=null;selected="";clearData();local=request=null;localNext=0;historyFailed=false;busy=false;drafts=new Map();detailsOpen=false;}
+  if(scope!==k){scope=k;seq++;history=null;apiHistory=null;mainLocal=null;selected="";clearData();local=request=null;localNext=0;historyFailed=false;fast=false;busy=false;drafts=new Map();detailsOpen=false;}
   return snap;
  }
  const mounted=()=>location.hash==="#faction-management"?document.querySelector("[data-war-workspace]"):null;
@@ -53,20 +53,26 @@ const tornWarSettlementUi=(()=>{
   const knownArmory=complete("armory")||useLocal||news.length>0;
   return {s,rows,evidence,useLocal,knownArmory,totalXanax:knownArmory?(useLocal?evidence.total:s.totalXanax):null,knownAttacks:complete("attacks")||attacks.length>0,ready:!!war&&!war.provisional&&complete("attacks"),price:M.marketPrice(tornGuideApi.state?.data?.itemCatalog,206)};
  }
+ function roster(){const a=tornGuideApi.factionAccess();return !a.stale&&Array.isArray(a.snapshot?.rows)?a.snapshot.rows:[];}
+ function adjustments(){return M.validateAdjustments(draft().adjustments,roster());}
  function payout(o){
-  const d=draft();if(!o?.ready||d.gross===null)return {result:null,error:""};
-  try{if(d.tax.trim()==="")throw Error("Enter tax rate.");return {result:M.pay({gross:d.gross,taxBps:Math.round(Number(d.tax)*100),adjustments:d.adjustments.map(a=>({...a,amount:Number(a.amount)})),members:o.rows.filter(x=>x.id!==null)}),error:""};}
+  const d=draft();try{adjustments();}catch(e){return {result:null,error:String(e.message??e)};}if(!o?.ready||d.gross===null)return {result:null,error:""};
+  try{if(d.tax.trim()==="")throw Error("Enter tax rate.");return {result:M.pay({gross:d.gross,taxBps:Math.round(Number(d.tax)*100),adjustments:adjustments(),members:o.rows.filter(x=>x.id!==null)}),error:""};}
   catch(e){return {result:null,error:String(e.message??e)};}
  }
- function selector(){return '<label class="war-select-label">War<select data-war-history-select '+(busy?"disabled":"")+'><option value="" '+(!selected?"selected":"")+'>Select ranked war</option>'+(history??[]).map(x=>'<option value="'+x.id+'" '+(String(x.id)===selected?"selected":"")+'>'+esc((x.end===null?x.result:new Date(x.end*1000).toISOString().slice(0,10)+" · "+x.result)+" · "+x.opponentName+(x.local?" · local news":" · #"+x.id))+'</option>').join("")+'</select></label>';}
+ function selector(){return '<div class="war-inline"><label class="war-select-label">War<select data-war-history-select '+(busy?"disabled":"")+'><option value="" '+(!selected?"selected":"")+'>Select ranked war</option>'+(history??[]).map(x=>'<option value="'+x.id+'" '+(String(x.id)===selected?"selected":"")+'>'+esc((x.end===null?x.result:new Date(x.end*1000).toISOString().slice(0,10)+" · "+x.result)+" · "+x.opponentName+(x.local?" · local news":" · #"+x.id))+'</option>').join("")+'</select></label><button type="button" data-war-fast>'+ (fast?"Stop fast fetch":"Fetch war logs")+'</button></div>';}
  const stat=(label,v)=>'<div><small>'+esc(label)+'</small><strong>'+esc(v)+'</strong></div>';
  function values(){
   const o=observed(),cache=war&&!war.provisional?M.cacheValue(war.rewards,tornGuideApi.state?.data?.itemCatalog):null,x=o?.totalXanax??null,price=o?.price??null;
   return '<div class="war-values">'+stat("Xanax used",fmt(x)+(o?.useLocal?" (observed)":""))+stat("Xanax MV · current",money(x!==null&&price!==null?x*price:null))+stat("Cache MV · war end","—")+stat("Cache MV · current estimate",money(cache))+'</div>';
  }
  const adjTotal=()=>draft().adjustments.reduce((n,x)=>n+(Number(x.amount)||0),0);
+ function recipient(i,value){
+  const choices=M.adjustmentRecipients(roster()),valid=choices.some(x=>String(x.id)===String(value));
+  return '<select data-war-adjust="'+i+':to" aria-label="Adjustment recipient" '+(!choices.length?'disabled':'')+'><option value="" '+(!value?"selected":"")+'>'+(!choices.length?"Roster unavailable":"Select faction member")+'</option>'+(value&&!valid?'<option value="'+esc(value)+'" selected disabled>Invalid member ['+esc(value)+']</option>':'')+choices.map(x=>'<option value="'+x.id+'" '+(String(x.id)===String(value)?"selected":"")+'>'+esc(x.name+" ["+x.id+"]")+'</option>').join("")+'</select>';
+ }
  function financial(){
-  const d=draft(),rows=d.adjustments.map((a,i)=>[field('data-war-adjust="'+i+':to"',a.to,"Recipient","text"),field('data-war-adjust="'+i+':amount"',a.amount,"0"),field('data-war-adjust="'+i+':why"',a.why,"Reason","text"),'<button type="button" data-war-remove="'+i+'" aria-label="Remove adjustment">×</button>']);
+  const d=draft(),rows=d.adjustments.map((a,i)=>[recipient(i,a.to),field('data-war-adjust="'+i+':amount"',a.amount,"0"),field('data-war-adjust="'+i+':why"',a.why,"Reason","text"),'<button type="button" data-war-remove="'+i+'" aria-label="Remove adjustment">×</button>']);
   return '<div class="war-finance"><div class="war-inline"><label>Cache sale value'+field("data-war-sale",d.sale,"Torn dollars","text")+'</label><button type="button" data-war-set-sale>Set</button></div><div class="war-inline"><strong>Adjustments</strong><span data-war-adj-total>'+money(adjTotal())+'</span><button type="button" data-war-add>Add line item</button></div>'+(rows.length?table(["To","Amount","Reason",""],rows,"war-adjust-table"):"")+'<label class="war-tax">Tax rate (%)'+field("data-war-tax",d.tax)+'</label></div>';
  }
  function metrics(){
@@ -75,7 +81,7 @@ const tornWarSettlementUi=(()=>{
   const cm=new Map(chains.map(x=>[String(x.id),x])),count=war&&!chainFailed&&jobs.every(x=>x.kind!=="chains")&&done.some(x=>x.kind==="chains")?cm.size:null;
   const max=count===null?null:Math.max(o?.s.maxChain??0,...[...cm.values()].map(x=>Number.isSafeInteger(x.chain)?x.chain:0));
   const observedChains=c&&mainLocal?.capturedAt?M.logChains({...c,end:c.end??Math.floor(Date.now()/1000)},mainLocal.rows):null;
-  return '<div class="war-sale-note">'+(d.gross===null?"Sale value not set":"Sale value: "+money(d.gross))+' · Net: '+money(d.gross===null?null:d.gross-adjTotal())+'</div><div class="war-metrics">'+stat("War hits",fmt(sum("hits")))+stat("Participants",fmt(participants))+stat(count===null&&observedChains?"Chains (observed)":"Chains ended",fmt(count??(observedChains?.count||null)))+stat(max===null&&observedChains?"Max chain (observed)":"Max chain",fmt(max??(observedChains?.max||null)))+stat("Respect gained",fmt(sum("respect")))+stat("Assists",fmt(sum("assists")))+stat("Energy used (est.)",fmt(sum("attempts")===null?null:sum("attempts")*25))+stat("Pay per hit",money(p.result?.perHit??null))+'</div><small class="war-status" role="status">'+esc(p.error||status||(c?.local?"Local news dates · awaiting verified war report":c?.end===null?"Current war · provisional":!o?.ready?"Collecting war records…":"Draft · review before paying"))+'</small>';
+  return '<div class="war-sale-note">'+(d.gross===null?"Sale value not set":"Sale value: "+money(d.gross))+' · Net: '+money(d.gross===null?null:d.gross-adjTotal())+'</div><div class="war-metrics">'+stat("War hits",fmt(sum("hits")))+stat("Participants",fmt(participants))+stat(count===null&&observedChains?"Chains (observed)":"Chains ended",fmt(count??(observedChains?.count||null)))+stat(max===null&&observedChains?"Max chain (observed)":"Max chain",fmt(max??(observedChains?.max||null)))+stat("Respect gained",fmt(sum("respect")))+stat("Assists",fmt(sum("assists")))+stat("Energy used (est.)",fmt(sum("attempts")===null?null:sum("attempts")*25))+stat("Pay per hit",money(p.result?.perHit??null))+'</div><small class="war-status" role="status">'+esc(p.error||status||(fast?"Fast war collection · up to 15 requests/min":c?.local?"Local news dates · awaiting verified war report":c?.end===null?"Current war · provisional":!o?.ready?"Collecting war records…":"Draft · review before paying"))+'</small>';
  }
  function members(){
   const o=observed(),p=payout(o),paid=new Map(p.result?.members.map(x=>[x.id,x.payout])??[]);
@@ -85,11 +91,11 @@ const tornWarSettlementUi=(()=>{
   const o=observed(),c=chosen(),d=draft(),cov=war?M.coverage(war,done):null,p=payout(o).result;
   let alloc=null,restock=null;const stock=Number(d.stock),unit=Number(d.price||o?.price);
   if(d.stock!==""&&Number.isSafeInteger(stock)&&stock>=0&&Number.isSafeInteger(unit)&&unit>0)restock=Math.max(0,250-stock)*unit;
-  try{if(p&&restock!==null)alloc=M.calculate({gross:d.gross,taxBps:Math.round(Number(d.tax)*100),adjustments:d.adjustments.map(a=>({...a,amount:Number(a.amount)})),members:o.rows.filter(x=>x.id!==null),stock,unitPrice:unit,budgets:d.budgets.map((b,i)=>({id:String(i+1),name:b.name,mode:b.mode,value:b.mode==="percent"?Math.round(Number(b.value)*100):Number(b.value)}))});}catch(e){alloc={error:String(e.message??e)};}
+  try{if(p&&restock!==null)alloc=M.calculate({gross:d.gross,taxBps:Math.round(Number(d.tax)*100),adjustments:adjustments(),members:o.rows.filter(x=>x.id!==null),stock,unitPrice:unit,budgets:d.budgets.map((b,i)=>({id:String(i+1),name:b.name,mode:b.mode,value:b.mode==="percent"?Math.round(Number(b.value)*100):Number(b.value)}))});}catch(e){alloc={error:String(e.message??e)};}
   return '<p>'+esc(c?date(c.start)+" → "+(c.end===null?"current":date(c.end)):"No war selected")+'</p><p>'+esc(cov?Object.entries(cov).map(([k,v])=>k+" "+(v.total?100*v.covered/v.total:0).toFixed(1)+"% requested window").join(" · "):"No data window")+' · '+jobs.length+' windows pending</p><p>'+esc(o?.evidence?o.evidence.archiveRows+" local armory rows; "+(o.evidence.spans?"date span observed, gaps possible":"incomplete date span"):"No local armory evidence")+'</p><p>'+esc((o?.ready?M.reportDiscrepancies(o.s).length:0)+" report hit differences · "+(o?.s.issues.length??0)+" review items. Energy estimate: 25 per outgoing war attempt. Chains count completed chains ending in the war window. Historical MV needs timestamped prices.")+'</p>'+((o?.s.issues??[]).slice(0,20).map(x=>'<p>'+esc(x)+'</p>').join(""))+'<div class="war-inline"><button type="button" data-war-refresh>Refresh war data</button><button type="button" data-war-pause>'+(paused?"Resume":"Pause")+' collection</button></div><h3>Faction allocation</h3><div class="faction-filters"><label>Current Xanax stock'+field("data-war-stock",d.stock)+'</label><label>Replacement unit price'+field("data-war-price",d.price,String(o?.price??""))+'</label><button type="button" data-war-read-stock>Read stock</button></div><p>Restock to 250: '+money(restock)+'</p>'+table(["Account","Mode","Value","Allocation",""],d.budgets.map((b,i)=>[field('data-war-budget="'+i+':name"',b.name,"Account","text"),'<select data-war-budget="'+i+':mode"><option value="percent" '+(b.mode==="percent"?"selected":"")+'>%</option><option value="flat" '+(b.mode==="flat"?"selected":"")+'>$</option></select>',field('data-war-budget="'+i+':value"',b.value),money(alloc?.allocations?.[i]?.amount??null),'<button type="button" data-war-budget-remove="'+i+'">×</button>']))+'<button type="button" data-war-budget-add>Add account</button><p data-war-reserve>'+esc(alloc?.error??(alloc?"Reserve "+money(alloc.reserve):""))+'</p>';
  }
  function replace(sel,fn){const el=mounted()?.querySelector(sel);if(el)el.innerHTML=fn();}
- function paint(){replace("[data-war-values]",values);replace("[data-war-totals]",metrics);replace("[data-war-members]",members);const v=mounted(),detail=v?.querySelector("[data-war-diagnostics]");if(detail&&detailsOpen&&!detail.contains(document.activeElement))detail.innerHTML=diagnostics();const adj=v?.querySelector("[data-war-adj-total]");if(adj)adj.textContent=money(adjTotal());}
+ function paint(){const v0=mounted(),choices=JSON.stringify(M.adjustmentRecipients(roster()));if(v0&&v0.dataset.warRecipientRoster!==choices&&!v0.querySelector("[data-war-finance]")?.contains(document.activeElement)){v0.dataset.warRecipientRoster=choices;paintFinance();}replace("[data-war-values]",values);replace("[data-war-totals]",metrics);replace("[data-war-members]",members);const v=mounted(),detail=v?.querySelector("[data-war-diagnostics]");if(detail&&detailsOpen&&!detail.contains(document.activeElement))detail.innerHTML=diagnostics();const adj=v?.querySelector("[data-war-adj-total]");if(adj)adj.textContent=money(adjTotal());}
  function paintSelect(){replace("[data-war-selector]",selector);}
  function paintFinance(){replace("[data-war-finance]",financial);}
  function paintDetails(){replace("[data-war-diagnostics]",diagnostics);}
@@ -103,10 +109,10 @@ const tornWarSettlementUi=(()=>{
  window.addEventListener("torn-guide-faction-log-snapshot",e=>{if(!sync()||!request||!mounted())return;let p;try{p=typeof e.detail==="string"?JSON.parse(e.detail):e.detail;}catch{return;}const result=tornFactionLog.validateCompanion(p,request);if(result){if(request.channel==="main"){mainLocal=result;if(!busy){mergeHistory();paintSelect();}}else local=result;paint();}});
  async function task(job,apply,optional=false){
   const snap=sync();if(!snap||busy||!mounted())return;
-  const token=seq;busy=true;next=Date.now()+10000;
-  try{const r=await tornGuideApi.warSettlementRead({...job,faction:snap.faction});if(token!==seq||!sync()||token!==seq||location.hash!=="#faction-management")return;apply(r);status="";}
-  catch(e){if(token===seq){status=String(e.message??e);if(!e.warWait){if(optional){chainFailed=true;jobs=jobs.filter(x=>x.kind!=="chains");}else{paused=true;if(job.kind==="history")historyFailed=true;}}}}
-  finally{if(token===seq){busy=false;paintSelect();paint();}}
+  const token=seq;busy=true;next=Date.now()+(fast?4000:10000);
+  try{const r=await tornGuideApi.warSettlementRead({...job,faction:snap.faction,fast:fast&&job.kind!=="stock"});if(token!==seq||!sync()||token!==seq||location.hash!=="#faction-management")return;apply(r);status="";}
+  catch(e){if(token===seq){status=String(e.message??e);if(!e.warWait){if(optional){chainFailed=true;jobs=jobs.filter(x=>x.kind!=="chains");}else{paused=true;fast=false;if(job.kind==="history")historyFailed=true;}}}}
+  finally{if(token===seq){busy=false;if(fast&&war&&!jobs.length)fast=false;paintSelect();paint();}}
  }
  function discover(){return task({kind:"history"},r=>{apiHistory=M.history(r,sync().faction,Date.now()/1000,true);mergeHistory();historyFailed=false;});}
  function queue(){jobs=M.windows(war);jobs.push(...jobs.filter(x=>x.kind==="attacks").map(x=>({...x,kind:"chains"})));}
@@ -120,7 +126,8 @@ const tornWarSettlementUi=(()=>{
   if(view.dataset.warSettlementWired)return;view.dataset.warSettlementWired="1";
   view.addEventListener("toggle",e=>{if(e.target.matches?.("[data-war-details]")){detailsOpen=e.target.open;if(detailsOpen)paintDetails();}},true);
   view.addEventListener("click",async e=>{
-   if(!mounted()||!sync())return;const b=e.target.closest("[data-war-set-sale],[data-war-add],[data-war-remove],[data-war-refresh],[data-war-pause],[data-war-read-stock],[data-war-budget-add],[data-war-budget-remove]");if(!b)return;const d=draft();
+   if(!mounted()||!sync())return;const b=e.target.closest("[data-war-set-sale],[data-war-add],[data-war-remove],[data-war-refresh],[data-war-pause],[data-war-read-stock],[data-war-budget-add],[data-war-budget-remove],[data-war-fast]");if(!b)return;const d=draft();
+   if(b.hasAttribute("data-war-fast")){fast=!fast;paused=false;historyFailed=false;next=0;if(fast&&chosen()?.local)apiHistory=null;paintSelect();paint();return;}
    if(b.hasAttribute("data-war-set-sale")){const raw=d.sale.trim().replaceAll(",","").replace(/^\$/,"");if(!/^\d+$/.test(raw)||!Number.isSafeInteger(Number(raw))){status="Enter a whole-dollar sale value.";paint();return;}d.gross=Number(raw);status="";paint();}
    else if(b.hasAttribute("data-war-add")){d.adjustments.push({to:"",amount:"0",why:""});paintFinance();paint();}
    else if(b.hasAttribute("data-war-remove")){d.adjustments.splice(Number(b.dataset.warRemove),1);paintFinance();paint();}
@@ -130,7 +137,7 @@ const tornWarSettlementUi=(()=>{
    else if(b.hasAttribute("data-war-budget-add")){d.budgets.push({name:"",mode:"percent",value:"0"});paintDetails();}
    else if(b.hasAttribute("data-war-budget-remove")){d.budgets.splice(Number(b.dataset.warBudgetRemove),1);paintDetails();}
   });
-  view.addEventListener("change",e=>{if(!mounted()||!sync())return;const t=e.target;if(t.hasAttribute("data-war-history-select")&&!busy){selected=t.value;clearData();paintFinance();paintSelect();paint();}else if(t.dataset.warBudget)paintDetails();});
+  view.addEventListener("change",e=>{if(!mounted()||!sync())return;const t=e.target;if(t.hasAttribute("data-war-history-select")&&!busy){selected=t.value;fast=false;clearData();paintFinance();paintSelect();paint();}else if(t.dataset.warAdjust){const [i,k]=t.dataset.warAdjust.split(":");if(k==="to"&&draft().adjustments[i]){draft().adjustments[i].to=t.value;paint();}}else if(t.dataset.warBudget)paintDetails();});
   view.addEventListener("input",e=>{
    if(!mounted()||!sync())return;const t=e.target,d=draft();
    if(t.hasAttribute("data-war-sale")){d.sale=t.value;return;}
@@ -143,10 +150,10 @@ const tornWarSettlementUi=(()=>{
   view.addEventListener("focusout",e=>{if(detailsOpen&&e.target.matches?.("[data-war-stock],[data-war-price],[data-war-budget]")){const v=mounted();if(v)paint();}});
  }
  function tick(){
-  if(!sync()||!mounted()||document.visibilityState!=="visible")return;
+  if(!sync()||!mounted()||document.visibilityState!=="visible"){if(fast){fast=false;next=0;}return;}
   if(Date.now()>=localNext)readLocal();if(busy||paused||Date.now()<next)return;
   if(apiHistory===null&&!historyFailed){void discover();return;}
-  const c=chosen();if(!c)return;if(!war){void loadWar(c);return;}if(jobs.length)void collect();
+  const c=chosen();if(!c||c.local){if(fast){fast=false;paintSelect();}return;}if(!war){void loadWar(c);return;}if(jobs.length)void collect();else if(fast){fast=false;paintSelect();}
  }
  return {render,wire,sync,tick};
 })();

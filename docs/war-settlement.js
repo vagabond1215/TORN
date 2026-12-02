@@ -173,6 +173,26 @@ const tornWarSettlement=(()=>{
   }
   return {members:[...members.values()].sort((a,b)=>b.hits-a.hits||a.id-b.id),unassigned:[...unassigned.values()],totalXanax,unassignedXanax,issues,maxChain};
  }
+ // Resolve adjustment recipients against a current, verified own-faction roster.
+ function adjustmentRecipients(rows){
+  const ids=new Map(),duplicates=new Set();
+  for(const x of Array.isArray(rows)?rows:[]){
+   if(!Number.isSafeInteger(x?.id)||x.id<=0||typeof x.name!=="string"||!x.name.trim())continue;
+   if(ids.has(x.id)){duplicates.add(x.id);continue;}ids.set(x.id,{id:x.id,name:x.name});
+  }
+  for(const id of duplicates)ids.delete(id);
+  return [...ids.values()].sort((a,b)=>a.name.localeCompare(b.name)||a.id-b.id);
+ }
+ function validateAdjustments(adjustments,roster){
+  const valid=new Map(adjustmentRecipients(roster).map(x=>[x.id,x]));
+  return adjustments.map(a=>{
+   const amount=int(Number(a.amount),"adjustment amount"),id=typeof a.to==="number"?a.to:/^[1-9]\d*$/.test(String(a.to??""))?Number(a.to):null;
+   const recipient=valid.get(id);
+   if((amount>0||a.to)&&!recipient)throw Error("Select a verified faction member for each adjustment.");
+   if(amount>0&&!String(a.why??"").trim())throw Error("Enter an adjustment reason.");
+   return {...a,amount,to:recipient?String(recipient.id):"",recipientId:recipient?.id??null,recipientName:recipient?.name??null};
+  });
+ }
  function pay({gross,taxBps,adjustments,members}){
   int(gross,"gross");int(taxBps,"tax");if(taxBps>10000)throw Error("Tax exceeds 100%");
   let deductions=0;for(const a of adjustments){const amount=int(a.amount,"adjustment amount");if(amount&&(!String(a.to??"").trim()||!String(a.why??"").trim()))throw Error("Adjustment needs recipient and reason.");deductions=add(deductions,amount,"adjustments");}
@@ -219,6 +239,6 @@ const tornWarSettlement=(()=>{
   if(allocated>available)throw Error("Budget allocations exceed remaining faction funds.");
   return {gross,deductions,net,cut,pool,totalHits,perHit:totalHits?pool/totalHits:0,needed,restock,available,allocations,reserve:available-allocated,members:paid};
  }
- return {history,logHistory,matchHistory,logChains,report,windows,coverage,stockSnapshot,localXanax,reportDiscrepancies,page,summarize,calculate,pay,marketPrice,cacheValue};
+ return {history,logHistory,matchHistory,logChains,report,windows,coverage,stockSnapshot,localXanax,reportDiscrepancies,page,summarize,calculate,pay,marketPrice,cacheValue,adjustmentRecipients,validateAdjustments};
 })();
 if(typeof module!=="undefined")module.exports=tornWarSettlement;

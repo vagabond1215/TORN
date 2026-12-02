@@ -89,6 +89,7 @@ const tornGuideApi=(()=>{
   const quarter=15*60*1000;
   // All Torn requests share these counters, including direct equipment/crime calls.
   let activeRequests=0,lastApiEnd=0,idleLastStart=0,idleAbort=null,idleVerifiedEpoch=-1,idleBlockedUntil=0;
+  let lastForegroundEnd=0;
   const idleEligible=(at,active,lastEnd,lastStart,busy,blocked=0)=>!busy&&active===0&&at>=blocked&&at-lastEnd>=15000&&at-lastStart>=60000;
   const authKey="torn-city-guide:api:v2:remember";
   const cachePrefix="torn-city-guide:api:v2:cache:";
@@ -221,7 +222,34 @@ const tornGuideApi=(()=>{
     if(document.visibilityState==="visible")refreshOnResume();
   });
   if(typeof window!=="undefined")window.addEventListener("focus",refreshOnResume);
-  async function request(path,key,{idle=false}={}){
+  // A separate short-lived lock protects attempt accounting, not the network.
+  // Normal foreground calls are never rejected by the historical budget.
+  // Counts cover cooperating Guide tabs with a known connected account, not external apps.
+  function attemptBudget(raw,at){
+    const list=Array.isArray(raw)?raw.filter(x=>Number.isSafeInteger(x?.at)&&x.at>at-60000&&x.at<=at&&["normal","passive","war"].includes(x.mode)):[];
+    return list.sort((a,b)=>a.at-b.at);
+  }
+  function fastWarEligible(at,list){
+    const recent=attemptBudget(list,at),historical=recent.filter(x=>x.mode!=="normal"),last=historical.at(-1);
+    return recent.length<25&&historical.length<15&&(!last||at-last.at>=4000);
+  }
+  async function registerAttempt(owner,mode){
+    if(!Number.isSafeInteger(owner)||owner<=0||typeof navigator==="undefined"||!navigator.locks?.request){if(mode==="war")throw Object.assign(Error("Safe shared API budget unavailable."),{warWait:true});return;}
+    const k="torn-city-guide:api-attempts:"+owner;
+    try{await navigator.locks.request("torn-guide-api-attempts:"+owner,{},()=>{
+      const at=now(),raw=localStorage.getItem(k);let parsed;
+      try{parsed=JSON.parse(raw??"[]");}catch{if(mode==="war")throw Object.assign(Error("Shared API budget unreadable."),{warWait:true});parsed=[];}
+      if(!Array.isArray(parsed)&&mode==="war")throw Object.assign(Error("Shared API budget unreadable."),{warWait:true});
+      const list=attemptBudget(parsed,at);
+      if(mode==="war"&&!fastWarEligible(at,list))throw Object.assign(Error("Fast war collection waiting for shared rolling budget."),{warWait:true});
+      list.push({at,mode});localStorage.setItem(k,JSON.stringify(list));
+      if(mode==="war"){localStorage.setItem("torn-city-guide:idle-log-at:"+owner,String(at));idleLastStart=at;}
+    });}catch(e){if(mode==="war")throw Object.assign(Error(e.message??"Shared API budget unavailable."),{warWait:true});}
+  }
+  async function request(path,key,{idle=false,fastWar=false}={}){
+    // Abort a background fetch immediately when an interactive request arrives.
+    // Record attempts before transport, including requests which subsequently fail.
+    const owner=key===secret?state.identity?.id:null;
     if(!idle)idleAbort?.abort();
     const controller=new AbortController();
     if(idle)idleAbort=controller;
@@ -229,6 +257,7 @@ const tornGuideApi=(()=>{
     let timedOut=false;
     const timeout=setTimeout(()=>{timedOut=true;controller.abort();},15000);
     try{
+      if(fastWar||Number.isSafeInteger(owner))await registerAttempt(owner,fastWar?"war":idle?"passive":"normal");
       const response=await fetch("https://api.torn.com/v2/"+path,{
         method:"GET",headers:{Authorization:"ApiKey "+key,Accept:"application/json"},
         credentials:"omit",cache:"no-store",referrerPolicy:"no-referrer",signal:controller.signal
@@ -251,7 +280,7 @@ const tornGuideApi=(()=>{
       if(error.name==="AbortError"){const failure=Error("Torn API request timed out");failure.interrupted=idle&&!timedOut&&controller.signal.aborted;throw failure;}
       if(error instanceof TypeError)throw Error("Cannot reach Torn API. Check network/CORS.");
       throw error;
-    }finally{clearTimeout(timeout);activeRequests--;lastApiEnd=now();if(idleAbort===controller)idleAbort=null;}
+    }finally{clearTimeout(timeout);activeRequests--;lastApiEnd=now();if(!idle)lastForegroundEnd=lastApiEnd;if(idleAbort===controller)idleAbort=null;}
   }
   // At most one idle attempt per minute across cooperating Guide tabs. No
   // foreground request waits for this worker. Never follow a response URL.
@@ -808,6 +837,7 @@ const tornGuideApi=(()=>{
       path=(job.kind==="attacks"?"faction/attacks?filters=outgoing&":job.kind==="chains"?"faction/chains?":"faction/news?cat=armoryAction&striptags=true&")+"from="+job.from+"&to="+job.to+"&limit=100&sort=ASC";
     }
     const wait=message=>Object.assign(Error(message),{warWait:true});
+    const fast=job.fast===true&&job.kind!=="stock";
     if(document.visibilityState!=="visible")throw wait("Collection paused while page is hidden.");
     if(activeRequests||state.loading||inFlight||queued||now()<idleBlockedUntil)throw wait("API coordinator busy or backing off.");
     if(!navigator.locks?.request)throw Error("Safe API coordination unavailable.");
@@ -816,9 +846,12 @@ const tornGuideApi=(()=>{
       if(!lock||document.visibilityState!=="visible"||activeRequests||state.loading||inFlight||queued||now()<idleBlockedUntil)throw wait("Shared API slot busy.");
       const storageKey="torn-city-guide:idle-log-at:"+owner;
       const last=Number(localStorage.getItem(storageKey))||0;
-      if(now()-last<60000||now()-lastApiEnd<15000)throw wait("Waiting for shared API budget (one request per minute).");
-      localStorage.setItem(storageKey,String(now()));idleLastStart=now();
-      const result=await request(path,key,{idle:true});
+      if(fast){if(now()-last<4000||now()-lastForegroundEnd<15000)throw wait("Fast war collection waiting for shared API slot.");}
+      else if(now()-last<60000||now()-lastApiEnd<15000)throw wait("Waiting for shared API budget (one request per minute).");
+      if(!fast){localStorage.setItem(storageKey,String(now()));idleLastStart=now();}
+      let result;
+      try{result=await request(path,key,{idle:true,fastWar:fast});}
+      catch(e){if(e.interrupted)throw wait("Interactive request took priority; resuming collection.");throw e;}
       if(!current())throw Error("Faction or account changed.");
       return result;
     });
@@ -836,7 +869,7 @@ const tornGuideApi=(()=>{
   }
   return {state,connect,refresh,loadPage,loadInventory,acceptLocalSnapshot,gearUid,readGear,loadGear,checkGearDaily,readRwMarket,loadRwMarket,readPassiveRwMarket,acceptRwSnapshot,passiveRwReport,readCrimeProgress,loadCrimeProgress,refreshCrimeProgress,crimeVersion,
     disconnect,restore,setRemember,isRemembering:()=>remember,
-    isConnected:()=>Boolean(secret),warSettlementRead,factionAccess,checkFactionAccess,autoFactionAccess,validFactionDecision,verifyBackupOwner,refreshOnResume,idleLogSession,idleLogPage,idleEligible,cancelIdleLog:()=>idleAbort?.abort(),inventoryTypes,routeName,TTL,ROUTES};
+    isConnected:()=>Boolean(secret),warSettlementRead,attemptBudget,fastWarEligible,factionAccess,checkFactionAccess,autoFactionAccess,validFactionDecision,verifyBackupOwner,refreshOnResume,idleLogSession,idleLogPage,idleEligible,cancelIdleLog:()=>idleAbort?.abort(),inventoryTypes,routeName,TTL,ROUTES};
 })();
 
 const guideSteps = [
