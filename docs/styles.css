@@ -3159,3 +3159,18 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
 .war-payout-side .war-general-cost strong{display:block}
 @container(max-width:740px){.war-payout-columns{grid-template-columns:minmax(0,1fr)}}
 @container(max-width:480px){.war-pretax-row{grid-template-columns:repeat(2,minmax(0,1fr))}.war-pretax-row .war-adjustment-control{grid-column:1/-1}.war-branch-values .war-flow-value strong{font-size:.82rem;white-space:normal;overflow-wrap:anywhere}.war-payout .war-flow-sale{display:grid;grid-template-columns:minmax(0,1fr);gap:.25rem}.war-payout .war-flow-sale>.war-flow-op{display:none}}
+
+/* Sale inputs belong to the left column, leaving the full right column for payouts. */
+.war-payout-columns{margin-top:.4rem;align-items:start}
+.war-payout-left{min-width:0;display:grid;gap:.4rem}
+.war-payout .war-compact-finance{margin:0;gap:.3rem;min-width:0}
+.war-sale-tax-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(4.5rem,5.75rem);gap:.3rem;align-items:stretch}
+.war-sale-tax-row .war-tax{align-items:stretch;gap:.15rem}
+.war-sale-tax-row .war-tax input{width:100%;box-sizing:border-box;min-width:0}
+.war-compact-finance .war-pretax-row{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:.3rem}
+.war-compact-finance .war-adjustment-control{grid-column:auto}
+.war-compact-finance .war-flow-value strong{font-size:.94rem;white-space:nowrap;overflow-wrap:normal}
+.war-compact-finance .war-adjust-table input{min-width:4rem!important;max-width:100%;box-sizing:border-box}
+.war-compact-finance .war-adjust-table select{max-width:100%;min-width:5rem}
+.war-compact-finance .war-adjust-table td,.war-compact-finance .war-adjust-table th{padding:3px;font-size:.72rem}
+@container(max-width:420px){.war-compact-finance .war-flow-value strong{white-space:normal;overflow-wrap:anywhere;font-size:.82rem}}
