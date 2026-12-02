@@ -1,0 +1,14 @@
+"use strict";
+const assert=require("node:assert/strict"),M=require("../faction-ledger-model.js");
+const roster=[{id:1,name:"A"},{id:2,name:"B"}],payload={balance:{faction:{money:1000,points:100,scope:0},members:[{id:1,username:"A",money:200,points:3},{id:2,username:"B",money:-50,points:0},{id:3,username:"Former",money:100,points:2}]}};
+const s=M.balances(payload,roster);
+assert.equal(s.vault,1000);assert.equal(s.netMembers,250);assert.equal(s.positiveMembers,300);assert.equal(s.factionMoney,750);assert.equal(s.liquid,700);assert.equal(s.members[2].current,false);assert.equal(s.missing,0);
+assert.equal(M.balances(payload,[...roster,{id:4,name:"Missing"}]).liquid,null);
+assert.throws(()=>M.balances({balance:{...payload.balance,members:[...payload.balance.members,payload.balance.members[0]]}},roster),/duplicate/);
+assert.equal(M.earmarks(s.liquid,[{name:"Armory",amount:100},{name:"Xanax",amount:200}]).general,400);
+assert.equal(M.earmarks(null,[]).general,null);
+assert.throws(()=>M.earmarks(10,[{name:"Events",amount:11}]),/exceed/);
+assert.throws(()=>M.earmarks(100,[{name:"General",amount:1}]),/unique/);
+assert.throws(()=>M.earmarks(100,[{name:"Events",amount:1},{name:"events",amount:2}]),/unique/);
+assert.equal(M.parseMoney("$2,200,000,000"),2200000000);assert.equal(M.parseMoney("-1"),null);assert.equal(M.parseMoney("1.5"),null);
+console.log("Ledger read-only balance reconciliation and draft earmark fixtures passed.");

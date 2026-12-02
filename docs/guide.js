@@ -484,7 +484,7 @@ byId("remember-active").addEventListener("change",event=>{
   renderProfile();
 });
 window.addEventListener("torn-guide-sync",updateRefreshUI);
-setInterval(()=>{syncFactionNavigation();tornGuideApi.autoFactionAccess();updateSyncCounter();updateHomeLiveBars();tornToolsGuide.tickStatus();tornRightRail.tick();tornMeritGuide.tick();tornRoadmap.tickOngoing();tornCrimeGuide.tickGrowth();tornActivityScheduler.tickTimeline();tornFactionLog.tick();tornWarSettlementUi.tick();tornLogGuide.tick();updateInventoryAges();for(const el of document.querySelectorAll("[data-edu-deadline]"))el.textContent=tornTctClock.formatDuration((Number(el.dataset.eduDeadline)-Date.now())/1000);},1000); // local UI ticks; active Energy watcher independently rate-limits read-only API checks
+setInterval(()=>{syncFactionNavigation();tornGuideApi.autoFactionAccess();updateSyncCounter();updateHomeLiveBars();tornToolsGuide.tickStatus();tornRightRail.tick();tornMeritGuide.tick();tornRoadmap.tickOngoing();tornCrimeGuide.tickGrowth();tornActivityScheduler.tickTimeline();tornFactionLog.tick();tornWarSettlementUi.tick();tornFactionLedger.tick();tornLogGuide.tick();updateInventoryAges();for(const el of document.querySelectorAll("[data-edu-deadline]"))el.textContent=tornTctClock.formatDuration((Number(el.dataset.eduDeadline)-Date.now())/1000);},1000); // local UI ticks; active Energy watcher independently rate-limits read-only API checks
 
 // The ellipsis is an unframed button; settings remain independent of API login.
 function syncSettingsControls(){

@@ -2942,3 +2942,6 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
 .war-sale-tax .war-tax{flex:0 0 auto;white-space:nowrap}
 .war-sale-tax .war-tax input{width:4.5rem;min-width:0}
 @media(max-width:420px){.war-sale-group{flex-basis:100%}.war-sale-group label{white-space:normal}}
+
+/* Compact Ledger read-only vault and draft earmarks. */
+.ledger-heading{display:flex;justify-content:space-between;align-items:center;gap:.6rem;flex-wrap:wrap}.ledger-heading h2,.ledger-heading h3{margin:0}.ledger-workspace .panel-content{padding:.5rem .65rem}.ledger-workspace .panel-heading{padding:.4rem .65rem}.ledger-workspace .ledger-table th,.ledger-workspace .ledger-table td{padding:4px 6px;font-size:.8rem}.ledger-workspace .ledger-table td:not(:first-child){text-align:right;font-variant-numeric:tabular-nums}.ledger-workspace input,.ledger-workspace button{font-size:.78rem;padding:.3rem .45rem}.ledger-workspace .ledger-status{font-size:.73rem;color:var(--muted);margin:.35rem 0}.ledger-workspace input[data-ledger-amount]{text-align:right;max-width:12rem}.ledger-workspace input[data-ledger-search]{max-width:16rem}.ledger-workspace .ledger-table small{color:var(--muted)}

@@ -4,8 +4,9 @@ const read=p=>fs.readFileSync(path.join(__dirname,"..",p),"utf8");
 let snap={owner:11,faction:52984,connection:"1"},focused=false;
 const roster={accessPanel:()=>"<p>Settings</p>",renderSection:()=>"<p>Roster content</p>",wire:()=>{}};
 const war={render:()=>"<p>War payout content</p>",wire:()=>{}};
+const ledger={render:()=>"<p>Ledger content</p>",wire:()=>{}};
 const location={hash:"#faction-management"};
-const management=new Function("tornGuideApi","tornFactionRoster","tornWarSettlementUi","location",read("faction-management.js")+"\nreturn tornFactionManagement;")({factionAccess:()=>({snapshot:snap})},roster,war,location);
+const management=new Function("tornGuideApi","tornFactionRoster","tornWarSettlementUi","tornFactionLedger","location",read("faction-management.js")+"\nreturn tornFactionManagement;")({factionAccess:()=>({snapshot:snap})},roster,war,ledger,location);
 const events={};const view={dataset:{},innerHTML:"",addEventListener:(k,fn)=>events[k]=fn,querySelector:()=>({focus:()=>focused=true})};
 const select=id=>events.click({target:{closest:()=>({dataset:{factionSection:id}})}});
 view.innerHTML=management.render();management.wire(view);
@@ -16,6 +17,7 @@ assert.ok(view.innerHTML.indexOf("faction-management-nav")<view.innerHTML.indexO
 assert.equal((view.innerHTML.match(/id="topic-title"/g)||[]).length,1);
 select("war-payout");assert.ok(view.innerHTML.includes("War payout content"));assert.ok(!view.innerHTML.includes("Settings"));assert.ok(!view.innerHTML.includes("Roster content"));assert.ok(focused);
 assert.ok(management.render().includes("War payout content"));
+select("ledger");assert.ok(view.innerHTML.includes("Ledger content"));assert.ok(!view.innerHTML.includes("War payout content"));assert.ok(!view.innerHTML.includes("Roster content"));select("war-payout");
 select("invalid");assert.ok(management.render().includes("War payout content"));
 location.hash="#faction";select("roster");assert.ok(management.render().includes("War payout content"));
 location.hash="#faction-management";snap={...snap,connection:"2"};assert.ok(management.render().includes("Roster content"));
