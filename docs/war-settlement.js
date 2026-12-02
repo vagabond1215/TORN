@@ -228,6 +228,34 @@ const tornWarSettlement=(()=>{
   if(!Array.isArray(rewards))return null;let sum=0;
   for(const x of rewards.filter(x=>/\bCache$/i.test(x.name))){const price=marketPrice(catalog,x.id);if(price===null)return null;sum=add(sum,mul(x.quantity,price,"cache value"),"cache total");}return sum;
  }
+ function usageProfit(cut,used,price){
+  if(!Number.isSafeInteger(cut)||cut<0||!Number.isSafeInteger(used)||used<0)return null;
+  if(used===0)return {usage:0,profit:cut};
+  if(!Number.isSafeInteger(price)||price<=0||!Number.isSafeInteger(used*price))return null;
+  return {usage:used*price,profit:cut-used*price};
+ }
+ function allocateProfit(profit,budgets){
+  if(!Number.isSafeInteger(profit)||profit<0)throw Error("Faction profit does not cover allocations.");
+  const ids=new Set();let allocated=0;
+  const allocations=budgets.map(b=>{
+   if(!b.id||ids.has(b.id)||!String(b.name??"").trim())throw Error("Invalid budget account");ids.add(b.id);
+   const value=int(b.value,"budget allocation");
+   if(b.mode==="percent"&&value>10000||!["percent","flat"].includes(b.mode))throw Error("Invalid allocation mode or percentage");
+   const amount=b.mode==="flat"?value:Number(BigInt(profit)*BigInt(value)/10000n);
+   allocated=add(allocated,amount,"budget total");return {...b,amount};
+  });
+  if(allocated>profit)throw Error("Budget allocations exceed net faction profit.");
+  return {available:profit,allocations,reserve:profit-allocated};
+ }
+ function endMarketSample(war,catalog,at,now=Date.now()){
+  if(!war||war.provisional||!Number.isSafeInteger(war.end)||war.end<=0||!Number.isSafeInteger(at)||at<=0||at>now||war.end*1000>now||at>war.end*1000||war.end*1000-at>900000)return null;
+  const value=cacheValue(war.rewards,catalog);
+  return Number.isSafeInteger(value)&&value>=0?{value,end:war.end,at,source:"near-end catalog"}:null;
+ }
+ function saleComparison(gross,sample){
+  const total=Number.isSafeInteger(sample?.value)&&sample.value>=0?sample.value:null;
+  return {total,commission:total!==null&&Number.isSafeInteger(gross)&&gross>=0?total-gross:null};
+ }
  function calculate({gross,taxBps,adjustments,members,stock,unitPrice,budgets}){
   int(gross,"gross");int(taxBps,"tax");if(taxBps>10000)throw Error("Tax exceeds 100%");
   let deductions=0;
@@ -254,6 +282,6 @@ const tornWarSettlement=(()=>{
   if(allocated>available)throw Error("Budget allocations exceed remaining faction funds.");
   return {gross,deductions,net,cut,pool,totalHits,perHit:totalHits?pool/totalHits:0,needed,restock,available,allocations,reserve:available-allocated,members:paid};
  }
- return {history,logHistory,matchHistory,logChains,report,windows,coverage,stockSnapshot,localXanax,reportDiscrepancies,settlementRows,page,summarize,calculate,pay,memberEconomics,marketPrice,cacheValue,adjustmentRecipients,validateAdjustments};
+ return {history,logHistory,matchHistory,logChains,report,windows,coverage,stockSnapshot,localXanax,reportDiscrepancies,settlementRows,page,summarize,calculate,pay,memberEconomics,marketPrice,cacheValue,usageProfit,allocateProfit,endMarketSample,saleComparison,adjustmentRecipients,validateAdjustments};
 })();
 if(typeof module!=="undefined")module.exports=tornWarSettlement;

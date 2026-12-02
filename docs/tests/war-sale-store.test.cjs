@@ -66,3 +66,10 @@ assert.equal(S.load(storage,s,20).commission,null);
 assert.throws(()=>S.savePatch(storage,s,20,{commission:-1}),/commission/);
 S.savePatch(storage,s,local,{commission:99},[],5002);
 assert.equal(S.load(storage,s,22).commission,99);
+
+S.savePatch(storage,s,20,{marketEnd:{value:2320000000,end:1000,at:999000,source:"near-end catalog"}},[],6000);
+assert.equal(S.load(storage,s,20).marketEnd.value,2320000000);
+assert.equal(S.load(storage,s,20).gross,123);
+assert.throws(()=>S.savePatch(storage,s,20,{marketEnd:{value:1,end:1000,at:1001000,source:"near-end catalog"}}),/market value/);
+S.savePatch(storage,s,20,{marketEnd:null},[],6001);
+assert.equal(S.load(storage,s,20).marketEnd,null);

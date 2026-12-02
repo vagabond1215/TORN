@@ -20,7 +20,7 @@ const tornWarSettlementUi=(()=>{
  function parseSale(value){const raw=saleDigits(value);return /^\d+$/.test(raw)&&Number.isSafeInteger(Number(raw))?Number(raw):null;}
  const table=(heads,rows,cls="")=>'<div class="faction-table-scroll"><table class="faction-table '+cls+'"><thead><tr>'+heads.map(h=>'<th>'+esc(h)+'</th>').join("")+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(v=>'<td>'+v+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>';
  let scope=null,seq=0,history=null,apiHistory=null,archiveHistory=[],indexLoaded=false,restoredSelection=null,mainLocal=null,selected="",war=null,jobs=[],done=[],attacks=[],news=[],chains=[],chainFailed=false,local=null,request=null,requestSeq=0,localNext=0,next=0,busy=false,paused=false,status="",historyFailed=false,fast=false,cacheNotice="",cachedPages=0,forceHistory=false,saleAliases=new Map(),saleNotice="",selectionRestored=false,drafts=new Map(),detailsOpen=false;
- const fresh=()=>({sale:"",gross:null,saleSavedAt:0,commission:"",commissionSavedAt:0,taxSavedAt:0,adjustmentsSavedAt:0,tax:"20",adjustments:[],stock:"",price:"",budgets:["Events","Medical","Armory","Misc"].map(name=>({name,mode:"percent",value:"0"}))});
+ const fresh=()=>({sale:"",gross:null,saleSavedAt:0,marketEnd:null,marketEndSavedAt:0,taxSavedAt:0,adjustmentsSavedAt:0,tax:"20",adjustments:[],stock:"",price:"",budgets:["Events","Medical","Armory","Misc"].map(name=>({name,mode:"percent",value:"0"}))});
  function draft(){if(!drafts.has(selected))drafts.set(selected,fresh());return drafts.get(selected);}
  function clearData(){restoredSelection=null;cachedPages=0;war=null;jobs=[];done=[];attacks=[];news=[];chains=[];chainFailed=false;paused=false;status="";next=0;}
  function cacheScope(){const a=tornGuideApi.factionAccess();return !a.stale&&Array.isArray(a.snapshot?.rows)?a.snapshot:null;}
@@ -46,7 +46,7 @@ const tornWarSettlementUi=(()=>{
     if(!editing)d.sale=fmt(saved.gross);
     changed=true;
    }
-   if((saved.commissionAt??0)>d.commissionSavedAt){d.commission=saved.commission===null?"":fmt(saved.commission);d.commissionSavedAt=saved.commissionAt;changed=true;}
+   if((saved.marketEndAt??0)>d.marketEndSavedAt){d.marketEnd=saved.marketEnd;d.marketEndSavedAt=saved.marketEndAt;changed=true;}
    if((saved.taxAt??0)>d.taxSavedAt){d.tax=saved.tax;d.taxSavedAt=saved.taxAt;changed=true;}
    if((saved.adjustmentsAt??0)>d.adjustmentsSavedAt){d.adjustments=saved.adjustments.map(x=>({...x}));d.adjustmentsSavedAt=saved.adjustmentsAt;changed=true;}
    if(changed)saleNotice="";
@@ -59,7 +59,7 @@ const tornWarSettlementUi=(()=>{
   try{
    const saved=tornWarSaleStore.savePatch(localStorage,snap,selected,patch,saleAliases.get(selected)??[]);
    if(Object.hasOwn(patch,"gross")){d.gross=saved.gross;d.saleSavedAt=saved.grossAt;d.sale=fmt(saved.gross);}
-   if(Object.hasOwn(patch,"commission")){d.commission=saved.commission===null?"":fmt(saved.commission);d.commissionSavedAt=saved.commissionAt;}
+   if(Object.hasOwn(patch,"marketEnd")){d.marketEnd=saved.marketEnd;d.marketEndSavedAt=saved.marketEndAt;}
    if(Object.hasOwn(patch,"tax"))d.taxSavedAt=saved.taxAt;
    if(Object.hasOwn(patch,"adjustments"))d.adjustmentsSavedAt=saved.adjustmentsAt;
    saleNotice=Object.hasOwn(patch,"gross")?"Sale value saved.":"Settlement inputs saved.";return true;
@@ -136,7 +136,7 @@ const tornWarSettlementUi=(()=>{
  const stat=(label,v)=>'<div><small>'+esc(label)+'</small><strong>'+esc(v)+'</strong></div>';
  function values(){
   const o=observed(),cache=war&&!war.provisional?M.cacheValue(war.rewards,tornGuideApi.state?.data?.itemCatalog):null,x=o?.totalXanax??null,price=o?.price??null;
-  return '<div class="war-values">'+stat("Xanax used",fmt(x)+(o?.useLocal?" (observed)":""))+stat("Xanax MV · current",money(x!==null&&price!==null?x*price:null))+stat("Cache MV · war end","—")+stat("Cache MV · current estimate",money(cache))+'</div>';
+  return '<div class="war-values">'+stat("Xanax used",fmt(x)+(o?.useLocal?" (observed)":""))+stat("Xanax MV · current",money(x!==null&&price!==null?x*price:null))+stat("Cache MV · war end",money(selectedMarket()?.value??null))+stat("Cache MV · current estimate",money(cache))+'</div>';
  }
  const adjTotal=()=>draft().adjustments.reduce((n,x)=>n+(Number(x.amount)||0),0);
  function recipient(i,value){
@@ -146,19 +146,28 @@ const tornWarSettlementUi=(()=>{
  const flowValue=(label,value,cls="",tip="")=>'<div class="war-flow-value '+cls+'"'+(tip?' title="'+esc(tip)+'"':'')+'><small>'+esc(label)+'</small><strong>'+esc(value)+'</strong></div>';
  const op=s=>'<span class="war-flow-op" aria-hidden="true">'+esc(s)+'</span>';
  const equation=(...parts)=>'<div class="war-flow-equation">'+parts.join("")+'</div>';
- function saleBreakdown(gross,commission){
-  const c=commission===""?null:parseSale(commission);
-  return {commission:c,total:gross!==null&&c!==null&&Number.isSafeInteger(gross+c)?gross+c:null};
+ function saleBreakdown(gross,sample){return M.saleComparison(gross,sample);}
+ function selectedMarket(){
+  const d=draft(),c=chosen();
+  return c?.end&&d.marketEnd?.end===c.end?d.marketEnd:null;
+ }
+ function captureMarket(){
+  if(!financialScope()||!chosen()?.end||!war||war.provisional||war.end!==chosen().end||selectedMarket()||draft().marketEndSavedAt)return false;
+  const st=tornGuideApi.state;
+  if(st.errors?.itemCatalog)return false;
+  const sample=M.endMarketSample(war,st.data?.itemCatalog,st.fetchedAt?.itemCatalog);
+  return sample?persistFinancial({marketEnd:sample}):false;
+ }
+ function marketMarkup(){
+  const sample=selectedMarket(),d=draft(),b=saleBreakdown(d.gross,sample);
+  const title=sample?.source==="near-end catalog"?"Catalog observed "+date(Math.floor(sample.at/1000))+"; near-end estimate, not exact historical quote.":sample?"Manually recorded historical market value.":"Historical market value unavailable. Enter a verified war-end total.";
+  return flowValue("Trader commission (est.)",money(b.commission),"war-flow-deduction",title+" Market-value difference may include price changes or a sale premium.");
  }
  function flowData(d,o,p){
-  const use=o?.totalXanax,price=o?.price;
-  const usage=Number.isSafeInteger(use)&&use>=0&&Number.isSafeInteger(price)&&price>0&&Number.isSafeInteger(use*price)?use*price:null;
-  const stock=d.stock===""?null:Number(d.stock),unit=d.price===""?price:Number(d.price);
-  const needed=Number.isSafeInteger(stock)&&stock>=0?Math.max(0,250-stock):null;
-  const restock=needed===0?0:needed!==null&&Number.isSafeInteger(unit)&&unit>0&&Number.isSafeInteger(needed*unit)?needed*unit:null;
-  const profit=p&&usage!==null&&Number.isSafeInteger(p.cut-usage)?p.cut-usage:null;
-  const available=p&&restock!==null&&p.cut>=restock?p.cut-restock:null;
-  return {usage,profit,restock,available,needed,stock,unit};
+  const price=o?.price,use=o?.totalXanax;
+  const usage=Number.isSafeInteger(use)&&use>=0?(use===0?0:Number.isSafeInteger(price)&&price>0&&Number.isSafeInteger(use*price)?use*price:null):null;
+  const result=p?M.usageProfit(p.cut,use,price):null;
+  return {usage,profit:result?.profit??null};
  }
  function payoutFlow(d,o,p,armoryComplete=false){
   const v=flowData(d,o,p),tax=tornWarSaleStore.validTax(d.tax)?Number(d.tax):null;
@@ -168,15 +177,14 @@ const tornWarSettlementUi=(()=>{
    equation(f("Cache sale value",d.gross),op("−"),f("Adjustments",p?.deductions??null,"war-flow-deduction"),op("="),f("Adjusted sale",net))+
    equation(f("Adjusted sale",net),op("×"),flowValue("Tax",tax===null?"—":fmt(tax)+"%"),op("="),f("Faction cut",cut,"war-flow-result"),op("|"),f("Player cut",pool,"war-flow-result",tax===null?"":fmt(100-tax)+"% of adjusted sale"))+
    '<div class="war-flow-branches"><section><h3>Faction</h3>'+
-   equation(f("Faction cut",cut),op("−"),f(armoryComplete?"Xanax usage (MV)":"Xanax usage (observed MV)",v.usage,"war-flow-deduction","Estimated cost of observed consumption at current market value."),op("="),f("Est. net profit",v.profit,"war-flow-result","Economic estimate, not cash available to allocate."))+
-   equation(f("Faction cut",cut),op("−"),f("Restock to 250",v.restock,"war-flow-deduction"),op("="),f("Available to allocate",v.available,"war-flow-result"))+
+   equation(f("Faction cut",cut),op("−"),f(armoryComplete?"Xanax cost":"Xanax cost (observed)",v.usage,"war-flow-deduction","Faction Xanax consumed from 48 hours before war through war end, valued at current market price."),op("="),f("Faction net profit",v.profit,"war-flow-result","Basis of faction allocations; no separate restock deduction."))+
    '</section><section><h3>Players</h3>'+equation(f("Player cut",pool),op("÷"),flowValue("Total hits",fmt(p?.totalHits??null)),op("="),f("Per hit",p?.perHit??null,"war-flow-result","Display rounded; exact whole-dollar allocation used for payouts."))+'</section></div></div>';
  }
  function financial(){
   if(!chosen()||!financialScope())return '<p class="war-status">Select a war with verified faction access to edit settlement inputs.</p>';
   const d=draft(),rows=d.adjustments.map((a,i)=>[recipient(i,a.to),field('data-war-adjust="'+i+':amount"',a.amount,"0"),field('data-war-adjust="'+i+':why"',a.why,"Reason","text"),'<button type="button" data-war-remove="'+i+'" aria-label="Remove adjustment">×</button>']);
-  return '<div class="war-finance"><div class="war-flow-sale"><div data-war-sale-breakdown>'+flowValue("Total cache value",money(saleBreakdown(d.gross,d.commission).total),"","Confirmed sale proceeds plus explicitly entered commission; not market value.")+'</div>'+op("−")+
-   '<label class="war-flow-input"><small>Trader commission ($)</small>'+field('data-war-commission inputmode="numeric" aria-label="Trader commission"',d.commission,"Unknown","text")+'</label>'+op("=")+
+  return '<div class="war-finance"><div class="war-flow-sale"><div class="war-flow-input"><label for="war-market-end">Cache MV at war end ($)</label><div class="war-flow-sale-input">'+field('id="war-market-end" data-war-market-end inputmode="numeric"',selectedMarket()?fmt(selectedMarket().value):"","Historical MV","text")+'<button type="button" data-war-set-market '+(!chosen()?.end?'disabled':'')+'>Set</button></div></div>'+op("−")+
+   '<div data-war-sale-breakdown>'+marketMarkup()+'</div>'+op("=")+
    '<div class="war-flow-input"><label for="war-sale-value">Cache sale value ($)</label><div class="war-flow-sale-input">'+field('id="war-sale-value" data-war-sale inputmode="numeric"',d.sale,"Torn dollars","text")+'<button type="button" data-war-set-sale>Set</button></div></div></div>'+
    '<div class="war-inline"><strong>Adjustments</strong><span data-war-adj-total>'+money(adjTotal())+'</span><button type="button" data-war-add>Add line item</button></div>'+(rows.length?table(["To","Amount","Reason",""],rows,"war-adjust-table"):"")+'<label class="war-tax">Tax rate (%)'+field("data-war-tax",d.tax)+'</label></div>';
  }
@@ -228,16 +236,17 @@ const tornWarSettlementUi=(()=>{
  }
  function allocationData(o=observed(),p=payout(o).result){
   const d=draft(),v=flowData(d,o,p);let alloc=null,error="";
-  if(p&&v.restock!==null){
-   try{alloc=M.calculate({gross:d.gross,taxBps:Math.round(Number(d.tax)*100),adjustments:adjustments(),members:o.rows.filter(x=>x.id!==null),stock:v.stock,unitPrice:v.needed===0?0:v.unit,budgets:d.budgets.map((b,i)=>({id:String(i+1),name:b.name,mode:b.mode,value:b.mode==="percent"?Math.round(Number(b.value)*100):Number(b.value)}))});}
+  if(p&&v.profit!==null&&complete("armory")){
+   try{alloc=M.allocateProfit(v.profit,d.budgets.map((b,i)=>({id:String(i+1),name:b.name,mode:b.mode,value:b.mode==="percent"?Math.round(Number(b.value)*100):Number(b.value)})));}
    catch(e){error=String(e.message??e);}
   }
+  else if(p&&!complete("armory"))error="Awaiting complete Xanax usage history.";
   return {alloc,error};
  }
  function allocationPanel(){
   if(!chosen()||!financialScope())return "";
   const d=draft(),o=observed(),a=allocationData(o);
-  return '<section class="war-flow-allocation"><h3>Faction allocations</h3><div class="war-inline war-stock-inputs"><label>Current Xanax stock'+field("data-war-stock",d.stock)+'</label><label>Replacement price'+field("data-war-price",d.price,String(o?.price??""))+'</label><button type="button" data-war-read-stock>Read stock</button></div>'+
+  return '<section class="war-flow-allocation"><h3>Faction allocations</h3>'+
    table(["Account","Mode","Value","Allocation",""],d.budgets.map((b,i)=>[field('data-war-budget="'+i+':name"',b.name,"Account","text"),'<select data-war-budget="'+i+':mode" aria-label="Allocation mode"><option value="percent" '+(b.mode==="percent"?"selected":"")+'>%</option><option value="flat" '+(b.mode==="flat"?"selected":"")+'>$</option></select>',field('data-war-budget="'+i+':value"',b.value),'<span data-war-allocated="'+i+'">'+money(a.alloc?.allocations?.[i]?.amount??null)+'</span>','<button type="button" data-war-budget-remove="'+i+'" aria-label="Remove allocation">×</button>']),"war-budget-table")+
    '<div class="war-inline"><button type="button" data-war-budget-add>Add account</button><span data-war-reserve role="status">'+esc(a.error||("Reserve "+money(a.alloc?.reserve??null)))+'</span></div></section>';
  }
@@ -249,7 +258,7 @@ const tornWarSettlementUi=(()=>{
   const reserve=panel.querySelector("[data-war-reserve]");if(reserve)reserve.textContent=a.error||("Reserve "+money(a.alloc?.reserve??null));
  }
  function replace(sel,fn){const el=mounted()?.querySelector(sel);if(el)el.innerHTML=fn();}
- function paint(){const v0=mounted(),choices=JSON.stringify(M.adjustmentRecipients(roster()));if(v0&&v0.dataset.warRecipientRoster!==choices&&!v0.querySelector("[data-war-finance]")?.contains(document.activeElement)){v0.dataset.warRecipientRoster=choices;paintFinance();}replace("[data-war-values]",values);replace("[data-war-totals]",metrics);paintAllocation();const sale=v0?.querySelector("[data-war-sale-breakdown]");if(sale)sale.innerHTML=flowValue("Total cache value",money(saleBreakdown(draft().gross,draft().commission).total),"","Confirmed sale proceeds plus explicitly entered commission; not market value.");replace("[data-war-members]",members);replace("[data-war-verify-status]",verificationBar);const v=mounted(),detail=v?.querySelector("[data-war-diagnostics]");if(detail&&detailsOpen&&!detail.contains(document.activeElement))detail.innerHTML=diagnostics();const adj=v?.querySelector("[data-war-adj-total]");if(adj)adj.textContent=money(adjTotal());}
+ function paint(){const v0=mounted(),choices=JSON.stringify(M.adjustmentRecipients(roster()));if(v0&&v0.dataset.warRecipientRoster!==choices&&!v0.querySelector("[data-war-finance]")?.contains(document.activeElement)){v0.dataset.warRecipientRoster=choices;paintFinance();}replace("[data-war-values]",values);replace("[data-war-totals]",metrics);paintAllocation();const sale=v0?.querySelector("[data-war-sale-breakdown]");if(sale)sale.innerHTML=marketMarkup();replace("[data-war-members]",members);replace("[data-war-verify-status]",verificationBar);const v=mounted(),detail=v?.querySelector("[data-war-diagnostics]");if(detail&&detailsOpen&&!detail.contains(document.activeElement))detail.innerHTML=diagnostics();const adj=v?.querySelector("[data-war-adj-total]");if(adj)adj.textContent=money(adjTotal());}
  function paintSelect(){replace("[data-war-selector]",selector);}
  function paintFinance(){replace("[data-war-finance]",financial);}
  function paintDetails(){replace("[data-war-diagnostics]",diagnostics);}
@@ -331,10 +340,11 @@ const tornWarSettlementUi=(()=>{
   if(view.dataset.warSettlementWired)return;view.dataset.warSettlementWired="1";
   view.addEventListener("toggle",e=>{if(e.target.matches?.("[data-war-details]")){detailsOpen=e.target.open;if(detailsOpen)paintDetails();}},true);
   view.addEventListener("click",async e=>{
-   if(!mounted()||!sync())return;const b=e.target.closest("[data-war-set-sale],[data-war-add],[data-war-remove],[data-war-refresh],[data-war-pause],[data-war-read-stock],[data-war-budget-add],[data-war-budget-remove],[data-war-fast],[data-war-verify]");if(!b)return;const d=draft();
+   if(!mounted()||!sync())return;const b=e.target.closest("[data-war-set-sale],[data-war-set-market],[data-war-add],[data-war-remove],[data-war-refresh],[data-war-pause],[data-war-read-stock],[data-war-budget-add],[data-war-budget-remove],[data-war-fast],[data-war-verify]");if(!b)return;const d=draft();
    if(b.hasAttribute("data-war-verify")){const c=chosen();if(c&&!c.local&&c.end){const v=verification();tornWarPayoutVerification.request(c,v.record?"check":"manual");}return;}
    if(b.hasAttribute("data-war-fast")){fast=!fast;paused=false;historyFailed=false;next=0;if(fast&&chosen()?.local){forceHistory=true;}paintSelect();paint();return;}
    if(b.hasAttribute("data-war-set-sale")){if(setSale())paintFinance();paint();}
+   else if(b.hasAttribute("data-war-set-market")){const c=chosen(),input=mounted()?.querySelector("[data-war-market-end]"),raw=input?.value??"",value=parseSale(raw);if(!c?.end)return;if(raw.trim()!==""&&value===null){saleNotice="Enter a whole-dollar historical market value.";paint();return;}if(persistFinancial({marketEnd:raw.trim()===""?null:{value,end:c.end,at:Date.now(),source:"manual historical"}}))paintFinance();paint();}
    else if(b.hasAttribute("data-war-add")){if(chosen()&&financialScope()){d.adjustments.push({to:"",amount:"0",why:""});persistFinancial({adjustments:d.adjustments});paintFinance();paint();}}
    else if(b.hasAttribute("data-war-remove")){if(chosen()&&financialScope()){d.adjustments.splice(Number(b.dataset.warRemove),1);persistFinancial({adjustments:d.adjustments});paintFinance();paint();}}
    else if(b.hasAttribute("data-war-refresh")&&!busy){forceHistory=true;historyFailed=false;paused=false;next=0;paintSelect();paint();}
@@ -347,7 +357,7 @@ const tornWarSettlementUi=(()=>{
   view.addEventListener("input",e=>{
    if(!mounted()||!sync())return;const t=e.target,d=draft();
    if(t.hasAttribute("data-war-sale")){const formatted=formatSale(t.value,t.selectionStart??t.value.length);if(formatted.value!==t.value){t.value=formatted.value;t.setSelectionRange(formatted.caret,formatted.caret);}d.sale=t.value;saleNotice="";return;}
-   if(t.hasAttribute("data-war-commission")){const formatted=formatSale(t.value,t.selectionStart??t.value.length);if(formatted.value!==t.value){t.value=formatted.value;t.setSelectionRange(formatted.caret,formatted.caret);}const value=t.value.trim()===""?null:parseSale(t.value);if(t.value.trim()!==""&&value===null){saleNotice="Enter a whole-dollar trader commission.";paint();return;}d.commission=t.value;persistFinancial({commission:value});paint();return;}
+   if(t.hasAttribute("data-war-market-end")){const formatted=formatSale(t.value,t.selectionStart??t.value.length);if(formatted.value!==t.value){t.value=formatted.value;t.setSelectionRange(formatted.caret,formatted.caret);}return;}
    if(t.hasAttribute("data-war-tax")){d.tax=t.value;if(tornWarSaleStore.validTax(d.tax))persistFinancial({tax:d.tax});else saleNotice="Invalid tax rate; last valid value retained.";}
    else if(t.hasAttribute("data-war-stock"))d.stock=t.value;
    else if(t.hasAttribute("data-war-price"))d.price=t.value;
@@ -363,7 +373,8 @@ const tornWarSettlementUi=(()=>{
   // Restore financial inputs before roster checks, cache hydration or API backoff.
   if(financialScope()&&chosen()){
    const switched=restoreWarSelection(),restored=restoreSale(),v=mounted(),finance=v?.querySelector("[data-war-finance]");
-   if(switched||restored||finance&&!finance.querySelector("[data-war-sale]")){paintFinance();if(switched)paintSelect();paint();}
+   const captured=captureMarket();
+   if(switched||restored||captured||finance&&!finance.querySelector("[data-war-sale]")){paintFinance();if(switched)paintSelect();paint();}
   }
   if(!cacheScope()||busy)return;
   if(!indexLoaded){void restoreIndex();return;}

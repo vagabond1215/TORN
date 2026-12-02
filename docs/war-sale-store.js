@@ -13,6 +13,11 @@ const tornWarSaleStore=(()=>{
   if(!Array.isArray(rows)||rows.length>500)throw Error("Invalid adjustment draft.");
   return rows.map(x=>{if(!x||["to","amount","why"].some(k=>typeof x[k]!=="string"||x[k].length>10000))throw Error("Invalid adjustment draft.");return {to:x.to,amount:x.amount,why:x.why};});
  }
+ function marketEnd(x){
+  if(x===null)return null;
+  if(!Number.isSafeInteger(x?.value)||x.value<0||!valid(x.end)||!["manual historical","near-end catalog"].includes(x.source)||!valid(x.at)||x.source==="near-end catalog"&&(x.at>x.end*1000||x.end*1000-x.at>900000))throw Error("Invalid war-end market value.");
+  return {value:x.value,end:x.end,at:x.at,source:x.source};
+ }
  function decode(raw){
   if(raw===null)return null;
   const x=JSON.parse(raw);
@@ -21,6 +26,7 @@ const tornWarSaleStore=(()=>{
   const out={version:2,at:x.at};
   if(Object.hasOwn(x,"gross")){if(!Number.isSafeInteger(x.gross)||x.gross<0||!valid(x.grossAt))throw Error("Saved sale value is invalid.");out.gross=x.gross;out.grossAt=x.grossAt;}
   if(Object.hasOwn(x,"commission")){if(x.commission!==null&&(!Number.isSafeInteger(x.commission)||x.commission<0)||!valid(x.commissionAt))throw Error("Saved trader commission is invalid.");out.commission=x.commission;out.commissionAt=x.commissionAt;}
+  if(Object.hasOwn(x,"marketEnd")){if(!valid(x.marketEndAt))throw Error("Invalid war-end market timestamp.");out.marketEnd=marketEnd(x.marketEnd);out.marketEndAt=x.marketEndAt;}
   if(Object.hasOwn(x,"tax")){if(!validTax(x.tax)||!valid(x.taxAt))throw Error("Saved tax rate is invalid.");out.tax=x.tax;out.taxAt=x.taxAt;}
   if(Object.hasOwn(x,"adjustments")){if(!valid(x.adjustmentsAt))throw Error("Saved adjustments are invalid.");out.adjustments=cleanAdjustments(x.adjustments);out.adjustmentsAt=x.adjustmentsAt;}
   return out;
@@ -47,7 +53,7 @@ const tornWarSaleStore=(()=>{
  function combine(a,b){
   if(!a)return b;if(!b)return a;
   const out={...a,at:Math.max(a.at,b.at)};
-  for(const field of ["gross","commission","tax","adjustments"]){const stamp=field+"At";if((b[stamp]??0)>(out[stamp]??0)){out[field]=b[field];out[stamp]=b[stamp];}}
+  for(const field of ["gross","commission","marketEnd","tax","adjustments"]){const stamp=field+"At";if((b[stamp]??0)>(out[stamp]??0)){out[field]=b[field];out[stamp]=b[stamp];}}
   return out;
  }
  function load(storage,scope,id,aliases=[]){
@@ -64,6 +70,7 @@ const tornWarSaleStore=(()=>{
   const old=load(storage,scope,id,aliases),stamp=Math.max(at,(old?.at??0)+1),x={...old,version:2,at:stamp};
   if(Object.hasOwn(patch,"gross")){if(!Number.isSafeInteger(patch.gross)||patch.gross<0)throw Error("Invalid sale value.");x.gross=patch.gross;x.grossAt=stamp;}
   if(Object.hasOwn(patch,"commission")){if(patch.commission!==null&&(!Number.isSafeInteger(patch.commission)||patch.commission<0))throw Error("Invalid trader commission.");x.commission=patch.commission;x.commissionAt=stamp;}
+  if(Object.hasOwn(patch,"marketEnd")){x.marketEnd=marketEnd(patch.marketEnd);x.marketEndAt=stamp;}
   if(Object.hasOwn(patch,"tax")){if(!validTax(patch.tax))throw Error("Enter a tax rate from 0 to 100, with at most two decimal places.");x.tax=patch.tax;x.taxAt=stamp;}
   if(Object.hasOwn(patch,"adjustments")){x.adjustments=cleanAdjustments(patch.adjustments);x.adjustmentsAt=stamp;}
   storage.setItem(key(scope,id),JSON.stringify(x));

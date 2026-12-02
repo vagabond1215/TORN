@@ -3066,7 +3066,7 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
 .war-flow-sale-input{display:flex;align-items:center;gap:.25rem}
 .war-flow-input input{width:100%;min-width:0;box-sizing:border-box;font-variant-numeric:tabular-nums}
 .war-flow-sale-input input{flex:1}
-.war-flow-branches{display:grid;grid-template-columns:1fr 1fr;gap:.45rem;margin:.4rem 0}
+.war-flow-branches{display:grid;grid-template-columns:minmax(0,1fr);gap:.45rem;margin:.4rem 0}
 .war-flow-branches>section{min-width:0;border:1px solid var(--border);border-radius:4px;padding:.35rem}
 .war-flow-branches h3,.war-flow-allocation h3{font-size:.88rem;margin:.1rem 0 .3rem}
 .war-flow-allocation{border:1px solid var(--border);border-radius:4px;padding:.45rem;margin:.4rem 0}
@@ -3078,3 +3078,7 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
 .war-payout .war-body{container-type:inline-size}
 @container(max-width:700px){.war-flow-branches{grid-template-columns:1fr}.war-flow-value strong{font-size:.85rem}}
 @container(max-width:400px){.war-flow-equation,.war-flow-sale{gap:.15rem}.war-flow-value,.war-flow-input{padding:.28rem .2rem}.war-flow-value small,.war-flow-input small,.war-flow-input label{font-size:.63rem}.war-flow-value strong{font-size:.75rem}.war-flow-sale{flex-wrap:wrap}.war-flow-sale .war-flow-input{flex-basis:30%}}
+
+/* Full-width payout equations; preserve digit groups on normal desktop widths. */
+.war-flow-branches .war-flow-value strong{white-space:nowrap;overflow-wrap:normal;font-size:clamp(.85rem,1.35vw,1.1rem)}
+@container(max-width:430px){.war-flow-branches .war-flow-value strong{font-size:.75rem;white-space:normal;overflow-wrap:anywhere}}
