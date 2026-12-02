@@ -74,7 +74,7 @@ const tornFactionLedger=(()=>{
   const intro='<p class="ledger-status">'+esc((mode!=="ledger"&&/^Waiting for shared API budget\b/i.test(historyStatus)?"":historyStatus)||all.length+" observed funds / OC records · newest 200 displayed")+' · Historical coverage incomplete; unknown effects are not booked.</p>';
   if(mode!=="ledger"){
    const warning=historyStatus&&!/^Waiting for shared API budget\b/i.test(historyStatus)&&!/^API coordinator busy\b/i.test(historyStatus)&&!/^Shared API slot busy\b/i.test(historyStatus)?'<p class="ledger-status" role="status">'+esc(historyStatus)+'</p>':"";
-   return warning+playerHistory(rows,signed)+(rows.slice(0,200).some(x=>x.displayAfterSource)?'<p class="ledger-status">* Total from latest verified balance; hover for observation time.</p>':"");
+   return warning+playerHistory(rows,signed);
   }
   return intro+table(["Time (TCT)","Movement","Amount","Faction change","Detail"],rows.slice(0,200).map(x=>{
    const at=new Date(x.at).toISOString().slice(0,19).replace("T"," ");
