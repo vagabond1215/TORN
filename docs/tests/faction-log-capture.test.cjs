@@ -2,7 +2,7 @@
 const fs=require("node:fs"),path=require("node:path"),assert=require("node:assert/strict");
 const read=p=>fs.readFileSync(path.join(__dirname,"..",p),"utf8");
 const script=read("torn-companion.user.js"),extract=(a,b)=>script.split(a)[1].split(b)[0];
-const model=new Function(extract("// BEGIN bundled faction observation parser","// END bundled faction observation parser")+extract("// BEGIN faction scanner preview helpers","// END faction scanner preview helpers")+extract("// BEGIN faction archive helpers","// END faction archive helpers")+"\nreturn {factionPageId,factionForumId,factionNavigationId,factionNewsRoot,readFactionRows,mergeFactionRows};")();
+const model=new Function(extract("// BEGIN bundled faction observation parser","// END bundled faction observation parser")+extract("// BEGIN faction scanner preview helpers","// END faction scanner preview helpers")+extract("// BEGIN faction archive helpers","// END faction archive helpers")+"\nreturn {factionPageId,factionForumId,factionNavigationId,factionIdentityEvidence,factionNewsRoot,readFactionRows,mergeFactionRows};")();
 const now=Date.UTC(2026,11,1,18),at=now-3600000,visible=x=>!x.hidden;
 const COPY='button[aria-label="Copy info"]',SAVE='button[aria-label="Save news"]';
 const row=(text,id=null,hidden=false)=>{
@@ -19,6 +19,21 @@ for(const btn of buttons)btn.parentElement=root;
 const doc={querySelectorAll:()=>buttons,body:{},documentElement:{}};
 assert.equal(model.factionForumId(root,visible),52984);
 const ownLoc={protocol:"https:",hostname:"www.torn.com",pathname:"/factions.php",search:"?step=your&type=1",hash:""};
+// Rendered live page: own faction badge plus matching named profile links; opponent ignored.
+const anchor=(href,label="",aria="")=>({href,innerText:label,textContent:label,getAttribute:k=>k==="href"?href:k==="aria-label"?aria:null});
+const role=anchor("https://www.torn.com/factions.php?step=your","","Faction: Co-leader of Blood Coven");
+const ownProfile=anchor("https://www.torn.com/factions.php?step=profile&ID=52984","Blood Coven");
+const opponent=anchor("https://www.torn.com/factions.php?step=profile&ID=57544","Iron Bank");
+const unlabelledForum=anchor("https://www.torn.com/forums.php#!p=forums&f=999&b=1&a=52984","Faction Forum");
+const linkDoc=(...links)=>({querySelectorAll:()=>links});
+assert.equal(model.factionNavigationId(linkDoc(role,ownProfile,opponent,unlabelledForum),ownLoc,visible),52984);
+assert.equal(model.factionNavigationId(linkDoc(role,ownProfile,opponent),ownLoc,visible),52984);
+assert.equal(model.factionNavigationId(linkDoc(role,opponent,unlabelledForum),ownLoc,visible),null);
+assert.equal(model.factionNavigationId(linkDoc(ownProfile,unlabelledForum),ownLoc,visible),null);
+assert.equal(model.factionNavigationId(linkDoc(role,ownProfile,anchor("/factions.php?step=profile&ID=12","Blood Coven")),ownLoc,visible),-1);
+assert.equal(model.factionNavigationId(linkDoc(role,ownProfile,anchor("/forums.php#!p=forums&f=999&a=12","Forum")),ownLoc,visible),-1);
+assert.equal(model.factionNavigationId(linkDoc(role,ownProfile),{...ownLoc,search:"?step=profile&ID=52984"},visible),null);
+assert.equal(model.factionForumId(linkDoc(anchor("https://www.torn.com/forums.php#!p=forums&amp;f=999&amp;a=52984","Forum")),visible),52984);
 const hiddenHeader={querySelectorAll:()=>[{...forum,hidden:true,innerText:"",textContent:"Forum"},{...leave,hidden:true,innerText:""}]};
 assert.equal(model.factionNavigationId(hiddenHeader,ownLoc,visible),52984);
 assert.equal(model.factionNavigationId(hiddenHeader,{...ownLoc,search:"?step=profile&ID=52984"},visible),null);

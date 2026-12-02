@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn City Guide - Passive Visible Status Bridge
 // @namespace    https://vagabond1215.github.io/TORN/
-// @version      2.9.3
+// @version      2.9.4
 // @description  Synchronize visible status bars, ranked market observations and opted-in personal activity logs locally; archive visible own-faction news locally when identity is verifiable. Read-only, no API key or network calls.
 // @match        https://www.torn.com/*
 // @match        https://torn.com/*
@@ -86,7 +86,7 @@
   if(window.top!==window)return;
   if(isGuide){
     // Version-only handshake: no player identity, account data or API requests.
-    const announceVersion=()=>window.dispatchEvent(new CustomEvent("torn-guide-companion-version",{detail:JSON.stringify({version:"2.9.3"})}));
+    const announceVersion=()=>window.dispatchEvent(new CustomEvent("torn-guide-companion-version",{detail:JSON.stringify({version:"2.9.4"})}));
     window.addEventListener("torn-guide-request-companion-version",announceVersion);
     announceVersion();
     let requestedLogOwner=null;
@@ -95,7 +95,7 @@
       const stored=GM_getValue(logPrefix+"rows:"+requestedLogOwner,null);
       const packet=stored?.playerId===requestedLogOwner?stored:null;
       window.dispatchEvent(new CustomEvent("torn-guide-log-snapshot",{detail:JSON.stringify({
-        version:1,playerId:requestedLogOwner,companionVersion:"2.9.3",capturedAt:packet?.capturedAt??null,
+        version:1,playerId:requestedLogOwner,companionVersion:"2.9.4",capturedAt:packet?.capturedAt??null,
         matched:packet?.matched??0,skipped:packet?.skipped??0,rows:Array.isArray(packet?.rows)?packet.rows.slice(0,logLimit):[]
       })}));
     }
@@ -143,10 +143,10 @@
       const meta=GM_getValue(archiveMeta,null);
       if(!meta?.buckets){
         const packet=GM_getValue(marketKey,null);
-        window.dispatchEvent(new CustomEvent("torn-guide-rw-snapshot",{detail:JSON.stringify({...((packet?.version===1&&Array.isArray(packet.rows))?packet:{version:1,rows:[]}),companionVersion:"2.9.3",bridgeAt:Date.now()})}));
+        window.dispatchEvent(new CustomEvent("torn-guide-rw-snapshot",{detail:JSON.stringify({...((packet?.version===1&&Array.isArray(packet.rows))?packet:{version:1,rows:[]}),companionVersion:"2.9.4",bridgeAt:Date.now()})}));
         return;
       }
-      window.dispatchEvent(new CustomEvent("torn-guide-rw-snapshot",{detail:JSON.stringify({version:2,kind:"meta",diagnostic:meta.diagnostic,companionVersion:"2.9.3",bridgeAt:Date.now(),buckets:meta.buckets})}));
+      window.dispatchEvent(new CustomEvent("torn-guide-rw-snapshot",{detail:JSON.stringify({version:2,kind:"meta",diagnostic:meta.diagnostic,companionVersion:"2.9.4",bridgeAt:Date.now(),buckets:meta.buckets})}));
       if(transferTimer!==null)clearTimeout(transferTimer);
       const pending=Object.entries(meta.buckets).filter(([id,rev])=>force||sent.get(id)!==rev);
       const next=()=>{
@@ -592,33 +592,74 @@
     }
     return ids.size===1?[...ids][0]:null;
   }
-  // Read static own-faction navigation metadata, including controls hidden by UI extensions. Never infer from news-story links.
-  function factionForumId(root,visible){
+  // Resolve only static Torn link metadata; never infer identity from an arbitrary opponent.
+  const factionLabel=x=>String(x??"").replace(/\s+/g," ").trim();
+  function factionHref(link){
+    return [link.href,link.getAttribute("href")].map(x=>String(x??"").trim().replace(/&amp;/gi,"&")).filter(Boolean);
+  }
+  function factionParams(value,pattern){
+    const m=value.match(pattern);if(!m)return null;
+    const params=Object.create(null);
+    try{for(const part of m[1].split("&")){
+      const pair=part.split("=");if(pair.length!==2)return null;
+      const k=decodeURIComponent(pair[0]),v=decodeURIComponent(pair[1]);
+      if(Object.hasOwn(params,k))return null;params[k]=v;
+    }}catch{return null;}
+    return params;
+  }
+  const forumPattern=/^(?:https:\/\/(?:www\.)?torn\.com\/|\/)?forums\.php(?:\?)?#!?\/?(.+)$/i;
+  const factionPattern=/^(?:https:\/\/(?:www\.)?torn\.com\/|\/)?factions\.php\?([^#]+)(?:#.*)?$/i;
+  const validFactionId=x=>/^[1-9]\d{0,12}$/.test(x??"")?Number(x):null;
+  const uniqueFactionId=ids=>ids.size===1?[...ids][0]:ids.size>1?-1:null;
+  function factionForumId(root,visible,anyLabel=false){
     if(!root)return null;
     const ids=new Set();
     for(const link of root.querySelectorAll("a[href]")){
-      const labels=[link.innerText,link.textContent,link.getAttribute("aria-label")].map(x=>String(x??"").replace(/\s+/g," ").trim());
-      if(!labels.includes("Forum"))continue;
-      const match=String(link.getAttribute("href")??"").match(/^(?:https:\/\/(?:www\.)?torn\.com\/|\/)?forums\.php#!?\/?(.+)$/);
-      if(!match)continue;
-      const params=Object.create(null);
-      let valid=true;
-      for(const part of match[1].split("&")){
-        const pair=part.split("=");
-        if(pair.length!==2||Object.hasOwn(params,pair[0])){valid=false;break;}
-        params[pair[0]]=pair[1];
+      const labels=[link.innerText,link.textContent,link.getAttribute("aria-label")].map(factionLabel);
+      if(!anyLabel&&!labels.some(x=>/^Forum$/i.test(x)))continue;
+      for(const href of factionHref(link)){
+        const q=factionParams(href,forumPattern);
+        if(q?.p==="forums"&&q.f==="999"&&validFactionId(q.a))ids.add(validFactionId(q.a));
       }
-      if(valid&&params.p==="forums"&&params.f==="999"&&/^[1-9]\d{0,12}$/.test(params.a??""))ids.add(Number(params.a));
     }
-    return ids.size===1?[...ids][0]:ids.size>1?-1:null;
+    return uniqueFactionId(ids);
   }
-  function factionNavigationId(doc,loc,visible){
-    if(!factionPreviewRoute(loc))return null;
-    const leave=Array.from(doc.querySelectorAll("a[href]")).some(a=>/^(?:https:\/\/(?:www\.)?torn\.com\/|\/)?factions\.php\?step=quit$/.test(a.getAttribute("href")??""));
-    // The route and own-page leave link corroborate the labeled faction Forum link.
-    // Reading these hrefs is not an interaction and does not capture hidden news.
-    return leave?factionForumId(doc,visible):null;
+  function factionIdentityEvidence(doc,loc,visible){
+    const none={id:null,forum:null,profile:null,role:false,leave:false};
+    if(!factionPreviewRoute(loc))return none;
+    const links=Array.from(doc.querySelectorAll("a[href]"));
+    const names=new Set();
+    let leave=false;
+    for(const link of links){
+      for(const href of factionHref(link)){
+        const q=factionParams(href,factionPattern);
+        if(q?.step==="quit"&&Object.keys(q).length===1)leave=true;
+        if(q?.step!=="your"||!visible(link))continue;
+        const role=factionLabel(link.getAttribute("aria-label")).match(/^Faction:\s*.+?\s+of\s+(.+)$/i);
+        if(role)names.add(factionLabel(role[1]).toLowerCase());
+      }
+    }
+    const role=names.size===1,profiles=new Set();
+    if(role)for(const link of links){
+      if(!visible(link))continue;
+      const labels=[link.innerText,link.textContent].map(x=>factionLabel(x).toLowerCase());
+      if(!labels.some(x=>names.has(x)))continue;
+      for(const href of factionHref(link)){
+        const q=factionParams(href,factionPattern);
+        if(q?.step==="profile"&&validFactionId(q.ID))profiles.add(validFactionId(q.ID));
+      }
+    }
+    const labelled=factionForumId(doc,visible),forum=factionForumId(doc,visible,true),profile=uniqueFactionId(profiles);
+    // An unlabeled forum link is only corroboration, not authority on its own.
+    // An own-role badge + an exact faction name/profile match provides an independent identity path.
+    let id=null;
+    if(names.size>1||labelled===-1||profile===-1||forum===-1)id=-1;
+    else if(labelled&&profile&&labelled!==profile||forum&&profile&&forum!==profile)id=-1;
+    else if(role&&profile)id=profile;
+    else if(leave&&labelled)id=labelled;
+    return {id,forum,profile,role,leave};
   }
+  function factionNavigationId(doc,loc,visible){return factionIdentityEvidence(doc,loc,visible).id;}
   function factionNewsRoot(doc,visible){
     const labels=["Main News","Attacking","Funds","Armory","Crimes","Membership"];
     for(const btn of doc.querySelectorAll("button")){
@@ -687,8 +728,9 @@
     return factionId?{playerId,factionId,channel:category==="main_news"?"main":category,root}:null;
   }
   function factionDiagnostic(){
-    const forum=factionNavigationId(document,location,rendered),root=factionRoot();
-    return "v2.9.3 · own player "+(extractOwnId()?"found":"missing")+" · news container "+(root?"found":"missing")+" · Forum ID "+(forum===-1?"conflicting":forum??"not found");
+    const evidence=factionIdentityEvidence(document,location,rendered),root=factionRoot();
+    const format=id=>id===-1?"conflicting":id??"not found";
+    return "v2.9.4 · own player "+(extractOwnId()?"found":"missing")+" · news container "+(root?"found":"missing")+" · own role "+(evidence.role?"found":"missing")+" · Forum ID "+format(evidence.forum)+" · profile ID "+format(evidence.profile)+" · leave link "+(evidence.leave?"found":"missing");
   }
   function publishFaction(manual=false){
     const scope=factionScope(),panel=document.getElementById(factionPreviewPanel),status=panel?.querySelector("[data-faction-preview-result]");
@@ -714,7 +756,7 @@
     if(!panel||panel.dataset.scope!==scopeKey){
       panel?.remove();panel=document.createElement("section");panel.id=factionPreviewPanel;panel.dataset.scope=scopeKey;
       panel.style.cssText="display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:8px;margin:8px 0;border:1px solid #777;border-radius:5px;font-size:12px";
-      panel.innerHTML='<strong>Torn Guide · Faction log archive · v2.9.3</strong><button type="button" data-faction-preview-scan>Capture loaded news</button><label><input type="checkbox" data-faction-auto> Auto-capture while focused</label><button type="button" data-faction-clear>Clear channel</button><span data-faction-preview-result role="status"></span>';
+      panel.innerHTML='<strong>Torn Guide · Faction log archive · v2.9.4</strong><button type="button" data-faction-preview-scan>Capture loaded news</button><label><input type="checkbox" data-faction-auto> Auto-capture while focused</label><button type="button" data-faction-clear>Clear channel</button><span data-faction-preview-result role="status"></span>';
       const auto=panel.querySelector("[data-faction-auto]"),clear=panel.querySelector("[data-faction-clear]"),capture=panel.querySelector("[data-faction-preview-scan]");
       auto.disabled=clear.disabled=!scope;auto.checked=!!scope&&GM_getValue(factionLogPrefix+"auto:"+scope.playerId+":"+scope.factionId,true)===true;
       capture.addEventListener("click",()=>{
