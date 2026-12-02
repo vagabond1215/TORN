@@ -58,6 +58,12 @@ assert.equal(capture.candidates,4);assert.equal(capture.rows.length,3);assert.eq
 assert.equal(model.mergeFactionRows(capture.rows,capture.rows,now).length,3);
 assert.equal(model.mergeFactionRows([],capture.rows,now).filter(x=>x.text==="Same").length,2);
 const guide=new Function("window","document",read("faction-log.js")+"\nreturn tornFactionLog;")({addEventListener:()=>{}},{addEventListener:()=>{}});
+const expectedCategories={main:["main"],attacking:["attack"],funds:["depositFunds","giveFunds"],armory:["armoryAction","armoryDeposit"],crimes:["crime"],membership:["membership"]};
+for(const [id,label,sources] of guide.channels)assert.equal(JSON.stringify(sources),JSON.stringify(expectedCategories[id]));
+const coordinator=read("guide-features.js");
+const allowed=JSON.parse(coordinator.match(/(\["main","attack"[^\]]+\])\.includes\(factionJob\.category\)/)[1]);
+for(const sources of Object.values(expectedCategories))for(const category of sources)assert.equal(allowed.includes(category),true);
+for(const invalid of ["crimes","attacking","funds"])assert.equal(allowed.includes(invalid),false);
 const expected={playerId:11,factionId:52984,channel:"armory",requestId:"test"};
 const packet={...expected,version:1,capturedAt:now,rows:capture.rows};
 assert.equal(guide.validateCompanion(packet,expected,now).rows.length,3);

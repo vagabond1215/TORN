@@ -267,7 +267,7 @@ const tornGuideApi=(()=>{
     if(!key||!Number.isSafeInteger(id)||id<=0)return {status:"disconnected"};
     if(authorization!==null&&(typeof authorization.isCurrent!=="function"||typeof authorization.verifyOnly!=="boolean"||authorization.verifyOnly&&cursor!==null))return {status:"stopped",reason:"Invalid idle log authorization"};
     const allowed=()=>{try{return (authorization===null||authorization.isCurrent()===true)&&(!factionJob||factionAccess().snapshot?.faction===factionJob.faction);}catch{return false;}};
-    if(factionJob&&(!Number.isSafeInteger(factionJob.faction)||!["main","attacking","funds","armoryAction","armoryDeposit","crimes","membership"].includes(factionJob.category)||cursor!==null))return {status:"stopped",reason:"Invalid faction news job"};
+    if(factionJob&&(!Number.isSafeInteger(factionJob.faction)||!["main","attack","depositFunds","giveFunds","armoryAction","armoryDeposit","crime","membership"].includes(factionJob.category)||cursor!==null))return {status:"stopped",reason:"Invalid faction news job"};
     if(!allowed())return {status:"changed"};
     if(cursor!==null&&(typeof cursor!=="string"||!/^\d{1,30}$/.test(cursor)))return {status:"stopped",reason:"Invalid pagination cursor"};
     if(typeof document==="undefined"||document.visibilityState!=="visible")return {status:"busy"};
