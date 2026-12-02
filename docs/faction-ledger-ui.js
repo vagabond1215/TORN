@@ -3,12 +3,12 @@
 const tornFactionLedger=(()=>{
  const M=tornFactionLedgerModel,esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
  const fmt=x=>x===null||x===undefined?"—":Number(x).toLocaleString("en-US"),money=x=>x===null||x===undefined?"—":(x<0?"−$":"$")+fmt(Math.abs(x));
- let scope=null,seq=0,snapshot=null,checked=null,busy=false,next=0,requested=true,status="",query="",playerSort="name",playerDirection="asc",newName="",accountError="",accounts=[],mode="ledger",historyStatus="",historyNext=0,historySources=new Map(),historyLocal=new Map(),historyLocalAt=new Map(),historyRequest=null,historySeq=0,historyBusy=false,historyLoaded=false,historyRestoring=false,historyChecked=new Map(),balanceLoaded=false,balanceRestoring=false,balanceRecord=null,balanceRoster=null,cacheStatus="",balanceDenied=false;
+ let scope=null,seq=0,snapshot=null,checked=null,busy=false,next=0,requested=true,status="",query="",playerSort="name",playerDirection="asc",newName="",accountError="",accounts=[],mode="ledger",historyStatus="",historyNext=0,historySources=new Map(),historyLocal=new Map(),historyLocalAt=new Map(),historyRequest=null,historySeq=0,historyBusy=false,historyLoaded=false,historyRestoring=false,historyChecked=new Map(),historyCoverage={},balanceLoaded=false,balanceRestoring=false,balanceRecord=null,balanceRoster=null,cacheStatus="",balanceDenied=false;
  const defaults=()=>["Armory","Xanax","Events"].map(name=>({name,value:"0"}));
  function current(){
   const a=tornGuideApi.factionAccess(),s=a.snapshot,valid=s&&!a.stale&&s.owner===tornGuideApi.state.identity?.id&&Array.isArray(s.rows);
   const k=valid?JSON.stringify([s.owner,s.faction,s.connection]):null;
-  if(scope!==k){scope=k;seq++;snapshot=null;checked=null;busy=false;next=0;requested=true;status="";query="";playerSort="name";playerDirection="asc";newName="";accountError="";accounts=defaults();historyStatus="";historyNext=0;historySources=new Map();historyLocal=new Map();historyLocalAt=new Map();historyRequest=null;historyBusy=false;historyLoaded=false;historyRestoring=false;historyChecked=new Map();balanceLoaded=false;balanceRestoring=false;balanceRecord=null;balanceRoster=null;cacheStatus="";balanceDenied=false;}
+  if(scope!==k){scope=k;seq++;snapshot=null;checked=null;busy=false;next=0;requested=true;status="";query="";playerSort="name";playerDirection="asc";newName="";accountError="";accounts=defaults();historyStatus="";historyNext=0;historySources=new Map();historyLocal=new Map();historyLocalAt=new Map();historyRequest=null;historyBusy=false;historyLoaded=false;historyRestoring=false;historyChecked=new Map();historyCoverage={};balanceLoaded=false;balanceRestoring=false;balanceRecord=null;balanceRoster=null;cacheStatus="";balanceDenied=false;}
   if(valid&&balanceRecord&&balanceRoster!==s.rows){const restored=M.restoreBalance(balanceRecord,s,s.rows);snapshot=restored?.snapshot??null;checked=restored?.at??null;balanceRoster=s.rows;}
   return valid?s:null;
  }
@@ -60,7 +60,7 @@ const tornFactionLedger=(()=>{
    const amount=hasChange?signed(x.memberDelta):hasCash?signed(x.cashDelta):money(x.amount);
    const amountTip=hasChange?(x.memberDeltaSource?"Deposit amount; balance change derived from deposit rule.":"Confirmed member balance change."):hasCash?"Cash movement only; member balance effect not verified.": "Transaction direction not verified.";
    return '<article class="ledger-history-item" role="listitem"><time class="ledger-history-time" datetime="'+esc(iso)+'"><strong>'+esc(day)+'</strong><span>'+esc(time)+' TCT</span></time>'+
-    '<div class="ledger-history-main"><div class="ledger-history-summary">'+cell("Player / type",movement,"ledger-history-movement")+cell("Amount",amount,"",amountTip)+cell("Total",money(x.after),"",x.after==null?"Ending balance not included in this record":"Confirmed balance after transaction")+'</div>'+
+    '<div class="ledger-history-main"><div class="ledger-history-summary">'+cell("Player / type",movement,"ledger-history-movement")+cell("Amount",amount,"",amountTip)+cell("Total",x.displayAfterSource?money(x.displayAfter)+"*":money(x.after),"",x.displayAfterSource?"Derived from latest balance observed "+new Date(x.displayAfterAt).toISOString().slice(0,19).replace("T"," ")+" TCT; funds history checked through observation, no later known change.":x.after==null?"Ending balance not included in this record":"Confirmed balance after transaction")+'</div>'+
     '<div class="ledger-history-detail">'+esc(x.text)+'</div></div></article>';
   }).join("")+'</div></div>';
  }
@@ -68,12 +68,13 @@ const tornFactionLedger=(()=>{
   const funds=tornFactionLog.rowsFor("funds",historySources,"",historyLocal.get("funds")??[]),crimes=tornFactionLog.rowsFor("crimes",historySources,"",historyLocal.get("crimes")??[]).filter(x=>/successfully completed.*deposited into the faction vault/i.test(x.text));
   const all=[...funds,...crimes].sort((a,b)=>b.at-a.at).map(tornFactionMoneyHistory.transaction);
   const q=query.trim().toLowerCase();
-  const rows=all.filter(x=>mode==="ledger"?x.factionDelta!==0:x.kind!=="OC income"&&(!q||x.text.toLowerCase().includes(q)));
+  const observed=mode==="ledger"?all:tornFactionMoneyHistory.latestTotals(all,snapshot?.members??[],historyCoverage);
+  const rows=observed.filter(x=>mode==="ledger"?x.factionDelta!==0:x.kind!=="OC income"&&(!q||x.text.toLowerCase().includes(q)));
   const signed=x=>x===null||x===undefined?"—":(x>0?"+":"")+money(x);
   const intro='<p class="ledger-status">'+esc((mode!=="ledger"&&/^Waiting for shared API budget\b/i.test(historyStatus)?"":historyStatus)||all.length+" observed funds / OC records · newest 200 displayed")+' · Historical coverage incomplete; unknown effects are not booked.</p>';
   if(mode!=="ledger"){
    const warning=historyStatus&&!/^Waiting for shared API budget\b/i.test(historyStatus)&&!/^API coordinator busy\b/i.test(historyStatus)&&!/^Shared API slot busy\b/i.test(historyStatus)?'<p class="ledger-status" role="status">'+esc(historyStatus)+'</p>':"";
-   return warning+playerHistory(rows,signed);
+   return warning+playerHistory(rows,signed)+(rows.slice(0,200).some(x=>x.displayAfterSource)?'<p class="ledger-status">* Total from latest verified balance; hover for observation time.</p>':"");
   }
   return intro+table(["Time (TCT)","Movement","Amount","Faction change","Detail"],rows.slice(0,200).map(x=>{
    const at=new Date(x.at).toISOString().slice(0,19).replace("T"," ");
@@ -109,7 +110,7 @@ const tornFactionLedger=(()=>{
    if(!current()||token!==seq)return;
    for(let i=0;i<sources.length;i++){
     const r=results[i].status==="fulfilled"?results[i].value:null;
-    if(r){historySources.set(sources[i],r.rows);historyChecked.set(sources[i],r.at);}
+    if(r){historySources.set(sources[i],r.rows);historyChecked.set(sources[i],r.at);if(r.head)historyCoverage[sources[i]]=r.head;}
    }
    if(results.some(r=>r.status==="rejected"))historyStatus="Some saved history unavailable";
    historyLoaded=true;
@@ -124,11 +125,12 @@ const tornFactionLedger=(()=>{
 
    const source=sources.sort((a,b)=>(historyChecked.get(a)??0)-(historyChecked.get(b)??0))[0];
    if(Date.now()-(historyChecked.get(source)??0)<300000){historyNext=Date.now()+60000;return;}
+   const through=Date.now();
    const p=await tornGuideApi.warSettlementRead({kind:"ledgerNews",category:source,faction:s.faction});
    if(token!==seq||!current()||token!==seq)return;
-   const rows=tornFactionLog.normalize(p,source),r=await tornFactionDataCache.putNews(s,source,rows);
+   const rows=tornFactionLog.normalize(p,source),head=tornFactionMoneyHistory.headCoverage(p,rows,through),r=await tornFactionDataCache.putNews(s,source,rows,Date.now(),head);
    if(token!==seq||!current()||token!==seq)return;
-   historySources.set(source,r.rows);historyChecked.set(source,r.at);historyStatus="";
+   historySources.set(source,r.rows);historyChecked.set(source,r.at);if(r.head)historyCoverage[source]=r.head;historyStatus="";
   }catch(e){if(token===seq){historyStatus=String(e.message??e);if(!e.warWait)historyNext=Date.now()+60000;}}
   finally{if(token===seq){historyBusy=false;paintHistory();}}
  }
@@ -169,7 +171,7 @@ const tornFactionLedger=(()=>{
     if(value){snapshot=value.snapshot;checked=value.at;balanceRecord=value.record;balanceRoster=live.rows;cacheStatus="Restored saved snapshot";}
    }
   }catch{if(token===seq)cacheStatus="Saved balance archive unavailable";}
-  finally{if(token===seq){balanceRestoring=false;balanceLoaded=true;updateTotals();paint("[data-ledger-players]",players);}}
+  finally{if(token===seq){balanceRestoring=false;balanceLoaded=true;updateTotals();paint("[data-ledger-players]",players);paintHistory();}}
  }
  async function refresh(){
   const s=current();if(!s||busy||!mounted())return;
@@ -199,7 +201,7 @@ const tornFactionLedger=(()=>{
    if(denied){snapshot=null;checked=null;balanceRecord=null;balanceRoster=null;balanceDenied=true;status="Balance access denied; saved values hidden.";cacheStatus="";}
    else status=e?.warWait?"Waiting for shared API budget.":"Refresh unavailable; keeping last observed balances.";
   }}
-  finally{if(token===seq){busy=false;updateTotals();paint("[data-ledger-players]",players);}}
+  finally{if(token===seq){busy=false;updateTotals();paint("[data-ledger-players]",players);paintHistory();}}
  }
  function wire(view){
   if(view.dataset.ledgerWired)return;view.dataset.ledgerWired="1";

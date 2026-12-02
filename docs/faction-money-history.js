@@ -26,6 +26,43 @@ const tornFactionMoneyHistory=(()=>{
   if(x&&dollars(x[2])!==null)return {...row,kind:"OC income",member:"",actor:x[1],amount:dollars(x[2]),memberDelta:null,factionDelta:dollars(x[2]),before:null,after:null};
   return {...row,kind:"Unclassified / review",member:"",actor:"",amount:null,memberDelta:null,factionDelta:null,before:null,after:null};
  }
- return {transaction};
+ // A successful descending head page proves coverage only to its oldest row
+ // (strictly after that second), unless the API explicitly reports no next page.
+ function headCoverage(payload,rows,through){
+  if(!Number.isSafeInteger(through)||through<=0||!Array.isArray(rows)||rows.length>100||!Array.isArray(payload?.news)||payload.news.length!==rows.length||rows.some(x=>!Number.isSafeInteger(x.at)||x.at<=0))return null;
+  if(rows.some((x,i)=>i>0&&x.at>rows[i-1].at))return null;
+  const complete=rows.length<100&&payload._metadata?.links?.next===null;
+  if(!rows.length&&!complete)return null;
+  const from=complete?0:rows.at(-1).at;
+  if(from>=through)return null;
+  return {from,through};
+ }
+ // Display-only join. Never change reported after, delta, or accounting values.
+ function latestTotals(rows,members,coverage,now=Date.now()){
+  if(!Array.isArray(rows)||!Array.isArray(members))return rows;
+  const key=x=>String(x??"").trim().toLowerCase(),names=new Map(),byName=new Map();
+  for(const b of members){const k=key(b.name);if(k)names.set(k,[...(names.get(k)??[]),b]);}
+  let latestUnknown=0;
+  for(const r of rows){
+   if(!Number.isSafeInteger(r.at)||r.kind==="OC income")continue;
+   const k=key(r.member);
+   if(!k){latestUnknown=Math.max(latestUnknown,r.at);continue;}
+   const p=byName.get(k);
+   if(!p||r.at>p.at)byName.set(k,{at:r.at,count:1});
+   else if(r.at===p.at)p.count++;
+  }
+  const covers=(at,observed)=>["depositFunds","giveFunds"].every(s=>{
+   const c=coverage?.[s];return Number.isSafeInteger(c?.from)&&c.from>=0&&Number.isSafeInteger(c?.through)&&c.through<=now&&c.from<at&&c.through>=observed;
+  });
+  return rows.map(r=>{
+   if(r.after!=null||!["Deposit","Money given / withdrawal"].includes(r.kind)||!Number.isSafeInteger(r.amount)||r.amount<0||!Number.isSafeInteger(r.at))return r;
+   const k=key(r.member),found=names.get(k),latest=byName.get(k);
+   if(found?.length!==1||latest?.at!==r.at||latest.count!==1||latestUnknown>=r.at)return r;
+   const b=found[0],observed=b.observedAt;
+   if(b.retained||b.current!==true||!Number.isSafeInteger(b.money)||!Number.isSafeInteger(observed)||observed>now||observed-r.at<1000||!covers(r.at,observed))return r;
+   return {...r,displayAfter:b.money,displayAfterAt:observed,displayAfterSource:"latest balance snapshot"};
+  });
+ }
+ return {transaction,headCoverage,latestTotals};
 })();
 if(typeof module!=="undefined")module.exports=tornFactionMoneyHistory;

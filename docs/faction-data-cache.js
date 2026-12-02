@@ -100,13 +100,15 @@ const tornFactionDataCache=(()=>{
   }
   return isCurrent()?{pending,done,attacks,news,chains,reads}:null;
  }
- function mergeNews(old,incoming,at){
+ function mergeNews(old,incoming,at,head=null){
   const map=new Map((old?.rows??[]).map(x=>[JSON.stringify([x.id,x.at,x.text]),x]));
   for(const x of incoming){const row=pick(x,["id","at","text","source"]);map.set(JSON.stringify([row.id,row.at,row.text]),row);}
-  return {version:1,at:Math.max(old?.at??0,at),rows:[...map.values()].sort((a,b)=>b.at-a.at)};
+  const validHead=x=>Number.isSafeInteger(x?.from)&&x.from>=0&&Number.isSafeInteger(x?.through)&&x.through>x.from&&x.through<=at;
+  const prior=old?.head,selected=validHead(head)&&(!validHead(prior)||head.through>prior.through)?head:validHead(prior)?prior:null;
+  return {version:1,at:Math.max(old?.at??0,at),rows:[...map.values()].sort((a,b)=>b.at-a.at),...(selected?{head:{from:selected.from,through:selected.through}}:{})};
  }
  async function getNews(s,source){const r=await read(key(s,"news",source));return r?.version===1&&Array.isArray(r.rows)?r:null;}
- async function putNews(s,source,rows,at=Date.now()){return update(key(s,"news",source),old=>mergeNews(old,rows,at));}
+ async function putNews(s,source,rows,at=Date.now(),head=null){return update(key(s,"news",source),old=>mergeNews(old,rows,at,head));}
  // Separate read-only intelligence archive, not the payout history or authorization source.
  async function getIntelHistory(s,M,at=Date.now()){
   const r=await read(key(s,"intel-history"));
