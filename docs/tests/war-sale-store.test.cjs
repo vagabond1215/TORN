@@ -57,3 +57,12 @@ assert.throws(()=>S.link(storage,s,local,23),/Conflicting/);
 S.savePatch(storage,s,20,{adjustments:[]},[],4000);
 assert.equal(S.load(storage,s,20).adjustments.length,0);
 console.log("Legacy sale migration, independent draft fields, durable aliases and selection passed.");
+
+S.savePatch(storage,s,20,{commission:100},[],5000);
+assert.equal(S.load(storage,s,20).commission,100);
+assert.equal(S.load(storage,s,20).gross,123);
+S.savePatch(storage,s,20,{commission:null},[],5001);
+assert.equal(S.load(storage,s,20).commission,null);
+assert.throws(()=>S.savePatch(storage,s,20,{commission:-1}),/commission/);
+S.savePatch(storage,s,local,{commission:99},[],5002);
+assert.equal(S.load(storage,s,22).commission,99);

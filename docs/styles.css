@@ -3046,3 +3046,31 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
  .ledger-history-column-labels span{text-align:left}
  .ledger-history-item .ledger-history-summary{height:6rem}
 }
+
+/* Settlement flow: compact equations, separate economic and cash views. */
+.war-payout .war-flow,.war-flow-sale{min-width:0}
+.war-flow-sale,.war-flow-equation{display:flex;align-items:stretch;gap:.3rem;margin:.25rem 0;min-width:0}
+.war-flow-value,.war-flow-input{flex:1 1 0;min-width:0;background:var(--raised);border:1px solid var(--border);border-radius:4px;padding:.38rem .45rem;display:flex;flex-direction:column;justify-content:center;gap:.15rem}
+.war-flow-value small,.war-flow-input small,.war-flow-input label{font-size:.7rem;color:var(--muted);line-height:1.2}
+.war-flow-value strong{font-size:clamp(.82rem,1.35vw,1.05rem);font-variant-numeric:tabular-nums;overflow-wrap:anywhere;line-height:1.25}
+.war-flow-op{align-self:center;flex:none;color:var(--muted);font-weight:700;text-align:center}
+.war-flow-result strong{color:var(--accent-strong)}
+.war-flow-deduction strong{color:#f2ae77}
+:root[data-theme="light"] .war-flow-deduction strong{color:#a34e13}
+.war-flow-sale [data-war-sale-breakdown]{flex:1 1 0;min-width:0}
+.war-flow-sale [data-war-sale-breakdown]>.war-flow-value{height:100%;box-sizing:border-box}
+.war-flow-sale-input{display:flex;align-items:center;gap:.25rem}
+.war-flow-input input{width:100%;min-width:0;box-sizing:border-box;font-variant-numeric:tabular-nums}
+.war-flow-sale-input input{flex:1}
+.war-flow-branches{display:grid;grid-template-columns:1fr 1fr;gap:.45rem;margin:.4rem 0}
+.war-flow-branches>section{min-width:0;border:1px solid var(--border);border-radius:4px;padding:.35rem}
+.war-flow-branches h3,.war-flow-allocation h3{font-size:.88rem;margin:.1rem 0 .3rem}
+.war-flow-allocation{border:1px solid var(--border);border-radius:4px;padding:.45rem;margin:.4rem 0}
+.war-stock-inputs{flex-wrap:wrap;margin-bottom:.35rem}
+.war-stock-inputs label{min-width:9rem;font-size:.75rem}
+.war-budget-table input,.war-budget-table select{width:100%;min-width:4rem;box-sizing:border-box}
+.war-budget-table td:nth-child(4),.war-budget-table th:nth-child(4){text-align:right;font-variant-numeric:tabular-nums}
+.war-flow-allocation [data-war-reserve]{margin-left:auto;font-size:.75rem;text-align:right}
+.war-payout .war-body{container-type:inline-size}
+@container(max-width:700px){.war-flow-branches{grid-template-columns:1fr}.war-flow-value strong{font-size:.85rem}}
+@container(max-width:400px){.war-flow-equation,.war-flow-sale{gap:.15rem}.war-flow-value,.war-flow-input{padding:.28rem .2rem}.war-flow-value small,.war-flow-input small,.war-flow-input label{font-size:.63rem}.war-flow-value strong{font-size:.75rem}.war-flow-sale{flex-wrap:wrap}.war-flow-sale .war-flow-input{flex-basis:30%}}

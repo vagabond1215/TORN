@@ -20,6 +20,7 @@ const tornWarSaleStore=(()=>{
   if(x?.version!==2||!valid(x.at))throw Error("Saved sale value is invalid.");
   const out={version:2,at:x.at};
   if(Object.hasOwn(x,"gross")){if(!Number.isSafeInteger(x.gross)||x.gross<0||!valid(x.grossAt))throw Error("Saved sale value is invalid.");out.gross=x.gross;out.grossAt=x.grossAt;}
+  if(Object.hasOwn(x,"commission")){if(x.commission!==null&&(!Number.isSafeInteger(x.commission)||x.commission<0)||!valid(x.commissionAt))throw Error("Saved trader commission is invalid.");out.commission=x.commission;out.commissionAt=x.commissionAt;}
   if(Object.hasOwn(x,"tax")){if(!validTax(x.tax)||!valid(x.taxAt))throw Error("Saved tax rate is invalid.");out.tax=x.tax;out.taxAt=x.taxAt;}
   if(Object.hasOwn(x,"adjustments")){if(!valid(x.adjustmentsAt))throw Error("Saved adjustments are invalid.");out.adjustments=cleanAdjustments(x.adjustments);out.adjustmentsAt=x.adjustmentsAt;}
   return out;
@@ -46,7 +47,7 @@ const tornWarSaleStore=(()=>{
  function combine(a,b){
   if(!a)return b;if(!b)return a;
   const out={...a,at:Math.max(a.at,b.at)};
-  for(const field of ["gross","tax","adjustments"]){const stamp=field+"At";if((b[stamp]??0)>(out[stamp]??0)){out[field]=b[field];out[stamp]=b[stamp];}}
+  for(const field of ["gross","commission","tax","adjustments"]){const stamp=field+"At";if((b[stamp]??0)>(out[stamp]??0)){out[field]=b[field];out[stamp]=b[stamp];}}
   return out;
  }
  function load(storage,scope,id,aliases=[]){
@@ -62,6 +63,7 @@ const tornWarSaleStore=(()=>{
   if(!valid(at))throw Error("Invalid save timestamp.");
   const old=load(storage,scope,id,aliases),stamp=Math.max(at,(old?.at??0)+1),x={...old,version:2,at:stamp};
   if(Object.hasOwn(patch,"gross")){if(!Number.isSafeInteger(patch.gross)||patch.gross<0)throw Error("Invalid sale value.");x.gross=patch.gross;x.grossAt=stamp;}
+  if(Object.hasOwn(patch,"commission")){if(patch.commission!==null&&(!Number.isSafeInteger(patch.commission)||patch.commission<0))throw Error("Invalid trader commission.");x.commission=patch.commission;x.commissionAt=stamp;}
   if(Object.hasOwn(patch,"tax")){if(!validTax(patch.tax))throw Error("Enter a tax rate from 0 to 100, with at most two decimal places.");x.tax=patch.tax;x.taxAt=stamp;}
   if(Object.hasOwn(patch,"adjustments")){x.adjustments=cleanAdjustments(patch.adjustments);x.adjustmentsAt=stamp;}
   storage.setItem(key(scope,id),JSON.stringify(x));
