@@ -84,8 +84,14 @@ const tornWarSettlementUi=(()=>{
   return '<div class="war-sale-note">'+(d.gross===null?"Sale value not set":"Sale value: "+money(d.gross))+' · Net: '+money(d.gross===null?null:d.gross-adjTotal())+'</div><div class="war-metrics">'+stat("War hits",fmt(sum("hits")))+stat("Participants",fmt(participants))+stat(count===null&&observedChains?"Chains (observed)":"Chains ended",fmt(count??(observedChains?.count||null)))+stat(max===null&&observedChains?"Max chain (observed)":"Max chain",fmt(max??(observedChains?.max||null)))+stat("Respect gained",fmt(sum("respect")))+stat("Assists",fmt(sum("assists")))+stat("Energy used (est.)",fmt(sum("attempts")===null?null:sum("attempts")*25))+stat("Pay per hit",money(p.result?.perHit??null))+'</div><small class="war-status" role="status">'+esc(p.error||status||(fast?"Fast war collection · up to 15 requests/min":c?.local?"Local news dates · awaiting verified war report":c?.end===null?"Current war · provisional":!o?.ready?"Collecting war records…":"Draft · review before paying"))+'</small>';
  }
  function members(){
-  const o=observed(),p=payout(o),paid=new Map(p.result?.members.map(x=>[x.id,x.payout])??[]);
-  return table(["Member [ID]","Hits","Assists","Payout","Xanax value"],(o?.rows??[]).map(x=>[esc(x.name)+" <small>["+esc(x.id??"unverified")+"]</small>",esc(o.knownAttacks?fmt(x.hits):"—"),esc(o.knownAttacks?fmt(x.assists):"—"),esc(p.result?money(x.id===null?0:paid.get(x.id)??0):"—"),esc(money(o.knownArmory&&o.price!==null?x.xanax*o.price:null))]),"war-member-table");
+  const o=observed(),p=payout(o),paid=new Map(p.result?.members.map(x=>[x.id,x])??[]);
+  const rows=(o?.rows??[]).map(x=>{
+   const allocation=p.result?(x.id===null?{payout:0,factionEarned:0}:paid.get(x.id)):null;
+   const e=M.memberEconomics(x,allocation?.factionEarned??null,o.knownArmory,o.price);
+   return [esc(x.name)+" <small>["+esc(x.id??"unverified")+"]</small>",esc(o.knownAttacks?fmt(x.hits):"—"),esc(o.knownAttacks?fmt(x.assists):"—"),esc(money(allocation?.payout??null)),esc(fmt(e.xanax)),esc(money(e.xanaxValue)),esc(money(e.factionEarned)),esc(money(e.factionProfit))];
+  });
+  const note=o?.knownArmory&&!complete("armory")?'<small class="war-status">Xanax costs and faction net profit use observed usage only; armory history may be incomplete.</small>':"";
+  return table(["Member [ID]","Hits","Assists","Payout","Xanax","Xanax value","Faction earned","Faction net profit"],rows,"war-member-table")+note;
  }
  function diagnostics(){
   const o=observed(),c=chosen(),d=draft(),cov=war?M.coverage(war,done):null,p=payout(o).result;

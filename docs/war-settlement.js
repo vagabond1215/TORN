@@ -201,7 +201,15 @@ const tornWarSettlement=(()=>{
   const weights=members.map(x=>({id:String(positive(x.id,"member ID")),weight:int(x.hits,"eligible hits")}));
   const totalHits=weights.reduce((n,x)=>add(n,x.weight,"hits"),0);
   const amounts=tornFactionManagementModel.allocate(pool,weights);
-  return {net,cut,pool,deductions,totalHits,perHit:totalHits?pool/totalHits:null,members:members.map((x,i)=>({...x,payout:amounts[i].amount}))};
+  const factionAmounts=tornFactionManagementModel.allocate(cut,weights);
+  return {net,cut,pool,deductions,totalHits,perHit:totalHits?pool/totalHits:null,members:members.map((x,i)=>({...x,payout:amounts[i].amount,factionEarned:factionAmounts[i].amount}))};
+ }
+ // Usage valuation is separate from actual stock replenishment and player payout.
+ function memberEconomics(member,settled,knownArmory,price){
+  const xanax=knownArmory?int(member.xanax,"member Xanax count"):null;
+  const xanaxValue=xanax===null||price===null||price===undefined?null:mul(xanax,int(price,"Xanax price"),"Xanax value");
+  const factionEarned=settled===null||settled===undefined?null:int(settled,"member faction earnings");
+  return {xanax,xanaxValue,factionEarned,factionProfit:factionEarned===null||xanaxValue===null?null:factionEarned-xanaxValue};
  }
  function marketPrice(payload,id){
   const raw=payload?.items??payload?.data?.items??payload?.payload?.items;
@@ -239,6 +247,6 @@ const tornWarSettlement=(()=>{
   if(allocated>available)throw Error("Budget allocations exceed remaining faction funds.");
   return {gross,deductions,net,cut,pool,totalHits,perHit:totalHits?pool/totalHits:0,needed,restock,available,allocations,reserve:available-allocated,members:paid};
  }
- return {history,logHistory,matchHistory,logChains,report,windows,coverage,stockSnapshot,localXanax,reportDiscrepancies,page,summarize,calculate,pay,marketPrice,cacheValue,adjustmentRecipients,validateAdjustments};
+ return {history,logHistory,matchHistory,logChains,report,windows,coverage,stockSnapshot,localXanax,reportDiscrepancies,page,summarize,calculate,pay,memberEconomics,marketPrice,cacheValue,adjustmentRecipients,validateAdjustments};
 })();
 if(typeof module!=="undefined")module.exports=tornWarSettlement;
