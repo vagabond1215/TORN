@@ -138,9 +138,17 @@ const tornWarSettlementUi=(()=>{
  }
  function selector(){return '<div class="war-inline"><label class="war-select-label">War<select data-war-history-select '+(busy?"disabled":"")+'><option value="" '+(!selected?"selected":"")+'>Select ranked war</option>'+(history??[]).map(x=>'<option value="'+x.id+'" '+(String(x.id)===selected?"selected":"")+'>'+esc((x.end===null?x.result:new Date(x.end*1000).toISOString().slice(0,10)+" · "+x.result)+" · "+x.opponentName+(x.local?" · local news":" · #"+x.id))+'</option>').join("")+'</select></label><button type="button" data-war-fast>'+ (fast?"Stop fast fetch":"Fetch war logs")+'</button></div>';}
  const stat=(label,v)=>'<div><small>'+esc(label)+'</small><strong>'+esc(v)+'</strong></div>';
+ function battleStats(o){
+  const c=chosen(),sum=k=>(k==="hits"?o?.knownHits:o?.knownAttacks)?o.rows.reduce((n,x)=>n+(x[k]??0),0):null;
+  const participants=o?.knownHits?o.rows.filter(x=>x.attempts>0||x.reportedHits>0).length:null;
+  const cm=new Map(chains.map(x=>[String(x.id),x])),count=war&&!chainFailed&&jobs.every(x=>x.kind!=="chains")&&done.some(x=>x.kind==="chains")?cm.size:null;
+  const max=count===null?null:Math.max(o?.s.maxChain??0,...[...cm.values()].map(x=>Number.isSafeInteger(x.chain)?x.chain:0));
+  const observedChains=c&&mainLocal?.capturedAt?M.logChains({...c,end:c.end??Math.floor(Date.now()/1000)},mainLocal.rows):null;
+  return stat(o?.official?"War hits (report)":"War hits (observed)",fmt(sum("hits")))+stat("Participants",fmt(participants))+stat(count===null&&observedChains?"Chains (observed)":"Chains ended",fmt(count??(observedChains?.count||null)))+stat(max===null&&observedChains?"Max chain (observed)":"Max chain",fmt(max??(observedChains?.max||null)))+stat("Respect gained",fmt(sum("respect")))+stat("Assists",fmt(sum("assists")))+stat("Energy used (est.)",fmt(sum("attempts")===null?null:sum("attempts")*25));
+ }
  function values(){
   const o=observed(),cache=war&&!war.provisional?M.cacheValue(war.rewards,tornGuideApi.state?.data?.itemCatalog):null,x=o?.totalXanax??null,price=o?.price??null;
-  return '<div class="war-values">'+stat("Xanax used",fmt(x)+(o?.useLocal?" (observed)":""))+stat(draft().xanaxBasis?.end===chosen()?.end&&draft().xanaxBasis?"Xanax MV · saved":"Xanax MV · current",money(x!==null&&price!==null?x*price:null))+stat("Cache MV · war end",money(selectedMarket()?.value??null))+stat("Cache MV · current estimate",money(cache))+'</div>';
+  return '<div class="war-values war-summary-values" aria-label="War summary"><div class="war-summary-row war-summary-finance">'+stat("Xanax used",fmt(x)+(o?.useLocal?" (observed)":""))+stat(draft().xanaxBasis?.end===chosen()?.end&&draft().xanaxBasis?"Xanax MV · saved":"Xanax MV · current",money(x!==null&&price!==null?x*price:null))+stat("Cache MV · war end",money(selectedMarket()?.value??null))+stat("Cache MV · current estimate",money(cache))+'</div><div class="war-summary-row war-summary-combat">'+battleStats(o)+'</div></div>';
  }
  const adjTotal=()=>draft().adjustments.reduce((n,x)=>n+(Number(x.amount)||0),0);
  function recipient(i,value){
@@ -200,12 +208,8 @@ const tornWarSettlementUi=(()=>{
    '<div class="war-inline"><strong>Adjustments</strong><span data-war-adj-total>'+money(adjTotal())+'</span><button type="button" data-war-add>Add line item</button></div>'+(rows.length?table(["To","Amount","Reason",""],rows,"war-adjust-table"):"")+'<label class="war-tax">Tax rate (%)'+field("data-war-tax",d.tax)+'</label></div>';
  }
  function metrics(){
-  const o=observed(),d=draft(),p=payout(o),c=chosen(),sum=k=>(k==="hits"?o?.knownHits:o?.knownAttacks)?o.rows.reduce((n,x)=>n+(x[k]??0),0):null;
-  const participants=o?.knownHits?o.rows.filter(x=>x.attempts>0||x.reportedHits>0).length:null;
-  const cm=new Map(chains.map(x=>[String(x.id),x])),count=war&&!chainFailed&&jobs.every(x=>x.kind!=="chains")&&done.some(x=>x.kind==="chains")?cm.size:null;
-  const max=count===null?null:Math.max(o?.s.maxChain??0,...[...cm.values()].map(x=>Number.isSafeInteger(x.chain)?x.chain:0));
-  const observedChains=c&&mainLocal?.capturedAt?M.logChains({...c,end:c.end??Math.floor(Date.now()/1000)},mainLocal.rows):null;
-  return (saleNotice?'<div class="war-sale-note" role="status">'+esc(saleNotice)+'</div>':"")+payoutFlow(d,o,p.result,complete("armory"))+'<div class="war-metrics">'+stat(o?.official?"War hits (report)":"War hits (observed)",fmt(sum("hits")))+stat("Participants",fmt(participants))+stat(count===null&&observedChains?"Chains (observed)":"Chains ended",fmt(count??(observedChains?.count||null)))+stat(max===null&&observedChains?"Max chain (observed)":"Max chain",fmt(max??(observedChains?.max||null)))+stat("Respect gained",fmt(sum("respect")))+stat("Assists",fmt(sum("assists")))+stat("Energy used (est.)",fmt(sum("attempts")===null?null:sum("attempts")*25))+'</div><small class="war-status" role="status">'+esc(p.error||status||(cacheNotice?cacheNotice:cachedPages&&war&&!jobs.length?"Restored saved war · "+cachedPages+" cached reads":fast?"Fast war collection · up to 15 requests/min":c?.local?"Local news dates · awaiting verified war report":c?.end===null?"Current war · provisional":!o?.ready?"Collecting war records…":"Draft · review before paying"))+'</small>';
+  const o=observed(),d=draft(),p=payout(o),c=chosen();
+  return (saleNotice?'<div class="war-sale-note" role="status">'+esc(saleNotice)+'</div>':"")+payoutFlow(d,o,p.result,complete("armory"))+'<small class="war-status" role="status">'+esc(p.error||status||(cacheNotice?cacheNotice:cachedPages&&war&&!jobs.length?"Restored saved war · "+cachedPages+" cached reads":fast?"Fast war collection · up to 15 requests/min":c?.local?"Local news dates · awaiting verified war report":c?.end===null?"Current war · provisional":!o?.ready?"Collecting war records…":"Draft · review before paying"))+'</small>';
  }
  // Torn's native Give to User prefill URL (no submission, API call or balance mutation).
  function payoutUrl(id,amount){
@@ -413,5 +417,5 @@ const tornWarSettlementUi=(()=>{
   if(fast){fast=false;paintSelect();}
  }
  window.addEventListener("torn-guide-payout-verification",()=>{if(mounted())paint();});
- return {render,wire,sync,tick,formatSale,parseSale,payoutUrl,payoutShortcut,saleBreakdown,flowData,payoutFlow};
+ return {render,wire,sync,tick,formatSale,parseSale,payoutUrl,payoutShortcut,saleBreakdown,flowData,payoutFlow,battleStats};
 })();

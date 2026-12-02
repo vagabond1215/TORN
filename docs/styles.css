@@ -3085,3 +3085,23 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
 
 /* Allocation pool and General Funds reconciliation. */
 .war-allocation-summary{margin:.25rem 0 .45rem}.war-general-input,.war-general-cost{flex-wrap:wrap;gap:.35rem .8rem;margin-top:.45rem;font-size:.76rem}.war-general-input label{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}.war-general-input input{max-width:13rem}.war-general-cost{padding:.35rem;border-top:1px solid var(--border);color:var(--muted)}.war-general-cost strong{color:var(--text);font-variant-numeric:tabular-nums;white-space:nowrap}
+
+/* Dock faction management tabs to the global quick-access bar, as on Stats. */
+.layout>main:has(>#topic-view:not([hidden])>.faction-management-nav){padding-top:0}
+#topic-view>.faction-management-nav{margin:0;border-top:0;border-radius:0;min-height:var(--guide-bar-height);background:var(--surface)}
+#topic-view>.faction-management-nav button{min-height:var(--guide-bar-height);padding:.3rem .9rem;min-width:0;flex:0 1 auto}
+#topic-view>.faction-management-nav+.topic-header{margin:0;border-top:0;border-radius:0;padding:.35rem .65rem}
+#topic-view>.faction-management-nav+.topic-header h1{font-size:1rem;margin:0}
+#topic-view>.faction-management-nav+.topic-header p{font-size:.74rem;margin:.15rem 0 0}
+#topic-view>.faction-management-nav+.topic-header+[data-faction-section-content]{margin-top:.35rem}
+@media(max-width:560px){#topic-view>.faction-management-nav button{flex:1 1 auto;padding:.3rem .45rem}}
+/* One connected war summary with independent four- and seven-cell rows. */
+.war-payout .war-summary-values{display:flex;flex-direction:column;gap:1px;background:var(--border)}
+.war-payout .war-summary-values>.war-summary-row{display:grid;gap:1px;padding:0;background:var(--border);min-width:0}
+.war-summary-finance{grid-template-columns:minmax(0, .8fr) repeat(3,minmax(0,1fr))}
+.war-summary-combat{grid-template-columns:repeat(7,minmax(0,1fr))}
+.war-summary-row>div{background:var(--raised);padding:.35rem .45rem;min-width:0}
+.war-summary-row small{line-height:1.2;margin-bottom:.15rem}
+.war-summary-row strong{font-size:.94rem;line-height:1.25}
+@container(max-width:650px){.war-summary-finance{grid-template-columns:repeat(2,minmax(0,1fr))}.war-summary-combat{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@container(max-width:360px){.war-summary-combat{grid-template-columns:repeat(2,minmax(0,1fr))}.war-summary-row strong{font-size:.85rem}}
