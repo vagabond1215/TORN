@@ -107,6 +107,20 @@ const tornFactionDataCache=(()=>{
  }
  async function getNews(s,source){const r=await read(key(s,"news",source));return r?.version===1&&Array.isArray(r.rows)?r:null;}
  async function putNews(s,source,rows,at=Date.now()){return update(key(s,"news",source),old=>mergeNews(old,rows,at));}
- return {key,warKey,project,reusable,mergeNews,getWar,putWar,getNews,putNews,historyIndex,recoverHistory,getHistory,restorePages};
+ // Separate read-only intelligence archive, not the payout history or authorization source.
+ async function getIntelHistory(s,M,at=Date.now()){
+  const r=await read(key(s,"intel-history"));
+  return r?.version===1&&Array.isArray(r.rows)?r.rows.slice(0,200).map(x=>M.archiveRow(x,s.faction,at)).filter(Boolean):[];
+ }
+ function mergeIntelHistory(old,rows,faction,M,at=Date.now()){
+  const before=old?.version===1&&Array.isArray(old.rows)?old.rows.slice(0,200):[];
+  const incoming=rows.map(x=>M.archiveRow(x,faction,at)).filter(x=>x?.at);
+  const merged=M.merge([],before.concat(incoming),at,faction).sort((a,b)=>b.end-a.end||b.id-a.id).slice(0,200);
+  return {version:1,rows:merged};
+ }
+ async function putIntelHistory(s,rows,M,at=Date.now()){
+  return update(key(s,"intel-history"),old=>mergeIntelHistory(old,rows,s.faction,M,at));
+ }
+ return {key,warKey,project,reusable,mergeNews,getWar,putWar,getNews,putNews,historyIndex,recoverHistory,getHistory,restorePages,getIntelHistory,putIntelHistory,mergeIntelHistory};
 })();
 if(typeof module!=="undefined")module.exports=tornFactionDataCache;

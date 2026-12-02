@@ -4,7 +4,7 @@ const tornWarIntelligenceUi=(()=>{
  const num=x=>typeof x==="number"&&Number.isFinite(x)?x.toLocaleString("en-US",{maximumFractionDigits:1}):"Unknown";
  const date=x=>Number.isSafeInteger(x)&&x>0&&x<8640000000000?new Date(x*1000).toISOString().slice(0,16).replace("T"," ")+" TCT":"Unknown";
  const age=x=>x?date(Math.floor(x/1000)):"Unknown";
- let scope=null,epoch=0,selected=null,archive=[],loading=false,loaded=false,archiveError=false,lastMarkup=null;
+ let scope=null,epoch=0,selected=null,archive=[],loading=false,loaded=false,archiveError=false,lastMarkup=null,archiveSavedStamp=null,newsRows=[];
  let comparison=null,desired=null,requesting=false,next=0,comparisonEpoch=0;
  const key=j=>j.kind+":"+j.target;
  function resetComparison(){comparison=null;desired=null;requesting=false;next=0;comparisonEpoch++;}
@@ -27,20 +27,24 @@ const tornWarIntelligenceUi=(()=>{
   }).catch(e=>{
    if(!access()||token!==comparisonEpoch||location.hash!=="#war")return;
    if(e?.warWait&&++c.waits<36)c.notice="Waiting for shared API budget.";
-   else {c.errors.set(key(j),"Unavailable");c.waits=0;c.notice="";}
+   else {c.errors.set(key(j),e?.warWait?"Shared budget unavailable":"Read or response validation failed");c.waits=0;c.notice="";}
   }).finally(()=>{if(token===comparisonEpoch){requesting=false;tick();}});
  }
  function access(){
   const a=tornGuideApi.factionAccess(),s=a.snapshot;
   const k=!a.stale&&s&&s.owner===tornGuideApi.state.identity?.id?JSON.stringify([s.owner,s.faction,s.connection]):null;
-  if(k!==scope){scope=k;epoch++;selected=null;archive=[];loading=false;loaded=false;archiveError=false;lastMarkup=null;resetComparison();}
+  if(k!==scope){scope=k;epoch++;selected=null;archive=[];loading=false;loaded=false;archiveError=false;lastMarkup=null;archiveSavedStamp=null;newsRows=[];resetComparison();}
   return k?s:null;
  }
  function restore(s){
   if(loading||loaded)return;
   loading=true;const token=epoch;
-  Promise.resolve().then(()=>tornFactionDataCache.getHistory(s,tornWarSettlement)).then(r=>{
-   if(!access()||token!==epoch)return;archive=Array.isArray(r?.rows)?r.rows:[];
+  Promise.allSettled([tornFactionDataCache.getHistory(s,tornWarSettlement),tornFactionDataCache.getIntelHistory(s,M),tornFactionDataCache.getNews(s,"main")]).then(results=>{
+   if(!access()||token!==epoch)return;
+   const [history,intel,news]=results;
+   archive=[...(history.status==="fulfilled"?history.value?.rows??[]:[]),...(intel.status==="fulfilled"?intel.value??[]:[])];
+   newsRows=news.status==="fulfilled"?news.value?.rows??[]:[];
+   archiveError=results.some(x=>x.status==="rejected");
   }).catch(()=>{if(token===epoch)archiveError=true;}).finally(()=>{if(token===epoch){loading=false;loaded=true;tick();}});
  }
  function view(){
@@ -48,11 +52,22 @@ const tornWarIntelligenceUi=(()=>{
   const controls=tornFactionRoster.accessControls();
   if(!s)return '<section class="panel"><div class="panel-heading"><h2>Ranked war intelligence</h2></div><div class="panel-content"><p>Verify your own faction access to load the matchup. No war data is shown until access is current.</p>'+controls+'</div></section>';
   restore(s);
-  let current=[],invalid=false;
-  try{current=M.read(st.data.factionRankedWars,s.faction,st.fetchedAt.factionRankedWars,Date.now(),tornWarSettlement);}catch{invalid=true;}
-  const rows=M.merge(current,archive),w=M.select(rows,selected),h=M.history(rows,w);
-  const err=invalid?"Unexpected ranked war response.":st.errors?.factionRankedWars?"Ranked war refresh unavailable.":"";
-  const status=[err,archiveError?"Local war archive unavailable.":loading?"Reading local history…":"",w?.at?"Ranked data observed "+age(w.at):"Ranked score snapshot unavailable.",w?.at&&Date.now()-w.at>900000?"Stale · refresh before relying on scores.":""].filter(Boolean).join(" ");
+  const now=Date.now(),discovery=M.discover(st.errors?.factionRankedWars?null:st.data.factionRankedWars,st.fetchedAt.factionRankedWars,st.errors?.factionWars?null:st.data.factionWars,st.fetchedAt.factionWars,s.faction,now,tornWarSettlement),current=discovery.rows;
+  const sig=String(st.fetchedAt.factionRankedWars??"");
+  if(loaded&&sig!==archiveSavedStamp&&current.some(x=>x.end!==null)){
+   archiveSavedStamp=sig;const token=epoch;
+   const completed=current.filter(x=>x.end!==null);
+   void tornFactionDataCache.putIntelHistory(s,completed,M,now).then(r=>{
+    if(!access()||token!==epoch)return;
+    archive=M.merge([],archive.concat(r.rows),Date.now(),s.faction);tick();
+   }).catch(()=>{if(token===epoch){archiveError=true;tick();}});
+  }
+  const rows=M.merge(current,archive,now,s.faction),w=M.select(rows,selected),h=M.history(rows,w);
+  const err=[discovery.issues.length?discovery.issues.length+" ranked record issue(s): "+[...new Set(discovery.issues)].slice(0,4).join("; ")+".":"",st.errors?.factionRankedWars?"Ranked history refresh unavailable.":"",st.errors?.factionWars?"Current-war refresh unavailable.":""].filter(Boolean).join(" ");
+  const names=tornFactionLog.factionNames(s,st.data);
+  const observed=tornWarSettlement.logHistory([...newsRows,...(tornFactionLog.archive("main")?.rows??[])],names,now/1000).filter(x=>x.end===null&&x.sides?.filter(n=>names.has(n.trim().toLowerCase())).length===1);
+  const hint=!rows.some(x=>x.end===null)&&observed.length?" Faction news indicates "+observed[0].opponentName+" · "+date(observed[0].start)+". Awaiting official matchup ID; no comparison reads authorized.":"";
+  const status=[err+hint,archiveError?"Local war archive unavailable.":loading?"Reading local history…":"",w?.at?(w.source==="Local archive"?"Archived score observation ":"Ranked data observed ")+age(w.at):"Ranked score snapshot unavailable.",w?.end===null&&w.at&&Date.now()-w.at>900000?"Stale · refresh before relying on scores.":""].filter(Boolean).join(" ");
   if(!w){resetComparison();return '<section class="panel"><div class="panel-heading"><h2>Ranked war intelligence</h2></div><div class="panel-content"><p>No verified matchup or completed war is available yet. This does not establish that no war is scheduled.</p><p role="status">'+esc(status)+'</p>'+controls+'</div></section>';}
   const ordered=[...rows].sort((a,b)=>(b.end===null)-(a.end===null)||(b.end??b.start)-(a.end??a.start));
   const our=w.ourName??("Faction #"+s.faction),enemy=w.opponentName??("Faction #"+w.opponent),lead=M.lead(w),r=w.end===null?M.roster(s.rows):null;
@@ -63,13 +78,13 @@ const tornWarIntelligenceUi=(()=>{
   const activity=r=>r?[r.online,r.idle,r.offline].join(" / ")+(r.unknown?" · "+r.unknown+" unknown":""):"Unknown";
   const availability=r=>r?[r.okay,r.hospital,r.jail,r.traveling,r.abroad].join(" / ")+(r.unknown?" · "+r.unknown+" unknown":""):"Unknown";
   const evidence=[a,b,members,enemyHistory].filter(Boolean);
-  const comparisonStatus=c.jobs.length?(c.values.size+" / "+c.jobs.length+" comparison reads available"+(c.errors.size?" · "+c.errors.size+" unavailable":"")+(c.notice?" · "+c.notice:requesting?" · Fetching…":"")):"Comparison unavailable for archived-only war.";
+  const comparisonStatus=c.jobs.length?(c.values.size+" / "+c.jobs.length+" comparison reads available"+(c.errors.size?" · "+[...c.errors.entries()].map(([k,v])=>k.split(":")[0]+": "+v).join("; "):"")+(c.notice?" · "+c.notice:requesting?" · Fetching…":"")):"Comparison unavailable for archived-only war.";
   const row=(label,a,b)=>'<tr><td>'+esc(a)+'</td><th scope="row">'+esc(label)+'</th><td>'+esc(b)+'</td></tr>';
   const link=(id,n)=>'<a href="https://www.torn.com/factions.php?step=profile&amp;ID='+id+'" target="_blank" rel="noopener noreferrer">'+esc(n)+'</a>';
   const historyTable=h=>h.length?'<div class="faction-table-scroll"><table class="faction-table"><thead><tr><th>Result</th><th>Opponent</th><th>Faction score</th><th>Rival score</th><th>Ended (TCT)</th></tr></thead><tbody>'+h.map(x=>'<tr><td class="'+(x.result==="Victory"?"war-intel-own":x.result==="Defeat"?"war-intel-enemy":"")+'">'+esc(x.result)+'</td><td><a href="https://www.torn.com/war.php?step=rankreport&amp;rankID='+x.id+'" target="_blank" rel="noopener noreferrer">'+esc(x.opponentName)+'</a></td><td>'+esc(num(x.ourScore))+'</td><td>'+esc(num(x.theirScore))+'</td><td>'+esc(date(x.end))+'</td></tr>').join("")+'</tbody></table></div>':'<p>No qualifying completed wars available.</p>';
   const record=h=>h.filter(x=>x.result==="Victory").length+" wins · "+h.filter(x=>x.result==="Defeat").length+" losses · "+h.filter(x=>!["Victory","Defeat"].includes(x.result)).length+" unknown · "+h.length+"/5 available";
   return '<section class="panel war-intel-panel"><div class="panel-heading"><h2>Ranked war matchup</h2></div><div class="panel-content">'+
-   '<div class="war-intel-toolbar"><label>War <select data-war-intel-select aria-label="Select ranked war">'+ordered.map(x=>'<option value="'+x.id+'" '+(x.id===w.id?'selected':'')+'>'+esc(M.phase(x)+" · "+x.opponentName+" · "+date(x.start))+'</option>').join("")+'</select></label><button type="button" class="button secondary" data-war-intel-refresh '+(st.loading?'disabled':'')+'>Refresh matchup</button></div>'+
+   '<div class="war-intel-toolbar"><label>War <select data-war-intel-select aria-label="Select ranked war"><option value="" '+(!selected?'selected':'')+'>Auto · current or latest</option>'+ordered.map(x=>'<option value="'+x.id+'" '+(selected&&x.id===w.id?'selected':'')+'>'+esc(M.phase(x)+" · "+x.opponentName+" · "+date(x.start))+'</option>').join("")+'</select></label><button type="button" class="button secondary" data-war-intel-refresh '+(st.loading?'disabled':'')+'>Refresh matchup</button></div>'+
    '<div class="war-intel-score"><div class="war-intel-own"><strong>'+link(s.faction,our)+'</strong><b>'+esc(num(w.ourScore))+'</b></div><div><small>'+esc(M.phase(w))+'</small><strong>Lead target '+esc(num(lead.target))+'</strong><small>Our lead '+esc(lead.difference===null?"Unknown":(lead.difference>0?"+":"")+num(lead.difference))+'</small></div><div class="war-intel-enemy"><strong>'+link(w.opponent,enemy)+'</strong><b>'+esc(num(w.theirScore))+'</b></div></div>'+
    '<p class="war-intel-dates">Start '+esc(date(w.start))+(w.end!==null?' · End '+esc(date(w.end)):'')+'</p>'+
    '<table class="war-intel-compare"><thead><tr><th>Our faction</th><th>Comparison</th><th>Opponent</th></tr></thead><tbody>'+
@@ -87,8 +102,8 @@ const tornWarIntelligenceUi=(()=>{
  function wire(root){
   tornFactionRoster.wire(root);
   if(root.dataset.warIntelBound)return;root.dataset.warIntelBound="1";
-  root.addEventListener("change",e=>{if(location.hash==="#war"&&e.target.matches("[data-war-intel-select]")){selected=e.target.value;tick();root.querySelector("[data-war-intel-select]")?.focus({preventScroll:true});}});
-  root.addEventListener("click",async e=>{if(location.hash!=="#war")return;if(e.target.closest("[data-war-intel-comparison]")){if(!requesting){resetComparison();tick();}return;}if(!e.target.closest("[data-war-intel-refresh]"))return;try{await tornGuideApi.loadPage("war",true);}catch{}finally{tick();}});
+  root.addEventListener("change",e=>{if(location.hash==="#war"&&e.target.matches("[data-war-intel-select]")){selected=e.target.value||null;tick();root.querySelector("[data-war-intel-select]")?.focus({preventScroll:true});}});
+  root.addEventListener("click",async e=>{if(location.hash!=="#war")return;if(e.target.closest("[data-war-intel-comparison]")){if(!requesting){resetComparison();tick();}return;}if(!e.target.closest("[data-war-intel-refresh]"))return;resetComparison();try{await tornGuideApi.loadPage("war",true);}catch{}finally{tick();}});
  }
  return {render,wire,tick};
 })();

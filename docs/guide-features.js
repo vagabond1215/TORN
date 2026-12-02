@@ -125,7 +125,7 @@ const tornGuideApi=(()=>{
     stocks:["stocks","stockCatalog","itemCatalog"],
     education:["education","educationCatalog","merits","meritCatalog","stocks","stockCatalog","perks"],
     inventory:["itemCatalog"],
-    log:[], racing:[], faction:[], "faction-management":[], attacking:[], war:["factionRankedWars"], tools:[]
+    log:[], racing:[], faction:[], "faction-management":[], attacking:[], war:["factionRankedWars","factionWars"], tools:[]
   };
   const state={identity:null,data:{},inventory:{},errors:{},inventoryErrors:{},
     fetchedAt:{},failedAt:{},cachedSources:{},updated:null,loading:false,cached:false,
@@ -417,7 +417,7 @@ const tornGuideApi=(()=>{
     if(key==="calendarCatalog")return "torn/calendar";
     if(key==="warAttacks")return "user/attacks?limit=100&sort=DESC&filters=outgoing";
     if(key==="factionWars")return "faction/wars";
-    if(key==="factionRankedWars")return "faction/rankedwars";
+    if(key==="factionRankedWars")return "faction/rankedwars?limit=20&offset=0";
     if(key==="gymCatalog")return "torn/gyms";
     if(key==="stockCatalog")return "torn/stocks";
     if(key==="educationCatalog")return "torn/education";
@@ -832,14 +832,12 @@ const tornGuideApi=(()=>{
     const intel=["intelBasic","intelMembers","intelHistory"].includes(job?.kind);
     const validIntel=()=>{
       if(!intel||!snap||!Number.isSafeInteger(job.warId)||job.warId<=0||!Number.isSafeInteger(job.target)||job.target<=0)return false;
-      const raw=state.data.factionRankedWars?.rankedwars;
-      if(!Array.isArray(raw))return false;
-      const wars=raw.filter(w=>(w?.id??w?.war_id)===job.warId);
-      if(wars.length!==1)return false;
-      const w=wars[0],sides=w.factions;
-      if(!Array.isArray(sides)||sides.length!==2||sides.filter(x=>x?.id===snap.faction).length!==1||sides.filter(x=>x?.id===job.target).length!==1)return false;
-      if(job.kind==="intelHistory")return job.target!==snap.faction;
-      return (w.end===0||w.end===null)&&(job.kind!=="intelMembers"||job.target!==snap.faction);
+      const wars=tornWarIntelligence.discover(state.errors.factionRankedWars?null:state.data.factionRankedWars,state.fetchedAt.factionRankedWars,state.errors.factionWars?null:state.data.factionWars,state.fetchedAt.factionWars,snap.faction,now(),tornWarSettlement).rows;
+      const matches=wars.filter(w=>w.id===job.warId&&(job.target===snap.faction||job.target===w.opponent));
+      if(matches.length!==1)return false;
+      const w=matches[0];
+      if(job.kind==="intelHistory")return job.target===w.opponent;
+      return w.end===null&&(job.kind!=="intelMembers"||job.target===w.opponent);
     };
     const allowedRoute=()=>intel?routeName()==="war"&&validIntel():routeName()==="faction-management"||job?.kind==="payoutBalance"&&routeName()==="faction";
     if(!snap||!key||snap.faction!==job?.faction||!allowedRoute())throw Error("Verified own-faction management access required.");

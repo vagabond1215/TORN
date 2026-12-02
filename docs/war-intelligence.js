@@ -5,17 +5,66 @@ const tornWarIntelligence=(()=>{
  const count=x=>Number.isSafeInteger(x)&&x>=0?x:null;
  const name=(x,i)=>typeof x==="string"&&x.trim()?x:String(i);
  const stamp=x=>Number.isSafeInteger(x)&&x>0?x:null;
- function read(payload,faction,at,now=Date.now(),historyModel){
-  if(!id(faction)||!stamp(at)||at>now||!payload)return [];
-  const rows=historyModel.history(payload,faction,now/1000,true);
-  return rows.map(row=>{
-   const raw=payload.rankedwars.find(x=>(x.id??x.war_id)===row.id),ours=raw.factions.find(x=>x.id===faction),enemy=raw.factions.find(x=>x.id===row.opponent);
-   return {...row,ourName:name(ours.name,faction),ourScore:count(ours.score),theirScore:count(enemy.score),target:count(raw.target),ourChain:count(ours.chain),theirChain:count(enemy.chain),at,source:"Torn API"};
-  });
+ // Parse independently: a malformed row must not invalidate its neighbors.
+ function inspect(payload,faction,at,now=Date.now(),historyModel){
+  if(!id(faction)||!stamp(at)||at>now||!payload)return {rows:[],issues:[],seen:0};
+  const list=Array.isArray(payload.rankedwars)?payload.rankedwars:Array.isArray(payload)?payload:null;
+  if(!list||list.length>1000)return {rows:[],issues:["Unexpected ranked war list shape or size"],seen:0};
+  const rows=new Map(),conflicts=new Set(),issues=[];
+  for(const raw of list){
+   let row;
+   try{
+    if(raw?.id!==undefined&&raw?.war_id!==undefined&&raw.id!==raw.war_id)throw Error("Conflicting war ID");
+    row=historyModel.history({rankedwars:[raw]},faction,now/1000,true)[0];
+    const ours=raw.factions.find(x=>x.id===faction),enemy=raw.factions.find(x=>x.id===row.opponent);
+    if(row.end===null&&id(raw.winner))throw Error("Open war has a winner");
+    row={...row,ourName:name(ours.name,faction),ourScore:count(ours.score),theirScore:count(enemy.score),target:count(raw.target),ourChain:count(ours.chain),theirChain:count(enemy.chain),at,source:"Torn API"};
+   }catch(e){issues.push(["Invalid ranked war history row.","History contains another faction.","Missing opponent ID","Missing war ID","Invalid war ID","Invalid completed war dates.","Conflicting war ID","Open war has a winner"].includes(e.message)?e.message:"Invalid ranked war record");continue;}
+   if(conflicts.has(row.id))continue;
+   const prev=rows.get(row.id);
+   if(prev&&JSON.stringify(prev)!==JSON.stringify(row)){rows.delete(row.id);conflicts.add(row.id);issues.push("Conflicting duplicate war record");continue;}
+   rows.set(row.id,row);
+  }
+  return {rows:[...rows.values()].sort((a,b)=>(b.end===null)-(a.end===null)||(b.end??b.start)-(a.end??a.start)||b.id-a.id),issues,seen:list.length};
  }
- function merge(current,archive){
+ function read(payload,faction,at,now=Date.now(),historyModel){
+  const result=inspect(payload,faction,at,now,historyModel);
+  if(!result.rows.length&&result.issues.length)throw Error(result.issues[0]);
+  return result.rows;
+ }
+ function discover(history,historyAt,wars,warsAt,faction,now,historyModel){
+  const h=inspect(history,faction,historyAt,now,historyModel),issues=[...h.issues];
+  const map=new Map(h.rows.map(x=>[x.id,x]));
+  // Current-war endpoint is authoritative only when structurally valid and current.
+  const live=wars?.wars?.ranked;
+  if(stamp(warsAt)&&warsAt<=now&&now-warsAt<=300000&&live){
+   const result=inspect({rankedwars:[live]},faction,warsAt,now,historyModel);
+   issues.push(...result.issues);
+   const row=result.rows[0];
+   if(row&&row.end===null){
+    const prior=map.get(row.id);
+    if(prior&&(prior.opponent!==row.opponent||prior.start!==row.start||prior.end!==null)){issues.push("Current war conflicts with history");map.delete(row.id);}
+    else{
+     const newer=prior&&prior.at>row.at?prior:row;
+     const other=newer===row?prior:row;
+     // Scores from different observations must not be mixed. Only names can fill gaps.
+     map.set(row.id,{...newer,ourName:newer.ourName===String(faction)?other?.ourName??newer.ourName:newer.ourName,opponentName:newer.opponentName===String(row.opponent)?other?.opponentName??newer.opponentName:newer.opponentName});
+    }
+   }
+  }
+  return {rows:[...map.values()],issues,seen:h.seen};
+ }
+ function archiveRow(row,faction,now){
+  if(!row||!id(row.id)||!id(row.opponent)||row.opponent===faction||!stamp(row.start)||!stamp(row.end)||row.end<row.start||row.end>now/1000+300)return null;
+  const at=stamp(row.at)&&row.at<=now&&row.at>=row.end*1000?row.at:null;
+  return {id:row.id,start:row.start,end:row.end,opponent:row.opponent,opponentName:name(row.opponentName,row.opponent),ourName:typeof row.ourName==="string"?row.ourName:null,result:["Victory","Defeat","Unknown","Completed"].includes(row.result)?row.result:"Unknown",at,source:"Local archive",ourScore:at?count(row.ourScore):null,theirScore:at?count(row.theirScore):null,target:at?count(row.target):null,ourChain:at?count(row.ourChain):null,theirChain:at?count(row.theirChain):null};
+ }
+ function merge(current,archive,now=Date.now(),faction=null){
   const map=new Map();
-  for(const row of archive??[])if(id(row?.id)&&id(row.opponent)&&stamp(row.start)&&stamp(row.end)&&row.end>=row.start)map.set(row.id,{...row,source:"Local archive",at:null,ourScore:null,theirScore:null,target:null,ourChain:null,theirChain:null});
+  for(const raw of archive??[]){
+   const row=archiveRow(raw,faction,now);if(!row)continue;
+   const prev=map.get(row.id);if(!prev||(!prev.at&&row.at)||row.at>prev.at)map.set(row.id,row);
+  }
   for(const row of current??[]){const previous=map.get(row.id);if(previous?.end&&row.end===null)continue;map.set(row.id,row);}
   return [...map.values()];
  }
@@ -80,6 +129,6 @@ const tornWarIntelligence=(()=>{
   }
   throw Error("Unsupported intelligence job.");
  }
- return {read,merge,select,history,lead,phase,roster,basic,members,availability,jobs,parseJob};
+ return {inspect,discover,archiveRow,read,merge,select,history,lead,phase,roster,basic,members,availability,jobs,parseJob};
 })();
 if(typeof module!=="undefined")module.exports=tornWarIntelligence;
