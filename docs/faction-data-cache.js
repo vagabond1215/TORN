@@ -23,6 +23,16 @@ const tornFactionDataCache=(()=>{
    tx.onabort=()=>reject(tx.error??Error("Archive read aborted."));
   });
  }
+ // Read only the authenticated caller's report namespace, including legacy v1 records.
+ async function reportRecords(s){
+  const db=await open(),prefix=key(s,"report").slice(0,-1)+",";
+  return new Promise((resolve,reject)=>{
+   const tx=db.transaction(STORE,"readonly"),out=[];
+   const req=tx.objectStore(STORE).openCursor(IDBKeyRange.bound(prefix,prefix+"\uffff"));
+   req.onsuccess=()=>{const cursor=req.result;if(!cursor){resolve(out);return;}try{const parts=JSON.parse(cursor.key);if(parts.length===4&&valid(parts[3])&&cursor.value?.version===1)out.push({id:parts[3],record:cursor.value});}catch{}cursor.continue();};
+   req.onerror=()=>reject(req.error);tx.onabort=()=>reject(tx.error??Error("Report archive read aborted."));
+  });
+ }
  async function update(k,merge){
   const db=await open();return new Promise((resolve,reject)=>{
    const tx=db.transaction(STORE,"readwrite"),store=tx.objectStore(STORE),r=store.get(k);let out;
@@ -48,7 +58,48 @@ const tornFactionDataCache=(()=>{
   return j.to*1000<=r.at-300000||at-r.at<300000;
  }
  async function getWar(s,j,at=Date.now()){const r=await read(warKey(s,j));return reusable(r,j,at)?r.payload:null;}
- async function putWar(s,j,p,at=Date.now()){const payload=project(j,p);return update(warKey(s,j),old=>old?.at>at?old:{version:1,at,payload});}
+ // Retain completed history independently of the latest 20-entry page.
+ function historyIndex(old,payload){
+  const rows=new Map();
+  for(const x of [...(old?.index??old?.payload?.rankedwars??[]),...payload.rankedwars]){
+   const id=x.id??x.war_id;if(valid(id)&&Number.isSafeInteger(x.end)&&x.end>0)rows.set(id,x);
+  }
+  return [...rows.values()];
+ }
+ async function putWar(s,j,p,at=Date.now()){
+  const payload=project(j,p);
+  return update(warKey(s,j),old=>old?.at>at?old:{version:1,at,payload,...(j.kind==="history"?{index:historyIndex(old,payload)}:{})});
+ }
+ function recoverHistory(record,reports,faction,M,at=Date.now()){
+  const map=new Map();
+  for(const x of record?.index??[]){
+   try{for(const row of M.history({rankedwars:[x]},faction,at/1000,true))if(row.end!==null)map.set(row.id,row);}catch{}
+  }
+  try{for(const row of M.history(record?.payload,faction,at/1000,true))map.set(row.id,row);}catch{}
+  for(const {id,record:r} of reports){
+   if(!reusable(r,{kind:"report"},at))continue;
+   try{const w=M.report(r.payload,faction,id);if(!map.has(id)||map.get(id).end===null)map.set(id,{id,start:w.start,end:w.end,opponent:w.opponent,opponentName:w.opponentName,result:"Completed"});}catch{}
+  }
+  return {rows:[...map.values()],fresh:reusable(record,{kind:"history"},at)};
+ }
+ async function getHistory(s,M){const r=await read(warKey(s,{kind:"history"}));return recoverHistory(r,await reportRecords(s),s.faction,M);}
+ // Walk all cached branches before requesting any missing branch. Never mark
+ // a split marker complete; invalid cached pages become missing work.
+ async function restorePages(roots,readPage,parse,isCurrent=()=>true){
+  const pending=[],done=[],attacks=[],news=[],chains=[];let reads=0;
+  const queue=[...roots];
+  while(queue.length&&isCurrent()){
+   const j=queue.shift(),payload=await readPage(j);
+   if(!isCurrent())return null;
+   if(!payload){pending.push(j);continue;}
+   let page;try{page=parse(j,payload);}catch{pending.push(j);continue;}
+   reads++;
+   if(page.split.length){queue.unshift(...page.split);continue;}
+   done.push(j);
+   (j.kind==="attacks"?attacks:j.kind==="armory"?news:chains).push(...page.rows);
+  }
+  return isCurrent()?{pending,done,attacks,news,chains,reads}:null;
+ }
  function mergeNews(old,incoming,at){
   const map=new Map((old?.rows??[]).map(x=>[JSON.stringify([x.id,x.at,x.text]),x]));
   for(const x of incoming){const row=pick(x,["id","at","text","source"]);map.set(JSON.stringify([row.id,row.at,row.text]),row);}
@@ -56,6 +107,6 @@ const tornFactionDataCache=(()=>{
  }
  async function getNews(s,source){const r=await read(key(s,"news",source));return r?.version===1&&Array.isArray(r.rows)?r:null;}
  async function putNews(s,source,rows,at=Date.now()){return update(key(s,"news",source),old=>mergeNews(old,rows,at));}
- return {key,warKey,project,reusable,mergeNews,getWar,putWar,getNews,putNews};
+ return {key,warKey,project,reusable,mergeNews,getWar,putWar,getNews,putNews,historyIndex,recoverHistory,getHistory,restorePages};
 })();
 if(typeof module!=="undefined")module.exports=tornFactionDataCache;
