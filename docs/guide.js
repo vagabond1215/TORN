@@ -242,6 +242,7 @@ function renderTopic(route) {
   const topic = topics[route];
   const guest = '<p><a href="#profile">Open a local profile</a> to save progress in this browser.</p>';
   const view = byId("topic-view");
+  if (route === "war") {view.innerHTML=tornWarIntelligenceUi.render()+tornToolsGuide.contextLinks("war");tornWarIntelligenceUi.wire(view);return;}
   if (route === "faction-management") {view.innerHTML=tornFactionManagement.render();tornFactionManagement.wire(view);return;}
   if (route === "checklist") { view.innerHTML = tornRoadmap.render(); tornRoadmap.wire(view); return; }
   if (route === "calendar") {view.innerHTML=tornCrimeGuide.renderCalendar();tornCrimeGuide.wireCalendar(view);return;}
@@ -484,7 +485,8 @@ byId("remember-active").addEventListener("change",event=>{
   renderProfile();
 });
 window.addEventListener("torn-guide-sync",updateRefreshUI);
-setInterval(()=>{syncFactionNavigation();tornGuideApi.autoFactionAccess();updateSyncCounter();updateHomeLiveBars();tornToolsGuide.tickStatus();tornRightRail.tick();tornMeritGuide.tick();tornRoadmap.tickOngoing();tornCrimeGuide.tickGrowth();tornActivityScheduler.tickTimeline();tornWarPayoutVerification.tick();tornFactionLog.tick();tornWarSettlementUi.tick();tornFactionLedger.tick();tornLogGuide.tick();updateInventoryAges();for(const el of document.querySelectorAll("[data-edu-deadline]"))el.textContent=tornTctClock.formatDuration((Number(el.dataset.eduDeadline)-Date.now())/1000);},1000); // local UI ticks; active Energy watcher independently rate-limits read-only API checks
+window.addEventListener("torn-guide-sync",tornWarIntelligenceUi.tick);
+setInterval(()=>{syncFactionNavigation();tornGuideApi.autoFactionAccess();updateSyncCounter();updateHomeLiveBars();tornToolsGuide.tickStatus();tornRightRail.tick();tornMeritGuide.tick();tornRoadmap.tickOngoing();tornCrimeGuide.tickGrowth();tornActivityScheduler.tickTimeline();tornWarPayoutVerification.tick();tornFactionLog.tick();tornWarSettlementUi.tick();tornWarIntelligenceUi.tick();tornFactionLedger.tick();tornLogGuide.tick();updateInventoryAges();for(const el of document.querySelectorAll("[data-edu-deadline]"))el.textContent=tornTctClock.formatDuration((Number(el.dataset.eduDeadline)-Date.now())/1000);},1000); // local UI ticks; active Energy watcher independently rate-limits read-only API checks
 
 // The ellipsis is an unframed button; settings remain independent of API login.
 function syncSettingsControls(){

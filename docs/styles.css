@@ -2954,3 +2954,21 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
 .war-verify-bar{display:flex;align-items:center;gap:.5rem;justify-content:space-between;font-size:.74rem;color:var(--muted);margin:.25rem 0}.war-verified{color:#8bd14e;font-weight:bold;font-size:1.05rem}:root[data-theme="light"] .war-verified{color:#32670d}.war-member-table td:nth-child(6),.war-member-table th:nth-child(6){text-align:center}
 
 .ledger-workspace [data-ledger-history] .ledger-table td:last-child{text-align:left;white-space:normal}.ledger-workspace [data-ledger-history] .ledger-table td:first-child{white-space:nowrap;font-variant-numeric:tabular-nums}
+
+/* W1 War intelligence: compact comparison, independent of settlement. */
+.war-intel-panel .panel-content{display:grid;gap:.65rem}
+.war-intel-toolbar{display:flex;align-items:end;gap:.5rem;flex-wrap:wrap}
+.war-intel-toolbar label{display:grid;gap:.25rem;flex:1;min-width:0}
+.war-intel-toolbar select{width:100%;max-width:100%;min-width:0}
+.war-intel-score{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) minmax(0,1fr);gap:.5rem;align-items:center;text-align:center;background:var(--raised);border-radius:5px;padding:.7rem .4rem}
+.war-intel-score>div{display:grid;gap:.25rem;min-width:0;overflow-wrap:anywhere}
+.war-intel-score b{font-size:clamp(1.15rem,3vw,1.9rem);font-variant-numeric:tabular-nums}
+.war-intel-score small,.war-intel-note,.war-intel-dates{color:var(--muted);font-size:.8rem}
+.war-intel-own,.war-intel-own a{color:#89d6a9}
+.war-intel-enemy,.war-intel-enemy a{color:#ff9e9e}
+:root[data-theme="light"] .war-intel-own,:root[data-theme="light"] .war-intel-own a{color:#176b3e}
+:root[data-theme="light"] .war-intel-enemy,:root[data-theme="light"] .war-intel-enemy a{color:#a52e2e}
+.war-intel-compare{width:100%;table-layout:fixed;border-collapse:collapse;text-align:center;font-size:.85rem}
+.war-intel-compare th,.war-intel-compare td{padding:.4rem .25rem;border-bottom:1px solid var(--border);overflow-wrap:anywhere}
+.war-intel-compare tbody th{font-weight:500;color:var(--muted)}
+[data-war-intel]{display:grid;gap:.75rem;min-width:0}

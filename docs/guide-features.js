@@ -83,8 +83,8 @@ const tornGuideApi=(()=>{
     return attempt;
   }
   function autoFactionAccess(){
-    if(!secret||!["faction","faction-management"].includes(routeName())||typeof document==="undefined"||document.visibilityState!=="visible")return;
-    void checkFactionAccess({force:false,roster:routeName()==="faction-management"}).catch(()=>{});
+    if(!secret||!["faction","faction-management","war"].includes(routeName())||typeof document==="undefined"||document.visibilityState!=="visible")return;
+    void checkFactionAccess({force:false,roster:["faction-management","war"].includes(routeName())}).catch(()=>{});
   }
   const quarter=15*60*1000;
   // All Torn requests share these counters, including direct equipment/crime calls.
@@ -125,7 +125,7 @@ const tornGuideApi=(()=>{
     stocks:["stocks","stockCatalog","itemCatalog"],
     education:["education","educationCatalog","merits","meritCatalog","stocks","stockCatalog","perks"],
     inventory:["itemCatalog"],
-    log:[], racing:[], faction:[], "faction-management":[], attacking:[], war:[], tools:[]
+    log:[], racing:[], faction:[], "faction-management":[], attacking:[], war:["factionRankedWars"], tools:[]
   };
   const state={identity:null,data:{},inventory:{},errors:{},inventoryErrors:{},
     fetchedAt:{},failedAt:{},cachedSources:{},updated:null,loading:false,cached:false,
