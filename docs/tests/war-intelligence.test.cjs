@@ -25,3 +25,14 @@ assert.equal(M.merge([],archive)[0].ourScore,null);
 assert.equal(M.select([],null,now),null);
 assert.deepEqual(M.roster([{level:10,activity:"Online"},{level:20,activity:"Idle"},{level:null,activity:null}]),{members:3,averageLevel:null,online:1,idle:1,offline:0,unknown:1});
 console.log("War intelligence model fixtures passed.");
+
+assert.deepEqual(M.basic({basic:{id:3,members:76,capacity:80,respect:100,best_chain:500,rank:{name:"Silver II"}}},3),{members:76,capacity:80,respect:100,bestChain:500,rank:"Silver II"});
+assert.throws(()=>M.basic({basic:{id:4,members:1,capacity:2}},3),/identity/);
+assert.throws(()=>M.basic({basic:{id:3,members:10,capacity:1}},3),/member count/);
+assert.equal(M.members({members:[{id:4,name:"X",level:12,last_action:{status:"Online"},status:{state:"Hospital"}}]}).availability.hospital,1);
+assert.throws(()=>M.members({members:[{id:4,name:"X"},{id:4,name:"Y"}]}),/Invalid public member/);
+assert.equal(M.jobs(rows[0],2).length,4);
+assert.equal(M.jobs(rows.find(x=>x.id===2),2).length,1);
+assert.equal(M.jobs(M.merge([],archive)[0],2).length,0);
+assert.equal(M.parseJob({kind:"intelHistory",target:2},p,now,S).length,3);
+assert.deepEqual(M.availability([{status:"Okay"},{status:"Jail"},{status:null}]),{okay:1,hospital:0,jail:1,traveling:0,abroad:0,unknown:1});

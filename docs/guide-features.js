@@ -829,12 +829,27 @@ const tornGuideApi=(()=>{
   }
   async function warSettlementRead(job){
     const snap=factionAccess().snapshot,owner=state.identity?.id,key=secret,connection=epoch;
-    const allowedRoute=()=>routeName()==="faction-management"||job?.kind==="payoutBalance"&&routeName()==="faction";
+    const intel=["intelBasic","intelMembers","intelHistory"].includes(job?.kind);
+    const validIntel=()=>{
+      if(!intel||!snap||!Number.isSafeInteger(job.warId)||job.warId<=0||!Number.isSafeInteger(job.target)||job.target<=0)return false;
+      const raw=state.data.factionRankedWars?.rankedwars;
+      if(!Array.isArray(raw))return false;
+      const wars=raw.filter(w=>(w?.id??w?.war_id)===job.warId);
+      if(wars.length!==1)return false;
+      const w=wars[0],sides=w.factions;
+      if(!Array.isArray(sides)||sides.length!==2||sides.filter(x=>x?.id===snap.faction).length!==1||sides.filter(x=>x?.id===job.target).length!==1)return false;
+      if(job.kind==="intelHistory")return job.target!==snap.faction;
+      return (w.end===0||w.end===null)&&(job.kind!=="intelMembers"||job.target!==snap.faction);
+    };
+    const allowedRoute=()=>intel?routeName()==="war"&&validIntel():routeName()==="faction-management"||job?.kind==="payoutBalance"&&routeName()==="faction";
     if(!snap||!key||snap.faction!==job?.faction||!allowedRoute())throw Error("Verified own-faction management access required.");
     if(factionDay(factionDecision?.at??0)!==factionDay(now()))throw Error("Refresh faction access before war import.");
     const current=()=>epoch===connection&&secret===key&&state.identity?.id===owner&&factionAccess().snapshot?.faction===snap.faction&&allowedRoute();
     let path;
-    if(job.kind==="report"){
+    if(intel){
+      const endpoint={intelBasic:"basic",intelMembers:"members?striptags=true",intelHistory:"rankedwars?limit=20&offset=0"}[job.kind];
+      path="faction/"+job.target+"/"+endpoint;
+    }else if(job.kind==="report"){
       if(!Number.isSafeInteger(job.warId)||job.warId<=0)throw Error("Invalid war ID");
       path="faction/"+job.warId+"/rankedwarreport";
     }else if(job.kind==="history")path="faction/"+snap.faction+"/rankedwars?limit=20&offset=0";
@@ -846,7 +861,7 @@ const tornGuideApi=(()=>{
       path=(job.kind==="attacks"?"faction/attacks?filters=outgoing&":job.kind==="chains"?"faction/chains?":"faction/news?cat=armoryAction&striptags=true&")+"from="+job.from+"&to="+job.to+"&limit=100&sort=ASC";
     }
     const wait=message=>Object.assign(Error(message),{warWait:true});
-    const fast=job.fast===true&&!["stock","ledgerBalance","payoutBalance","ledgerNews"].includes(job.kind);
+    const fast=!intel&&job.fast===true&&!["stock","ledgerBalance","payoutBalance","ledgerNews"].includes(job.kind);
     if(document.visibilityState!=="visible")throw wait("Collection paused while page is hidden.");
     if(activeRequests||state.loading||inFlight||queued||now()<idleBlockedUntil)throw wait("API coordinator busy or backing off.");
     if(!navigator.locks?.request)throw Error("Safe API coordination unavailable.");
