@@ -144,6 +144,12 @@ const tornWarSettlementUi=(()=>{
   const label=saved?"Cache MV · saved":"Cache MV · current estimate";
   return '<div class="war-values war-payout-summary" aria-label="Payout summary">'+stat("Xanax used",fmt(x)+(o?.useLocal?" (observed)":""))+stat(draft().xanaxBasis?.end===chosen()?.end&&draft().xanaxBasis?"Xanax MV · saved":"Xanax MV · current",money(x!==null&&price!==null?x*price:null))+stat(label,money(saved?.value??cache))+stat(o?.official?"War hits (report)":"War hits (observed)",fmt(hits))+'</div>';
  }
+ const adjTotal=()=>draft().adjustments.reduce((n,x)=>n+(Number(x.amount)||0),0);
+ function recipient(i,value){
+  const choices=M.adjustmentRecipients(roster()),valid=choices.some(x=>String(x.id)===String(value));
+  return '<select data-war-adjust="'+i+':to" aria-label="Adjustment recipient" '+(!choices.length?'disabled':'')+'><option value="" '+(!value?"selected":"")+'>'+(!choices.length?"Roster unavailable":"Select faction member")+'</option>'+(value&&!valid?'<option value="'+esc(value)+'" selected disabled>Invalid member ['+esc(value)+']</option>':'')+choices.map(x=>'<option value="'+x.id+'" '+(String(x.id)===String(value)?"selected":"")+'>'+esc(x.name+" ["+x.id+"]")+'</option>').join("")+'</select>';
+ }
+ const flowValue=(label,value,cls="",tip="")=>'<div class="war-flow-value '+cls+'"'+(tip?' title="'+esc(tip)+'"':'')+'><small>'+esc(label)+'</small><strong>'+esc(value)+'</strong></div>';
  const op=s=>'<span class="war-flow-op" aria-hidden="true">'+esc(s)+'</span>';
  const equation=(...parts)=>'<div class="war-flow-equation">'+parts.join("")+'</div>';
  function saleBreakdown(gross,sample){return M.saleComparison(gross,sample);}
