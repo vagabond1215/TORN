@@ -2,7 +2,7 @@
 const fs=require("node:fs"),path=require("node:path"),assert=require("node:assert/strict");
 const read=p=>fs.readFileSync(path.join(__dirname,"..",p),"utf8");
 const script=read("torn-companion.user.js"),extract=(a,b)=>script.split(a)[1].split(b)[0];
-const model=new Function(extract("// BEGIN bundled faction observation parser","// END bundled faction observation parser")+extract("// BEGIN faction archive helpers","// END faction archive helpers")+"\nreturn {factionPageId,factionForumId,factionNewsRoot,readFactionRows,mergeFactionRows};")();
+const model=new Function(extract("// BEGIN bundled faction observation parser","// END bundled faction observation parser")+extract("// BEGIN faction scanner preview helpers","// END faction scanner preview helpers")+extract("// BEGIN faction archive helpers","// END faction archive helpers")+"\nreturn {factionPageId,factionForumId,factionNavigationId,factionNewsRoot,readFactionRows,mergeFactionRows};")();
 const now=Date.UTC(2026,11,1,18),at=now-3600000,visible=x=>!x.hidden;
 const COPY='button[aria-label="Copy info"]',SAVE='button[aria-label="Save news"]';
 const row=(text,id=null,hidden=false)=>{
@@ -18,6 +18,13 @@ for(const r of rows)r.parentElement=root;
 for(const btn of buttons)btn.parentElement=root;
 const doc={querySelectorAll:()=>buttons,body:{},documentElement:{}};
 assert.equal(model.factionForumId(root,visible),52984);
+const ownLoc={protocol:"https:",hostname:"www.torn.com",pathname:"/factions.php",search:"?step=your&type=1",hash:""};
+const hiddenHeader={querySelectorAll:()=>[{...forum,hidden:true,innerText:"",textContent:"Forum"},{...leave,hidden:true,innerText:""}]};
+assert.equal(model.factionNavigationId(hiddenHeader,ownLoc,visible),52984);
+assert.equal(model.factionNavigationId(hiddenHeader,{...ownLoc,search:"?step=profile&ID=52984"},visible),null);
+assert.equal(model.factionNavigationId({querySelectorAll:()=>[forum]},ownLoc,visible),null);
+assert.equal(model.factionNavigationId({querySelectorAll:()=>[leave,{...forum,innerText:"News mentions other faction",textContent:"News mentions other faction"}]},ownLoc,visible),null);
+assert.equal(model.factionNavigationId({querySelectorAll:()=>[leave,forum,{...forum,getAttribute:()=>"/forums.php#!p=forums&f=999&a=12"}]},ownLoc,visible),-1);
 assert.equal(model.factionForumId({querySelectorAll:()=>[forum]},visible),52984);
 assert.equal(model.factionForumId({querySelectorAll:()=>[{...forum,getAttribute:()=>"forums.php#!a=52984&f=999&p=forums&b=1"}]},visible),52984);
 assert.equal(model.factionForumId({querySelectorAll:()=>[forum,{...forum,getAttribute:()=>"/forums.php#!p=forums&f=999&a=12"}]},visible),-1);

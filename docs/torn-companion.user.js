@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Torn City Guide - Passive Visible Status Bridge
 // @namespace    https://vagabond1215.github.io/TORN/
-// @version      2.9.2
+// @version      2.9.3
 // @description  Synchronize visible status bars, ranked market observations and opted-in personal activity logs locally; archive visible own-faction news locally when identity is verifiable. Read-only, no API key or network calls.
 // @match        https://www.torn.com/*
 // @match        https://torn.com/*
@@ -86,7 +86,7 @@
   if(window.top!==window)return;
   if(isGuide){
     // Version-only handshake: no player identity, account data or API requests.
-    const announceVersion=()=>window.dispatchEvent(new CustomEvent("torn-guide-companion-version",{detail:JSON.stringify({version:"2.9.2"})}));
+    const announceVersion=()=>window.dispatchEvent(new CustomEvent("torn-guide-companion-version",{detail:JSON.stringify({version:"2.9.3"})}));
     window.addEventListener("torn-guide-request-companion-version",announceVersion);
     announceVersion();
     let requestedLogOwner=null;
@@ -95,7 +95,7 @@
       const stored=GM_getValue(logPrefix+"rows:"+requestedLogOwner,null);
       const packet=stored?.playerId===requestedLogOwner?stored:null;
       window.dispatchEvent(new CustomEvent("torn-guide-log-snapshot",{detail:JSON.stringify({
-        version:1,playerId:requestedLogOwner,companionVersion:"2.9.2",capturedAt:packet?.capturedAt??null,
+        version:1,playerId:requestedLogOwner,companionVersion:"2.9.3",capturedAt:packet?.capturedAt??null,
         matched:packet?.matched??0,skipped:packet?.skipped??0,rows:Array.isArray(packet?.rows)?packet.rows.slice(0,logLimit):[]
       })}));
     }
@@ -143,10 +143,10 @@
       const meta=GM_getValue(archiveMeta,null);
       if(!meta?.buckets){
         const packet=GM_getValue(marketKey,null);
-        window.dispatchEvent(new CustomEvent("torn-guide-rw-snapshot",{detail:JSON.stringify({...((packet?.version===1&&Array.isArray(packet.rows))?packet:{version:1,rows:[]}),companionVersion:"2.9.2",bridgeAt:Date.now()})}));
+        window.dispatchEvent(new CustomEvent("torn-guide-rw-snapshot",{detail:JSON.stringify({...((packet?.version===1&&Array.isArray(packet.rows))?packet:{version:1,rows:[]}),companionVersion:"2.9.3",bridgeAt:Date.now()})}));
         return;
       }
-      window.dispatchEvent(new CustomEvent("torn-guide-rw-snapshot",{detail:JSON.stringify({version:2,kind:"meta",diagnostic:meta.diagnostic,companionVersion:"2.9.2",bridgeAt:Date.now(),buckets:meta.buckets})}));
+      window.dispatchEvent(new CustomEvent("torn-guide-rw-snapshot",{detail:JSON.stringify({version:2,kind:"meta",diagnostic:meta.diagnostic,companionVersion:"2.9.3",bridgeAt:Date.now(),buckets:meta.buckets})}));
       if(transferTimer!==null)clearTimeout(transferTimer);
       const pending=Object.entries(meta.buckets).filter(([id,rev])=>force||sent.get(id)!==rev);
       const next=()=>{
@@ -592,12 +592,13 @@
     }
     return ids.size===1?[...ids][0]:null;
   }
-  // Only visible own-faction navigation, never faction IDs in news stories.
+  // Read static own-faction navigation metadata, including controls hidden by UI extensions. Never infer from news-story links.
   function factionForumId(root,visible){
     if(!root)return null;
     const ids=new Set();
     for(const link of root.querySelectorAll("a[href]")){
-      if(!visible(link)||String(link.innerText??link.textContent??"").replace(/\s+/g," ").trim()!=="Forum")continue;
+      const labels=[link.innerText,link.textContent,link.getAttribute("aria-label")].map(x=>String(x??"").replace(/\s+/g," ").trim());
+      if(!labels.includes("Forum"))continue;
       const match=String(link.getAttribute("href")??"").match(/^(?:https:\/\/(?:www\.)?torn\.com\/|\/)?forums\.php#!?\/?(.+)$/);
       if(!match)continue;
       const params=Object.create(null);
@@ -610,6 +611,13 @@
       if(valid&&params.p==="forums"&&params.f==="999"&&/^[1-9]\d{0,12}$/.test(params.a??""))ids.add(Number(params.a));
     }
     return ids.size===1?[...ids][0]:ids.size>1?-1:null;
+  }
+  function factionNavigationId(doc,loc,visible){
+    if(!factionPreviewRoute(loc))return null;
+    const leave=Array.from(doc.querySelectorAll("a[href]")).some(a=>/^(?:https:\/\/(?:www\.)?torn\.com\/|\/)?factions\.php\?step=quit$/.test(a.getAttribute("href")??""));
+    // The route and own-page leave link corroborate the labeled faction Forum link.
+    // Reading these hrefs is not an interaction and does not capture hidden news.
+    return leave?factionForumId(doc,visible):null;
   }
   function factionNewsRoot(doc,visible){
     const labels=["Main News","Attacking","Funds","Armory","Crimes","Membership"];
@@ -671,21 +679,20 @@
   const factionPreviewPanel="torn-guide-faction-preview";
   let factionTimer=null;
   function factionRoot(){return factionNewsRoot(document,rendered)??document.querySelector("#factions");}
-  function factionNavigationId(doc,visible){
-    // The own-page header may be a sibling of the news panel.
-    const leave=Array.from(doc.querySelectorAll("a[href]")).some(a=>visible(a)&&String(a.innerText??"").trim()==="Leave Faction"&&/^(?:https:\/\/(?:www\.)?torn\.com\/|\/)?factions\.php\?step=quit$/.test(a.getAttribute("href")??""));
-    return leave?factionForumId(doc,visible):null;
-  }
   function factionScope(){
     if(!active())return null;
     const category=factionPreviewRoute(location),playerId=extractOwnId(),root=factionRoot();
     if(!category||!playerId||!root)return null;
-    const factionId=factionPageId(root,document.querySelector("#sidebar")??document.querySelector("#sidebar-wrapper"),rendered,factionNavigationId(document,rendered));
+    const factionId=factionPageId(root,document.querySelector("#sidebar")??document.querySelector("#sidebar-wrapper"),rendered,factionNavigationId(document,location,rendered));
     return factionId?{playerId,factionId,channel:category==="main_news"?"main":category,root}:null;
+  }
+  function factionDiagnostic(){
+    const forum=factionNavigationId(document,location,rendered),root=factionRoot();
+    return "v2.9.3 · own player "+(extractOwnId()?"found":"missing")+" · news container "+(root?"found":"missing")+" · Forum ID "+(forum===-1?"conflicting":forum??"not found");
   }
   function publishFaction(manual=false){
     const scope=factionScope(),panel=document.getElementById(factionPreviewPanel),status=panel?.querySelector("[data-faction-preview-result]");
-    if(!scope){if(status)status.textContent="Own faction ID or news container not verified; nothing archived.";return;}
+    if(!scope){if(status)status.textContent=factionDiagnostic()+" · identity unverified; nothing archived.";return;}
     const {playerId,factionId,channel,root}=scope;
     if(!manual&&GM_getValue(factionLogPrefix+"auto:"+playerId+":"+factionId,true)!==true)return;
     const obs=readFactionRows(root,rendered,Date.now()),key=factionLogPrefix+"rows:"+playerId+":"+factionId+":"+channel;
@@ -695,7 +702,7 @@
       try{GM_setValue(key,{version:1,playerId,factionId,channel,capturedAt:Date.now(),rows});GM_setValue(factionLogSignal,{playerId,factionId,channel,at:Date.now()});}
       catch{if(status)status.textContent="Could not save faction archive.";return;}
     }
-    if(status){const message=obs.candidates+" news controls · "+obs.rows.length+" readable rows · "+rows.length+" archived"+(obs.skipped?" · "+obs.skipped+" unreadable":"")+" · Local only";if(status.textContent!==message)status.textContent=message;}
+    if(status){const message="Faction "+factionId+" · "+obs.candidates+" news controls · "+obs.rows.length+" readable rows · "+rows.length+" archived"+(obs.skipped?" · "+obs.skipped+" unreadable":"")+" · Local only";if(status.textContent!==message)status.textContent=message;}
   }
   function mountFactionPreview(){
     const category=factionPreviewRoute(location);
@@ -707,13 +714,13 @@
     if(!panel||panel.dataset.scope!==scopeKey){
       panel?.remove();panel=document.createElement("section");panel.id=factionPreviewPanel;panel.dataset.scope=scopeKey;
       panel.style.cssText="display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:8px;margin:8px 0;border:1px solid #777;border-radius:5px;font-size:12px";
-      panel.innerHTML='<strong>Torn Guide · Faction log archive</strong><button type="button" data-faction-preview-scan>Capture loaded news</button><label><input type="checkbox" data-faction-auto> Auto-capture while focused</label><button type="button" data-faction-clear>Clear channel</button><span data-faction-preview-result role="status"></span>';
+      panel.innerHTML='<strong>Torn Guide · Faction log archive · v2.9.3</strong><button type="button" data-faction-preview-scan>Capture loaded news</button><label><input type="checkbox" data-faction-auto> Auto-capture while focused</label><button type="button" data-faction-clear>Clear channel</button><span data-faction-preview-result role="status"></span>';
       const auto=panel.querySelector("[data-faction-auto]"),clear=panel.querySelector("[data-faction-clear]"),capture=panel.querySelector("[data-faction-preview-scan]");
       auto.disabled=clear.disabled=!scope;auto.checked=!!scope&&GM_getValue(factionLogPrefix+"auto:"+scope.playerId+":"+scope.factionId,true)===true;
       capture.addEventListener("click",()=>{
         if(factionScope()){publishFaction(true);return;}
         const result=factionPreviewCounts(factionRoot()??document.querySelector("#react-root"),factionPreviewRoute(location),rendered,Date.now());
-        panel.querySelector("[data-faction-preview-result]").textContent=result.timed+" timed candidates · faction identity unverified; preview only, nothing saved.";
+        panel.querySelector("[data-faction-preview-result]").textContent=result.timed+" timed candidates · "+factionDiagnostic()+" · preview only, nothing saved.";
       });
       auto.addEventListener("change",()=>{const live=factionScope();if(!live||live.playerId+":"+live.factionId+":"+live.channel!==scopeKey)return;GM_setValue(factionLogPrefix+"auto:"+live.playerId+":"+live.factionId,auto.checked);if(auto.checked)publishFaction(true);});
       clear.addEventListener("click",()=>{
@@ -726,7 +733,7 @@
       for(const button of panel.querySelectorAll("button"))button.style.cssText="color:inherit;background:transparent;border:1px solid #777;border-radius:3px;padding:3px 7px";
       root.parentElement.insertBefore(panel,root);
     }
-    if(scope)publishFaction();else {const status=panel.querySelector("[data-faction-preview-result]");if(!status.textContent)status.textContent=factionRoot()?"Faction identity not verified · Forum ID: "+(factionNavigationId(document,rendered)===-1?"conflicting":factionNavigationId(document,rendered)??"not found")+" · manual preview only.":"Faction news container not verified; manual preview only.";}
+    if(scope)publishFaction();else {const status=panel.querySelector("[data-faction-preview-result]");if(!status.textContent)status.textContent=factionDiagnostic()+" · identity unverified; manual preview only.";}
   }
   function scheduleFaction(){
     if(!factionPreviewRoute(location)){document.getElementById(factionPreviewPanel)?.remove();return;}

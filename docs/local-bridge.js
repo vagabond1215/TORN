@@ -2,7 +2,7 @@
 /* Optional read-only Tampermonkey bridge. No tab probing, network calls, or credentials. */
 const tornGuideLocalBridge=(()=>{
   let lastStatus="No passive Torn status received yet";
-  const latestVersion="2.9.2";
+  const latestVersion="2.9.3";
   let detectedVersion=null,checking=true,versionTimer=null;
   const validVersion=v=>typeof v==="string"&&/^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(v);
   function compareVersions(a,b){
