@@ -801,7 +801,8 @@ const tornGuideApi=(()=>{
     if(job.kind==="report"){
       if(!Number.isSafeInteger(job.warId)||job.warId<=0)throw Error("Invalid war ID");
       path="faction/"+job.warId+"/rankedwarreport";
-    }else if(job.kind==="stock")path="faction/inventory?cat=drugs&limit=100";
+    }else if(job.kind==="history")path="faction/"+snap.faction+"/rankedwars?limit=20&offset=0";
+    else if(job.kind==="stock")path="faction/inventory?cat=drugs&limit=100";
     else{
       if(!["attacks","armory"].includes(job.kind)||!Number.isSafeInteger(job.from)||!Number.isSafeInteger(job.to)||job.from<=0||job.to<job.from||job.to-job.from>31*86400||job.to>now()/1000+300)throw Error("Invalid war window");
       path=(job.kind==="attacks"?"faction/attacks?filters=outgoing&":"faction/news?cat=armoryAction&striptags=true&")+"from="+job.from+"&to="+job.to+"&limit=100&sort=ASC";

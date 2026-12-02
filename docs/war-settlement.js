@@ -5,6 +5,25 @@ const tornWarSettlement=(()=>{
  const positive=(x,label)=>{if(!int(x,label))throw Error("Missing "+label);return x;};
  const add=(a,b,label)=>int(a+b,label);
  const mul=(a,b,label)=>int(a*b,label);
+ function history(payload,faction,now=Date.now()/1000){
+  positive(faction,"faction ID");
+  if(!Array.isArray(payload?.rankedwars)||payload.rankedwars.length>20)throw Error("Unexpected ranked war history.");
+  const rows=new Map();
+  for(const w of payload.rankedwars){
+   const id=w?.id??w?.war_id;
+   positive(id,"war ID");
+   if(!Number.isSafeInteger(w.start)||w.start<=0||!Number.isSafeInteger(w.end)||w.end<0||!Array.isArray(w.factions)||w.factions.length!==2)throw Error("Invalid ranked war history row.");
+   const ours=w.factions.filter(x=>x.id===faction),enemy=w.factions.filter(x=>x.id!==faction);
+   if(ours.length!==1||enemy.length!==1)throw Error("History contains another faction.");
+   positive(enemy[0].id,"opponent ID");
+   if(w.end===0)continue;
+   if(w.end<w.start||w.end>now+300)throw Error("Invalid completed war dates.");
+   const row={id,start:w.start,end:w.end,opponent:enemy[0].id,opponentName:String(enemy[0].name??enemy[0].id),result:w.winner===faction?"Victory":w.winner===enemy[0].id?"Defeat":"Unknown"};
+   if(rows.has(id)&&JSON.stringify(rows.get(id))!==JSON.stringify(row))throw Error("Conflicting ranked war history.");
+   rows.set(id,row);
+  }
+  return [...rows.values()].sort((a,b)=>b.end-a.end||b.id-a.id);
+ }
  function report(payload,faction,warId){
   const r=payload?.rankedwarreport;
   if(!r||!Array.isArray(r.factions)||r.factions.length!==2||!Number.isSafeInteger(r.start)||!Number.isSafeInteger(r.end)||r.start<=0||r.end<r.start||r.end>Date.now()/1000+300)throw Error("Select a completed ranked war.");
@@ -112,6 +131,6 @@ const tornWarSettlement=(()=>{
   if(allocated>available)throw Error("Budget allocations exceed remaining faction funds.");
   return {gross,deductions,net,cut,pool,totalHits,perHit:totalHits?pool/totalHits:0,needed,restock,available,allocations,reserve:available-allocated,members:paid};
  }
- return {report,windows,coverage,stockSnapshot,reportDiscrepancies,page,summarize,calculate};
+ return {history,report,windows,coverage,stockSnapshot,reportDiscrepancies,page,summarize,calculate};
 })();
 if(typeof module!=="undefined")module.exports=tornWarSettlement;
