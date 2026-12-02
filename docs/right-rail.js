@@ -76,6 +76,7 @@ const tornRightRail=(()=>{
     if(scheduleSnapshot&&scheduleSnapshot.owner!==id)scheduleSnapshot=null;
     const model=tornGuideApi.isConnected()&&typeof tornCrimeGuide.railSchedule==="function"
       ?tornCrimeGuide.railSchedule(now,scheduleSnapshot):{rows:tornActivityScheduler.schedule({now}),war:null,forecast:false};
+    if(model.snapshot)scheduleSnapshot=model.snapshot;
     const list=model.rows;
     const entries=[...timerEntries().values()];
     const state=tornGuideApi.state,profile=payload("profile","profile"),kind=String(profile?.status?.state??"").toLowerCase(),raw=profile?.status?.until;
@@ -83,10 +84,12 @@ const tornRightRail=(()=>{
     const restriction=!state.errors?.profile&&until>now?{kind,until}:null;
     return {rows:tornActivityScheduler.railEvents(list,now,entries,restriction,model.war,tornActivityScheduler.railCooldownCaps(state)),forecast:model.forecast};
   }
+  function timelineVisible(){return !hiddenSections.has("timers")&&!collapsed.has("timers");}
   function scheduleMarkup(now=Date.now()){
+    if(!timelineVisible())return "";
     const prefs=schedulePrefs();
     const model=scheduleRows(now);
-    return tornActivityScheduler.renderRailSchedule(model.rows,now,prefs.view,prefs.hours,prefs.agendaDays)+(!model.forecast?'<p class="rail-snapshot-note">Account timers, commitments and war preparation. Open Calendar for a fresh training forecast.</p>':"");
+    return tornActivityScheduler.renderRailSchedule(model.rows,now,prefs.view,prefs.hours,prefs.agendaDays)+(!model.forecast?'<p class="rail-snapshot-note">Some forecast inputs are unavailable or stale. Refresh to update.</p>':"");
   }
   function updateSchedule(force=false){
     const root=host()?.querySelector("[data-rail-schedule]");if(!root||host().hidden)return;
@@ -256,11 +259,12 @@ const tornRightRail=(()=>{
       try{localStorage.setItem(sectionKey,JSON.stringify([...hiddenSections]));}catch{}
       render();
       if(id==="merits"&&!hiddenSections.has(id)&&tornGuideApi.isConnected())void tornGuideApi.refresh({route:tornGuideApi.routeName(),includeMerits:true}).catch(()=>{});
+      if(id==="timers"&&!hiddenSections.has(id)&&tornGuideApi.isConnected())tornGuideApi.refreshOnResume();
     });
     tornRoadmap.wireActivities(host());
     if(host())tornActivityScheduler.timelineInteraction(host());
     if(host())tornMeritGuide.wireAffronted(host());
-    host()?.addEventListener("toggle",event=>{const section=event.target;if(section.matches?.(".rail-countdowns")&&section.isConnected){countdownsOpen=section.open;return;}if(!section.matches?.("details[data-rail-section]")||!section.isConnected)return; if(section.open)collapsed.delete(section.dataset.railSection);else collapsed.add(section.dataset.railSection);},true);
+    host()?.addEventListener("toggle",event=>{const section=event.target;if(section.matches?.(".rail-countdowns")&&section.isConnected){countdownsOpen=section.open;return;}if(!section.matches?.("details[data-rail-section]")||!section.isConnected)return; if(section.open){const wasCollapsed=collapsed.delete(section.dataset.railSection);if(wasCollapsed&&section.dataset.railSection==="timers"){updateSchedule(true);if(tornGuideApi.isConnected())tornGuideApi.refreshOnResume();}}else collapsed.add(section.dataset.railSection);},true);
     host()?.addEventListener("click",async event=>{
       const gear=event.target.closest("[data-rail-schedule-settings]"),refresh=event.target.closest("[data-rail-schedule-refresh]");
       if(gear){tornActivityScheduler.settingsDialog(()=>{if(typeof renderRoute==="function")renderRoute();},gear);return;}
@@ -277,5 +281,5 @@ const tornRightRail=(()=>{
       }
     });
   }
-  return {init,render,tick,order,controls,propertyModel,setSchedule,niceVisible,tickNice,meritsVisible:()=>!hiddenSections.has("merits")};
+  return {init,render,tick,order,controls,propertyModel,setSchedule,niceVisible,tickNice,timelineVisible,meritsVisible:()=>!hiddenSections.has("merits")};
 })();

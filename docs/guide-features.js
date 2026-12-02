@@ -203,9 +203,12 @@ const tornGuideApi=(()=>{
     return {identity:state.identity,cached:state.cached,updated:state.updated};
   }
   function stopTimer(){if(timer!==null){clearTimeout(timer);timer=null;}}
+  function timelineDemand(){return typeof document!=="undefined"&&document.visibilityState==="visible"&&typeof tornRightRail!=="undefined"&&tornRightRail.timelineVisible?.()===true;}
   function schedule(){
     stopTimer();if(!secret)return;
-    const next=(Math.floor(now()/quarter)+1)*quarter;
+    // Same coordinator/timer; only the expanded foreground timeline needs live inputs.
+    const interval=timelineDemand()?2*60*1000:quarter;
+    const next=(Math.floor(now()/interval)+1)*interval;
     timer=setTimeout(async()=>{
       timer=null;
       try{await refresh({route:routeName()});}
@@ -400,11 +403,11 @@ const tornGuideApi=(()=>{
     if(routeName()==="stats"&&typeof tornStatPlanner!=="undefined")tornStatPlanner.syncLiveBars();
     return true;
   }
-  function stale(key,force=false){
+  function stale(key,force=false,maxAge=TTL[key]||15*mins){
     if(key==="bars"&&!force&&bridgeIsFresh())return false;
     if(force)return true;
     const last=Number(state.fetchedAt[key])||0;
-    if(last&&now()-last< (TTL[key]||15*mins))return false;
+    if(last&&now()-last<maxAge)return false;
     const failed=Number(state.failedAt[key])||0;
     if(failed&&now()-failed<10*mins)return false;
     return true;
@@ -733,11 +736,16 @@ const tornGuideApi=(()=>{
     // trainingProgress, inventory-category or other auxiliary requests.
     const visibleMerits=route===routeName()&&!category&&typeof tornRightRail!=="undefined"&&tornRightRail.meritsVisible();
     const meritKeys=includeMerits||visibleMerits?["honors","medals","honorCatalog","medalCatalog","battlestats","bars","gym","perks","gymCatalog"]:[];
-    const names=[...new Set([...(ROUTES[route]||ROUTES.home),...(includeStatus?ROUTES.quickStatus:[]),...meritKeys])].filter(name=>stale(name,force));
+    const visibleTimeline=route===routeName()&&!category&&timelineDemand();
+    const explicitNames=new Set([...(ROUTES[route]||ROUTES.home),...(includeStatus?ROUTES.quickStatus:[]),...meritKeys]);
+    const railNames=visibleTimeline?ROUTES.calendar:[];
+    // Refresh rail dependencies by TTL, not force simply because another page is refreshed.
+    const railAge=name=>name==="factionWars"||name==="inventory:Drug"?4*mins:TTL[name]||15*mins;
+    const names=[...new Set([...explicitNames,...railNames])].filter(name=>stale(name,force&&explicitNames.has(name),visibleTimeline&&railNames.includes(name)?railAge(name):TTL[name]||15*mins));
     const cats=route==="inventory"
       ?(category?[category]:Object.keys(state.inventory).filter(c=>inventoryTypes.includes(c)))
       :(route==="energy"||route==="calendar"||route==="actions")?["Candy","Drug","Booster",...(/^hospital(?:ized)?$/i.test(String((state.data.profile?.profile??state.data.profile)?.status?.state??""))?["Medical"]:[])]:route==="warPreparation"?["Drug"]:(route==="niceRefresh"||route==="merits")?["Candy"]:route==="stats"?["Candy","Drug","Booster"]:route==="home"?["Candy","Drug","Alcohol","Tool","Enhancer","Booster","Energy Drink","Medical","Material","Supply Pack","Clothing","Defensive","Temporary","Other","Special","Flower"]:route==="crime"?["Tool","Enhancer","Material"]:[];
-    const selectedCats=cats.filter(cat=>inventoryTypes.includes(cat)&&stale("inventory:"+cat,force));
+    const selectedCats=[...new Set([...cats,...(visibleTimeline?["Candy","Drug","Booster"]:[])])].filter(cat=>inventoryTypes.includes(cat)&&stale("inventory:"+cat,force&&cats.includes(cat),visibleTimeline?railAge("inventory:"+cat):TTL["inventory:"+cat]||15*mins));
     if(!names.length&&!selectedCats.length)return {failures:0,requested:0,skipped:true};
     state.loading=true;announce();
     let succeeded=0,failures=0;
