@@ -1,0 +1,13 @@
+"use strict";
+const assert=require("node:assert/strict"),M=require("../faction-money-history.js");
+const tx=t=>M.transaction({text:t,at:1000});
+const x=tx("Sehir increased Alice's Blood Coven money balance by $1,000 from $50 to $1,050 as war payout");
+assert.equal(x.memberDelta,1000);assert.equal(x.factionDelta,-1000);assert.equal(x.after,1050);
+assert.equal(tx("Sehir decreased Alice's Blood Coven money balance by $100 from $50 to -$50 as adjustment").after,-50);
+assert.equal(tx("Alice deposited $1000").factionDelta,null);
+assert.equal(tx("Alice deposited $1,000 as a donation").factionDelta,1000);
+assert.equal(tx("Alice was given $100 by Sehir").memberDelta,null);
+assert.equal(tx("Alice successfully completed Test receiving $1,000 which has been deposited into the faction vault (+12) [view]").factionDelta,1000);
+assert.equal(tx("Sehir increased Alice's Blood Coven money balance by $100 from $50 to $51 as adjustment").kind,"Unclassified / review");
+assert.equal(tx("unrecognized transfer").factionDelta,null);
+console.log("Conservative transaction classification passed.");

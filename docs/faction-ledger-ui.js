@@ -3,12 +3,12 @@
 const tornFactionLedger=(()=>{
  const M=tornFactionLedgerModel,esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
  const fmt=x=>x===null||x===undefined?"—":Number(x).toLocaleString("en-US"),money=x=>x===null||x===undefined?"—":(x<0?"−$":"$")+fmt(Math.abs(x));
- let scope=null,seq=0,snapshot=null,checked=null,busy=false,next=0,requested=true,status="",query="",newName="",accountError="",accounts=[];
+ let scope=null,seq=0,snapshot=null,checked=null,busy=false,next=0,requested=true,status="",query="",newName="",accountError="",accounts=[],mode="ledger",historyStatus="",historyNext=0,historySources=new Map(),historyLocal=new Map(),historyRequest=null,historySeq=0,historyBusy=false,historyLoaded=false,historyChecked=new Map();
  const defaults=()=>["Armory","Xanax","Events"].map(name=>({name,value:"0"}));
  function current(){
   const a=tornGuideApi.factionAccess(),s=a.snapshot,valid=s&&!a.stale&&Array.isArray(s.rows);
   const k=valid?JSON.stringify([s.owner,s.faction,s.connection]):null;
-  if(scope!==k){scope=k;seq++;snapshot=null;checked=null;busy=false;next=0;requested=true;status="";query="";newName="";accountError="";accounts=defaults();}
+  if(scope!==k){scope=k;seq++;snapshot=null;checked=null;busy=false;next=0;requested=true;status="";query="";newName="";accountError="";accounts=defaults();historyStatus="";historyNext=0;historySources=new Map();historyLocal=new Map();historyRequest=null;historyBusy=false;historyLoaded=false;historyChecked=new Map();}
   return valid?s:null;
  }
  const mounted=()=>location.hash==="#faction-management"?document.querySelector("[data-ledger-workspace]"):null;
@@ -30,13 +30,57 @@ const tornFactionLedger=(()=>{
   const q=query.trim().toLowerCase(),rows=snapshot?.members??[];
   return table(["Player [ID]","Status","Money","Points"],rows.filter(x=>!q||x.name?.toLowerCase().includes(q)||String(x.id).includes(q)).map(x=>[esc(x.name??x.id)+' <small>['+x.id+']</small>',x.current?"Member":"Former member",money(x.money),fmt(x.points)]))+(snapshot?"":'<p class="ledger-status">No verified player balances yet.</p>');
  }
- function render(){
+ function transactions(){
+  const funds=tornFactionLog.rowsFor("funds",historySources,"",historyLocal.get("funds")??[]),crimes=tornFactionLog.rowsFor("crimes",historySources,"",historyLocal.get("crimes")??[]).filter(x=>/successfully completed.*deposited into the faction vault/i.test(x.text));
+  const all=[...funds,...crimes].sort((a,b)=>b.at-a.at).map(tornFactionMoneyHistory.transaction);
+  const q=query.trim().toLowerCase();
+  const rows=all.filter(x=>mode==="ledger"?x.factionDelta!==0:x.kind!=="OC income"&&(!q||x.text.toLowerCase().includes(q)));
+  const signed=x=>x===null||x===undefined?"—":(x>0?"+":"")+money(x);
+  return '<p class="ledger-status">'+esc(historyStatus||all.length+" observed funds / OC records · newest 200 displayed")+' · Historical coverage incomplete; unknown effects are not booked.</p>'+table(mode==="ledger"?["Time (TCT)","Movement","Amount","Faction change","Detail"]:["Time (TCT)","Player / movement","Amount","Change","Balance after","Detail"],rows.slice(0,200).map(x=>{
+   const at=new Date(x.at).toISOString().slice(0,19).replace("T"," ");
+   return mode==="ledger"?[at,esc(x.kind),esc(money(x.amount)),esc(signed(x.factionDelta)),esc(x.text)]:[at,esc((x.member?x.member+" · ":"")+x.kind),esc(money(x.amount)),esc(signed(x.memberDelta)),esc(money(x.after)),esc(x.text)];
+  }));
+ }
+ function paintHistory(){paint("[data-ledger-history]",transactions);}
+ function readLocalHistory(s){
+  for(const channel of ["funds","crimes"]){
+   historyRequest={playerId:s.owner,factionId:s.faction,channel,requestId:"ledger:"+Date.now()+":"+(++historySeq)};
+   window.dispatchEvent(new CustomEvent("torn-guide-request-faction-log",{detail:historyRequest}));
+  }
+ }
+ window.addEventListener("torn-guide-faction-log-snapshot",e=>{
+  if(!mounted()||!current()||!historyRequest)return;
+  let p;try{p=typeof e.detail==="string"?JSON.parse(e.detail):e.detail;}catch{return;}
+  const r=tornFactionLog.validateCompanion(p,historyRequest);if(r){historyLocal.set(historyRequest.channel,r.rows);paintHistory();}
+ });
+ async function collectHistory(){
+  const s=current();if(!s||historyBusy||busy||!mounted()||Date.now()<historyNext)return;
+  const token=seq;historyBusy=true;historyNext=Date.now()+10000;
+  try{
+   readLocalHistory(s);
+   const sources=["depositFunds","giveFunds","crime"];
+   if(!historyLoaded){for(const source of sources){const r=await tornFactionDataCache.getNews(s,source);if(token!==seq||!current()||token!==seq)return;if(r){historySources.set(source,r.rows);historyChecked.set(source,r.at);}}historyLoaded=true;paintHistory();return;}
+   const source=sources.sort((a,b)=>(historyChecked.get(a)??0)-(historyChecked.get(b)??0))[0];
+   if(Date.now()-(historyChecked.get(source)??0)<300000){historyNext=Date.now()+60000;return;}
+   const p=await tornGuideApi.warSettlementRead({kind:"ledgerNews",category:source,faction:s.faction});
+   if(token!==seq||!current()||token!==seq)return;
+   const rows=tornFactionLog.normalize(p,source),r=await tornFactionDataCache.putNews(s,source,rows);
+   if(token!==seq||!current()||token!==seq)return;
+   historySources.set(source,r.rows);historyChecked.set(source,r.at);historyStatus="";
+  }catch(e){if(token===seq){historyStatus=String(e.message??e);if(!e.warWait)historyNext=Date.now()+60000;}}
+  finally{if(token===seq){historyBusy=false;paintHistory();}}
+ }
+ function render(section="ledger"){
+  mode=section;
   if(!current())return '<section class="panel"><div class="panel-heading"><h2>Ledger</h2></div><div class="panel-content">Verified faction access and roster required.</div></section>';
-  return '<section class="panel ledger-workspace" data-ledger-workspace><div class="panel-heading ledger-heading"><h2>Faction funds</h2><button type="button" data-ledger-refresh '+(busy?"disabled":"")+'>Refresh balances</button></div><div class="panel-content"><div data-ledger-totals>'+totals()+'</div><div class="ledger-heading"><h3>Accounts / earmarks</h3><div class="ledger-add-account"><input aria-label="New account name" data-ledger-new-name maxlength="60" placeholder="New account name" value="'+esc(newName)+'"><button type="button" data-ledger-add>Add account</button></div></div><p class="ledger-status" data-ledger-account-error role="status">'+esc(accountError)+'</p><div data-ledger-accounts>'+accountRows()+'</div><p class="ledger-status">Local session draft only. General is remaining available cash after earmarks; player funds are reserved. Shared Ledger accounts are not connected.</p></div><div class="panel-heading ledger-heading"><h2>Player accounts</h2><input type="search" aria-label="Search player accounts" placeholder="Search name or ID" data-ledger-search value="'+esc(query)+'"></div><div class="panel-content" data-ledger-players>'+players()+'</div></section>';
+  const heading=mode==="ledger"?"Faction Ledger":"Player Accounts";
+  const top=mode==="ledger"?'<div data-ledger-totals>'+totals()+'</div><div class="ledger-heading"><h3>Accounts / earmarks</h3><div class="ledger-add-account"><input aria-label="New account name" data-ledger-new-name maxlength="60" placeholder="New account name" value="'+esc(newName)+'"><button type="button" data-ledger-add>Add account</button></div></div><p class="ledger-status" data-ledger-account-error role="status">'+esc(accountError)+'</p><div data-ledger-accounts>'+accountRows()+'</div><p class="ledger-status">Local earmark draft; shared Ledger not connected.</p>':'<div data-ledger-totals>'+playerStatus()+'</div><div class="ledger-heading"><h3>Current balances</h3><input type="search" aria-label="Search player accounts" placeholder="Search name or ID" data-ledger-search value="'+esc(query)+'"></div><div data-ledger-players>'+players()+'</div>';
+  return '<section class="panel ledger-workspace" data-ledger-workspace><div class="panel-heading ledger-heading"><h2>'+heading+'</h2><button type="button" data-ledger-refresh '+(busy?"disabled":"")+'>Refresh balances</button></div><div class="panel-content">'+top+'</div><div class="panel-heading ledger-heading"><h2>'+ (mode==="ledger"?"Faction fund movements":"Player transaction history")+'</h2></div><div class="panel-content" data-ledger-history>'+transactions()+'</div></section>';
  }
  function paint(sel,fn){const n=mounted()?.querySelector(sel);if(n)n.innerHTML=fn();}
+ function playerStatus(){return '<p class="ledger-status">'+esc(status||(checked?"Balance snapshot "+new Date(checked).toISOString().slice(0,16)+" TCT":"Awaiting balances"))+'</p>';}
  function updateTotals(){
-  paint("[data-ledger-totals]",totals);
+  paint("[data-ledger-totals]",mode==="ledger"?totals:playerStatus);
   const g=mounted()?.querySelector("[data-ledger-general]");if(g)g.textContent=money(allocation().general);
   const b=mounted()?.querySelector("[data-ledger-refresh]");if(b)b.disabled=busy;
  }
@@ -65,7 +109,7 @@ const tornFactionLedger=(()=>{
   });
   view.addEventListener("input",e=>{
    if(!mounted()||!current())return;const t=e.target;
-   if(t.hasAttribute("data-ledger-search")){query=t.value;paint("[data-ledger-players]",players);return;}
+   if(t.hasAttribute("data-ledger-search")){query=t.value;paint("[data-ledger-players]",players);paintHistory();return;}
    if(t.hasAttribute("data-ledger-new-name")){newName=t.value;return;}
    if(t.hasAttribute("data-ledger-amount")&&accounts[Number(t.dataset.ledgerAmount)]){const n=M.parseMoney(t.value);if(n!==null&&t.value!==fmt(n)){t.value=fmt(n);}const i=Number(t.dataset.ledgerAmount);accounts[i].value=t.value;const remove=mounted()?.querySelector('[data-ledger-remove="'+i+'"]');if(remove)remove.disabled=n!==0;}
    else return;updateTotals();
@@ -73,8 +117,9 @@ const tornFactionLedger=(()=>{
  }
  function tick(){
   const was=scope,s=current();if(was!==scope&&mounted()){const v=mounted();v.innerHTML='<div class="panel-content">Faction access changed. Reopen Ledger.</div>';return;}
-  if(!s||!mounted()||document.visibilityState!=="visible"||busy||!requested||Date.now()<next)return;
-  void refresh();
+  if(!s||!mounted()||document.visibilityState!=="visible")return;
+  if(!busy&&requested&&Date.now()>=next){void refresh();return;}
+  if(!busy&&!requested)void collectHistory();
  }
  return {render,wire,tick};
 })();
