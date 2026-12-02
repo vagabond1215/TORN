@@ -5,6 +5,19 @@ const tornWarSettlementUi=(()=>{
  const fmt=x=>x===null||x===undefined?"—":Number(x).toLocaleString("en-US",{maximumFractionDigits:2}),money=x=>x===null||x===undefined?"—":"$"+fmt(x);
  const date=x=>new Date(x*1000).toISOString().slice(0,16).replace("T"," ")+" TCT";
  const field=(attr,value,placeholder="",type="number")=>'<input '+attr+' type="'+type+'" '+(type==="number"?'min="0" step="any" ':'')+'value="'+esc(value)+'" placeholder="'+esc(placeholder)+'">';
+ // Group whole-dollar input without numeric coercion or moving the caret to the end.
+ function saleDigits(value){return String(value).trim().replace(/^\$/,"").replaceAll(",","");}
+ function formatSale(value,caret=String(value).length){
+  const raw=String(value),digits=saleDigits(raw);
+  if(!/^\d*$/.test(digits))return {value:raw,caret};
+  const formatted=digits.replace(/\B(?=(\d{3})+(?!\d))/g,",");
+  const before=(raw.slice(0,caret).match(/\d/g)??[]).length;
+  let pos=0,count=0;
+  while(pos<formatted.length&&count<before){if(/\d/.test(formatted[pos]))count++;pos++;}
+  if(caret===raw.length)pos=formatted.length;
+  return {value:formatted,caret:pos};
+ }
+ function parseSale(value){const raw=saleDigits(value);return /^\d+$/.test(raw)&&Number.isSafeInteger(Number(raw))?Number(raw):null;}
  const table=(heads,rows,cls="")=>'<div class="faction-table-scroll"><table class="faction-table '+cls+'"><thead><tr>'+heads.map(h=>'<th>'+esc(h)+'</th>').join("")+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(v=>'<td>'+v+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>';
  let scope=null,seq=0,history=null,apiHistory=null,mainLocal=null,selected="",war=null,jobs=[],done=[],attacks=[],news=[],chains=[],chainFailed=false,local=null,request=null,requestSeq=0,localNext=0,next=0,busy=false,paused=false,status="",historyFailed=false,fast=false,cacheNotice="",cachedPages=0,forceHistory=false,drafts=new Map(),detailsOpen=false;
  const fresh=()=>({sale:"",gross:null,tax:"20",adjustments:[],stock:"",price:"",budgets:["Events","Medical","Armory","Misc"].map(name=>({name,mode:"percent",value:"0"}))});
@@ -74,7 +87,7 @@ const tornWarSettlementUi=(()=>{
  }
  function financial(){
   const d=draft(),rows=d.adjustments.map((a,i)=>[recipient(i,a.to),field('data-war-adjust="'+i+':amount"',a.amount,"0"),field('data-war-adjust="'+i+':why"',a.why,"Reason","text"),'<button type="button" data-war-remove="'+i+'" aria-label="Remove adjustment">×</button>']);
-  return '<div class="war-finance"><div class="war-inline"><label>Cache sale value'+field("data-war-sale",d.sale,"Torn dollars","text")+'</label><button type="button" data-war-set-sale>Set</button></div><div class="war-inline"><strong>Adjustments</strong><span data-war-adj-total>'+money(adjTotal())+'</span><button type="button" data-war-add>Add line item</button></div>'+(rows.length?table(["To","Amount","Reason",""],rows,"war-adjust-table"):"")+'<label class="war-tax">Tax rate (%)'+field("data-war-tax",d.tax)+'</label></div>';
+  return '<div class="war-finance"><div class="war-sale-tax"><div class="war-sale-group"><label>Cache sale value'+field('data-war-sale inputmode="numeric"',d.sale,"Torn dollars","text")+'</label><button type="button" data-war-set-sale>Set</button></div><label class="war-tax">Tax rate (%)'+field("data-war-tax",d.tax)+'</label></div><div class="war-inline"><strong>Adjustments</strong><span data-war-adj-total>'+money(adjTotal())+'</span><button type="button" data-war-add>Add line item</button></div>'+(rows.length?table(["To","Amount","Reason",""],rows,"war-adjust-table"):"")+'</div>';
  }
  function metrics(){
   const o=observed(),d=draft(),p=payout(o),c=chosen(),sum=k=>o?.knownAttacks?o.rows.reduce((n,x)=>n+(x[k]??0),0):null;
@@ -151,7 +164,7 @@ const tornWarSettlementUi=(()=>{
   view.addEventListener("click",async e=>{
    if(!mounted()||!sync())return;const b=e.target.closest("[data-war-set-sale],[data-war-add],[data-war-remove],[data-war-refresh],[data-war-pause],[data-war-read-stock],[data-war-budget-add],[data-war-budget-remove],[data-war-fast]");if(!b)return;const d=draft();
    if(b.hasAttribute("data-war-fast")){fast=!fast;paused=false;historyFailed=false;next=0;if(fast&&chosen()?.local){apiHistory=null;forceHistory=true;}paintSelect();paint();return;}
-   if(b.hasAttribute("data-war-set-sale")){const raw=d.sale.trim().replaceAll(",","").replace(/^\$/,"");if(!/^\d+$/.test(raw)||!Number.isSafeInteger(Number(raw))){status="Enter a whole-dollar sale value.";paint();return;}d.gross=Number(raw);status="";paint();}
+   if(b.hasAttribute("data-war-set-sale")){const value=parseSale(d.sale);if(value===null){status="Enter a whole-dollar sale value.";paint();return;}d.gross=value;status="";paint();}
    else if(b.hasAttribute("data-war-add")){d.adjustments.push({to:"",amount:"0",why:""});paintFinance();paint();}
    else if(b.hasAttribute("data-war-remove")){d.adjustments.splice(Number(b.dataset.warRemove),1);paintFinance();paint();}
    else if(b.hasAttribute("data-war-refresh")&&!busy){apiHistory=null;forceHistory=true;historyFailed=false;clearData();mergeHistory();paintSelect();paint();}
@@ -163,7 +176,7 @@ const tornWarSettlementUi=(()=>{
   view.addEventListener("change",e=>{if(!mounted()||!sync())return;const t=e.target;if(t.hasAttribute("data-war-history-select")&&!busy){selected=t.value;fast=false;clearData();paintFinance();paintSelect();paint();}else if(t.dataset.warAdjust){const [i,k]=t.dataset.warAdjust.split(":");if(k==="to"&&draft().adjustments[i]){draft().adjustments[i].to=t.value;paint();}}else if(t.dataset.warBudget)paintDetails();});
   view.addEventListener("input",e=>{
    if(!mounted()||!sync())return;const t=e.target,d=draft();
-   if(t.hasAttribute("data-war-sale")){d.sale=t.value;return;}
+   if(t.hasAttribute("data-war-sale")){const formatted=formatSale(t.value,t.selectionStart??t.value.length);if(formatted.value!==t.value){t.value=formatted.value;t.setSelectionRange(formatted.caret,formatted.caret);}d.sale=t.value;return;}
    if(t.hasAttribute("data-war-tax"))d.tax=t.value;
    else if(t.hasAttribute("data-war-stock"))d.stock=t.value;
    else if(t.hasAttribute("data-war-price"))d.price=t.value;
@@ -178,5 +191,5 @@ const tornWarSettlementUi=(()=>{
   if(apiHistory===null&&!historyFailed){void discover();return;}
   const c=chosen();if(!c||c.local){if(fast){fast=false;paintSelect();}return;}if(!war){void loadWar(c);return;}if(jobs.length)void collect();else if(fast){fast=false;paintSelect();}
  }
- return {render,wire,sync,tick};
+ return {render,wire,sync,tick,formatSale,parseSale};
 })();
