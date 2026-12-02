@@ -12,9 +12,9 @@ const tornFactionManagement=(()=>{
  function render(){
   const snap=current();
   const header='<header class="panel topic-header"><h1 id="topic-title" tabindex="-1">Faction Management</h1><p>'+(snap?'Own faction #'+snap.faction+' · leadership review workspace':'Faction access unavailable.')+'</p></header>';
-  if(!snap)return header+tornFactionRoster.accessPanel();
+  if(!snap)return header;
   const nav='<nav class="panel faction-management-nav" aria-label="Faction management sections">'+tabs.map(([id,label])=>'<button type="button" data-faction-section="'+id+'" '+(id===selected?'aria-current="page"':'')+'>'+label+'</button>').join("")+'</nav>';
-  return header+nav+tornFactionRoster.accessPanel()+'<div data-faction-section-content>'+(selected==="war-payout"?tornWarSettlementUi.render():tornFactionRoster.renderSection())+'</div>';
+  return header+nav+'<div data-faction-section-content>'+(selected==="war-payout"?tornWarSettlementUi.render():tornFactionRoster.renderSection())+'</div>';
  }
  function wire(view){
   tornFactionRoster.wire(view);tornWarSettlementUi.wire(view);

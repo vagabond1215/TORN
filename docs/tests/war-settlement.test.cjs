@@ -13,6 +13,15 @@ assert.throws(()=>w.history({rankedwars:[historyWar(1,300,200)]},1,600),/dates/)
 const current=w.history({rankedwars:[historyWar(1,100,200),historyWar(2,500,null)]},1,400,true);
 assert.equal(current[0].id,2);assert.equal(current[0].result,"Scheduled");
 assert.equal(w.history({rankedwars:[historyWar(2,300,0)]},1,400,true)[0].result,"Active");
+const ts=(x)=>Date.parse(x+"Z"),start=ts("2026-11-20T19:00:08"),end=ts("2026-11-21T15:13:49"),now=ts("2026-12-02T05:00:00")/1000;
+const logs=[{at:start,text:"The ranked war between Blood Coven and Business & Trade Family has begun"},{at:end,text:"Blood Coven defeated Business & Trade Family in a ranked war [view]"},{at:ts("2026-12-01T12:00:25"),text:"The ranked war between Blood Coven and Iron Bank will begin in 53 hours on Thu 17:00:00 - 03/12/26"},{at:start+1000,text:"Achieved a chain of 621 and 5354.04 respect [view]"}];
+const discovered=w.logHistory(logs,new Set(["blood coven"]),now);
+assert.equal(discovered.length,2);assert.equal(discovered[0].result,"Scheduled");assert.equal(discovered[1].opponentName,"Business & Trade Family");assert.equal(discovered[1].start,start/1000);assert.equal(discovered[1].end,end/1000);assert.equal(discovered[1].result,"Victory");
+assert.equal(w.logHistory([logs[1]],new Set(),now).length,0);
+assert.equal(w.logHistory([...logs,logs[0]],new Set(),now).length,2);
+assert.equal(w.matchHistory(discovered[1],[{id:52691,start:start/1000-8,end:end/1000,opponentName:"Business & Trade Family"}]).id,52691);
+assert.equal(w.matchHistory(discovered[1],[{id:1,start:start/1000,end:end/1000,opponentName:"Other"}]),null);
+assert.equal(w.logChains(discovered[1],logs).count,1);assert.equal(w.logChains(discovered[1],logs).max,621);
 const war={faction:1,opponent:2,start:1000000,end:1100000,members:[{id:10,name:"Alice",reportedHits:2},{id:20,name:"Bob",reportedHits:1}]};
 const jobs=w.windows(war);assert.equal(jobs.find(j=>j.kind==="armory").from,827200);
 assert.equal(w.coverage(war,jobs).armory.complete,true);

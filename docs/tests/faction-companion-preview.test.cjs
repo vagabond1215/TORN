@@ -45,6 +45,6 @@ assert.equal(JSON.stringify(result).includes("Alice"),false);
 assert.equal(factionPreviewCounts(root,null,()=>true,now).checked,0);
 assert.equal(factionPreviewCounts({querySelectorAll:()=>Array(1501).fill(row("none"))},"armory",()=>true,now).limited,true);
 assert.equal(source.includes("@grant        GM_xmlhttpRequest"),false);
-assert.equal(source.includes("@version      2.9.6"),true);
-assert.equal(read("local-bridge.js").includes('latestVersion="2.9.6"'),true);
+assert.equal(source.includes("@version      2.9.7"),true);
+assert.equal(read("local-bridge.js").includes('latestVersion="2.9.7"'),true);
 console.log("Companion preview: bundled parser parity, own-page routes, visible leaf rows, count-only result, cap and version passed.");

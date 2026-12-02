@@ -10,15 +10,16 @@ const events={};const view={dataset:{},innerHTML:"",addEventListener:(k,fn)=>eve
 const select=id=>events.click({target:{closest:()=>({dataset:{factionSection:id}})}});
 view.innerHTML=management.render();management.wire(view);
 assert.ok(view.innerHTML.includes("Roster content"));
+assert.ok(!view.innerHTML.includes("Settings"));
 assert.ok(!view.innerHTML.includes("War payout content"));
 assert.ok(view.innerHTML.indexOf("faction-management-nav")<view.innerHTML.indexOf("Roster content"));
 assert.equal((view.innerHTML.match(/id="topic-title"/g)||[]).length,1);
-select("war-payout");assert.ok(view.innerHTML.includes("War payout content"));assert.ok(!view.innerHTML.includes("Roster content"));assert.ok(focused);
+select("war-payout");assert.ok(view.innerHTML.includes("War payout content"));assert.ok(!view.innerHTML.includes("Settings"));assert.ok(!view.innerHTML.includes("Roster content"));assert.ok(focused);
 assert.ok(management.render().includes("War payout content"));
 select("invalid");assert.ok(management.render().includes("War payout content"));
 location.hash="#faction";select("roster");assert.ok(management.render().includes("War payout content"));
 location.hash="#faction-management";snap={...snap,connection:"2"};assert.ok(management.render().includes("Roster content"));
-snap=null;const denied=management.render();assert.ok(!denied.includes("faction-management-nav"));assert.ok(!denied.includes("War payout content"));assert.ok(!denied.includes("Roster content"));
+snap=null;const denied=management.render();assert.ok(!denied.includes("Settings"));assert.ok(!denied.includes("faction-management-nav"));assert.ok(!denied.includes("War payout content"));assert.ok(!denied.includes("Roster content"));
 assert.ok(read("guide.js").includes("tornFactionManagement.render()"));
 assert.ok(read("war-settlement-ui.js").includes('document.querySelector("[data-war-workspace]")'));
 console.log("Management navigation fixtures passed.");

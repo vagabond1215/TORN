@@ -25,6 +25,53 @@ const tornWarSettlement=(()=>{
   }
   return [...rows.values()].sort((a,b)=>(b.end===null)-(a.end===null)||(b.end??b.start)-(a.end??a.start)||b.id-a.id);
  }
+ // Main News carries event timestamps, not authoritative war IDs or exact report dates.
+ function logHistory(rows,ownNames=new Set(),now=Date.now()/1000){
+  const starts=[],ends=[],scheduled=[],unique=new Set();
+  const norm=x=>x.trim().toLowerCase(),pair=(a,b)=>[norm(a),norm(b)].sort().join("\u0000");
+  const describe=(a,b)=>ownNames.has(norm(a))&&!ownNames.has(norm(b))?b:ownNames.has(norm(b))&&!ownNames.has(norm(a))?a:a+" vs "+b;
+  for(const r of rows??[]){
+   if(!Number.isSafeInteger(r.at)||typeof r.text!=="string")continue;
+   const at=Math.floor(r.at/1000),t=r.text.replace(/\s+/g," ").trim(),k=JSON.stringify([at,t]);if(at<=0||at>now+300||unique.has(k))continue;unique.add(k);
+   let x=t.match(/^The ranked war between (.+?) and (.+?) has begun[.!]?$/i);
+   if(x){starts.push({at,a:x[1],b:x[2],key:pair(x[1],x[2])});continue;}
+   x=t.match(/^(.+?) defeated (.+?) in a ranked war(?:\s+\[view\])?[.!]?$/i);
+   if(x){ends.push({at,a:x[1],b:x[2],key:pair(x[1],x[2])});continue;}
+   x=t.match(/^The ranked war between (.+?) and (.+?) will begin in .+? on \w{3} (\d{2}):(\d{2}):(\d{2}) - (\d{2})\/(\d{2})\/(\d{2}|\d{4})$/i);
+   if(x){const y=Number(x[8])+(x[8].length===2?2000:0),mo=Number(x[7]),d=Number(x[6]),h=Number(x[3]),min=Number(x[4]),sec=Number(x[5]),ms=Date.UTC(y,mo-1,d,h,min,sec),check=new Date(ms);
+    if(check.getUTCFullYear()===y&&check.getUTCMonth()===mo-1&&check.getUTCDate()===d&&h<24&&min<60&&sec<60&&ms/1000>now&&at<=ms/1000)scheduled.push({at:ms/1000,a:x[1],b:x[2],key:pair(x[1],x[2])});
+   }
+  }
+  const out=[],used=new Set(),make=(s,end,result)=>({id:"log:"+s.at+":"+(end??"open"),start:s.at,end,opponent:null,opponentName:describe(s.a,s.b),sides:[s.a,s.b],result,local:true});
+  for(const e of ends.sort((a,b)=>a.at-b.at)){
+   const candidates=starts.filter(s=>s.key===e.key&&s.at<=e.at&&e.at-s.at<=31*86400&&!used.has(s));
+   // Do not silently pair an ambiguous start with a completion.
+   if(candidates.length!==1)continue;
+   const s=candidates[0];used.add(s);const win=ownNames.has(norm(e.a)),lose=ownNames.has(norm(e.b));
+   out.push(make(s,e.at,win!==lose?(win?"Victory":"Defeat"):"Completed"));
+  }
+  for(const s of starts.filter(s=>!used.has(s)&&now-s.at<=31*86400)){
+   if(!ends.some(e=>e.key===s.key&&e.at>=s.at))out.push(make(s,null,"Active (observed)"));
+  }
+  for(const s of scheduled.sort((a,b)=>b.at-a.at)){
+   if(!out.some(w=>w.end===null&&(w.start===s.at||pair(...w.sides)===s.key)))out.push(make(s,null,"Scheduled"));
+  }
+  return out.sort((a,b)=>(b.end===null)-(a.end===null)||(b.end??b.start)-(a.end??a.start));
+ }
+ function matchHistory(local,api){
+  const matches=api.filter(w=>local.sides.some(n=>n.toLowerCase()===w.opponentName.toLowerCase())&&Math.abs(w.start-local.start)<=300&&(w.end===null&&local.end===null||w.end!==null&&local.end!==null&&Math.abs(w.end-local.end)<=300));
+  return matches.length===1?matches[0]:null;
+ }
+ function logChains(war,rows){
+  const seen=new Set();let count=0,max=0;
+  for(const x of rows??[]){
+   if(x.at<war.start*1000||x.at>war.end*1000)continue;
+   const m=String(x.text??"").match(/^Achieved a chain of ([\d,]+) and [\d,.]+ respect(?:\s+\[view\])?[.!]?$/i);if(!m)continue;
+   const k=JSON.stringify([x.at,x.text]);if(seen.has(k))continue;seen.add(k);
+   const n=Number(m[1].replace(/,/g,""));if(!Number.isSafeInteger(n)||n<=0)continue;count++;max=Math.max(max,n);
+  }
+  return {count,max};
+ }
  function report(payload,faction,warId){
   const r=payload?.rankedwarreport;
   if(!r||!Array.isArray(r.factions)||r.factions.length!==2||!Number.isSafeInteger(r.start)||!Number.isSafeInteger(r.end)||r.start<=0||r.end<r.start||r.end>Date.now()/1000+300)throw Error("Select a completed ranked war.");
@@ -172,6 +219,6 @@ const tornWarSettlement=(()=>{
   if(allocated>available)throw Error("Budget allocations exceed remaining faction funds.");
   return {gross,deductions,net,cut,pool,totalHits,perHit:totalHits?pool/totalHits:0,needed,restock,available,allocations,reserve:available-allocated,members:paid};
  }
- return {history,report,windows,coverage,stockSnapshot,localXanax,reportDiscrepancies,page,summarize,calculate,pay,marketPrice,cacheValue};
+ return {history,logHistory,matchHistory,logChains,report,windows,coverage,stockSnapshot,localXanax,reportDiscrepancies,page,summarize,calculate,pay,marketPrice,cacheValue};
 })();
 if(typeof module!=="undefined")module.exports=tornWarSettlement;

@@ -6,24 +6,41 @@ const tornWarSettlementUi=(()=>{
  const date=x=>new Date(x*1000).toISOString().slice(0,16).replace("T"," ")+" TCT";
  const field=(attr,value,placeholder="",type="number")=>'<input '+attr+' type="'+type+'" '+(type==="number"?'min="0" step="any" ':'')+'value="'+esc(value)+'" placeholder="'+esc(placeholder)+'">';
  const table=(heads,rows,cls="")=>'<div class="faction-table-scroll"><table class="faction-table '+cls+'"><thead><tr>'+heads.map(h=>'<th>'+esc(h)+'</th>').join("")+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(v=>'<td>'+v+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>';
- let scope=null,seq=0,history=null,selected="",war=null,jobs=[],done=[],attacks=[],news=[],chains=[],chainFailed=false,local=null,request=null,requestSeq=0,localNext=0,next=0,busy=false,paused=false,status="",historyFailed=false,drafts=new Map(),detailsOpen=false;
+ let scope=null,seq=0,history=null,apiHistory=null,mainLocal=null,selected="",war=null,jobs=[],done=[],attacks=[],news=[],chains=[],chainFailed=false,local=null,request=null,requestSeq=0,localNext=0,next=0,busy=false,paused=false,status="",historyFailed=false,drafts=new Map(),detailsOpen=false;
  const fresh=()=>({sale:"",gross:null,tax:"20",adjustments:[],stock:"",price:"",budgets:["Events","Medical","Armory","Misc"].map(name=>({name,mode:"percent",value:"0"}))});
  function draft(){if(!drafts.has(selected))drafts.set(selected,fresh());return drafts.get(selected);}
  function clearData(){war=null;jobs=[];done=[];attacks=[];news=[];chains=[];chainFailed=false;paused=false;status="";next=0;}
  function sync(){
   const snap=tornGuideApi.factionAccess().snapshot,k=snap?JSON.stringify([snap.owner,snap.faction,snap.connection]):null;
-  if(scope!==k){scope=k;seq++;history=null;selected="";clearData();local=request=null;localNext=0;historyFailed=false;busy=false;drafts=new Map();detailsOpen=false;}
+  if(scope!==k){scope=k;seq++;history=null;apiHistory=null;mainLocal=null;selected="";clearData();local=request=null;localNext=0;historyFailed=false;busy=false;drafts=new Map();detailsOpen=false;}
   return snap;
  }
  const mounted=()=>location.hash==="#faction-management"?document.querySelector("[data-war-workspace]"):null;
  const chosen=()=>history?.find(x=>String(x.id)===selected);
+ function mergeHistory(){
+  const snap=tornGuideApi.factionAccess().snapshot;if(!snap)return;
+  const data=tornGuideApi.state?.data,names=tornFactionLog.factionNames(snap,data);
+  const cached=data?.factionRankedWars;
+  let api=apiHistory;
+  if(api===null&&cached)try{api=M.history(cached,snap.faction,Date.now()/1000,true);}catch{}
+  const localRows=M.logHistory(mainLocal?.rows??[],names);
+  const old=chosen(),matched=old?.local?M.matchHistory(old,api??[]):null;
+  history=[...(api??[]),...localRows.filter(x=>!M.matchHistory(x,api??[]))].sort((a,b)=>(b.end===null)-(a.end===null)||(b.end??b.start)-(a.end??a.start));
+  if(matched){const prev=selected;selected=String(matched.id);if(drafts.has(prev)&&!drafts.has(selected))drafts.set(selected,drafts.get(prev));clearData();paintFinance();}
+  else if(!history.some(x=>String(x.id)===selected)){const id=history.length?String(history[0].id):"";if(id!==selected){selected=id;clearData();paintFinance();}}
+ }
+ function seedLocal(){
+  if(!mainLocal)mainLocal=tornFactionLog.archive("main");
+  if(!local)local=tornFactionLog.archive("armory");
+  mergeHistory();
+ }
  const complete=kind=>!!war&&M.coverage(war,done)[kind]?.complete===true;
  function observed(){
   const c=chosen(),snap=sync();if(!c||!snap)return null;
   const bounds=war??{...c,end:c.end??Math.floor(Date.now()/1000),members:[],faction:snap.faction};
   const s=M.summarize(bounds,attacks,news,snap.rows??[]);
   const evidence=local?.capturedAt&&bounds.end>=bounds.start-172800?M.localXanax(bounds,local):null;
-  const useLocal=!complete("armory")&&evidence!==null;
+  const useLocal=!complete("armory")&&evidence!==null&&evidence.windowRows>0;
   let rows=[...s.members,...s.unassigned].map(x=>({...x}));
   if(useLocal){
    rows=rows.filter(x=>x.id!==null).map(x=>({...x,xanax:0}));
@@ -41,7 +58,7 @@ const tornWarSettlementUi=(()=>{
   try{if(d.tax.trim()==="")throw Error("Enter tax rate.");return {result:M.pay({gross:d.gross,taxBps:Math.round(Number(d.tax)*100),adjustments:d.adjustments.map(a=>({...a,amount:Number(a.amount)})),members:o.rows.filter(x=>x.id!==null)}),error:""};}
   catch(e){return {result:null,error:String(e.message??e)};}
  }
- function selector(){return '<label class="war-select-label">War<select data-war-history-select '+(busy?"disabled":"")+'><option value="" '+(!selected?"selected":"")+'>Select ranked war</option>'+(history??[]).map(x=>'<option value="'+x.id+'" '+(String(x.id)===selected?"selected":"")+'>'+esc((x.end===null?x.result:new Date(x.end*1000).toISOString().slice(0,10)+" · "+x.result)+" · "+x.opponentName+" · #"+x.id)+'</option>').join("")+'</select></label>';}
+ function selector(){return '<label class="war-select-label">War<select data-war-history-select '+(busy?"disabled":"")+'><option value="" '+(!selected?"selected":"")+'>Select ranked war</option>'+(history??[]).map(x=>'<option value="'+x.id+'" '+(String(x.id)===selected?"selected":"")+'>'+esc((x.end===null?x.result:new Date(x.end*1000).toISOString().slice(0,10)+" · "+x.result)+" · "+x.opponentName+(x.local?" · local news":" · #"+x.id))+'</option>').join("")+'</select></label>';}
  const stat=(label,v)=>'<div><small>'+esc(label)+'</small><strong>'+esc(v)+'</strong></div>';
  function values(){
   const o=observed(),cache=war&&!war.provisional?M.cacheValue(war.rewards,tornGuideApi.state?.data?.itemCatalog):null,x=o?.totalXanax??null,price=o?.price??null;
@@ -57,7 +74,8 @@ const tornWarSettlementUi=(()=>{
   const participants=o?.knownAttacks?o.rows.filter(x=>x.attempts>0||x.reportedHits>0).length:null;
   const cm=new Map(chains.map(x=>[String(x.id),x])),count=war&&!chainFailed&&jobs.every(x=>x.kind!=="chains")&&done.some(x=>x.kind==="chains")?cm.size:null;
   const max=count===null?null:Math.max(o?.s.maxChain??0,...[...cm.values()].map(x=>Number.isSafeInteger(x.chain)?x.chain:0));
-  return '<div class="war-sale-note">'+(d.gross===null?"Sale value not set":"Sale value: "+money(d.gross))+' · Net: '+money(d.gross===null?null:d.gross-adjTotal())+'</div><div class="war-metrics">'+stat("War hits",fmt(sum("hits")))+stat("Participants",fmt(participants))+stat("Chains ended",fmt(count))+stat("Max chain",fmt(max))+stat("Respect gained",fmt(sum("respect")))+stat("Assists",fmt(sum("assists")))+stat("Energy used (est.)",fmt(sum("attempts")===null?null:sum("attempts")*25))+stat("Pay per hit",money(p.result?.perHit??null))+'</div><small class="war-status" role="status">'+esc(p.error||status||(c?.end===null?"Current war · provisional":!o?.ready?"Collecting war records…":"Draft · review before paying"))+'</small>';
+  const observedChains=c&&mainLocal?.capturedAt?M.logChains({...c,end:c.end??Math.floor(Date.now()/1000)},mainLocal.rows):null;
+  return '<div class="war-sale-note">'+(d.gross===null?"Sale value not set":"Sale value: "+money(d.gross))+' · Net: '+money(d.gross===null?null:d.gross-adjTotal())+'</div><div class="war-metrics">'+stat("War hits",fmt(sum("hits")))+stat("Participants",fmt(participants))+stat(count===null&&observedChains?"Chains (observed)":"Chains ended",fmt(count??(observedChains?.count||null)))+stat(max===null&&observedChains?"Max chain (observed)":"Max chain",fmt(max??(observedChains?.max||null)))+stat("Respect gained",fmt(sum("respect")))+stat("Assists",fmt(sum("assists")))+stat("Energy used (est.)",fmt(sum("attempts")===null?null:sum("attempts")*25))+stat("Pay per hit",money(p.result?.perHit??null))+'</div><small class="war-status" role="status">'+esc(p.error||status||(c?.local?"Local news dates · awaiting verified war report":c?.end===null?"Current war · provisional":!o?.ready?"Collecting war records…":"Draft · review before paying"))+'</small>';
  }
  function members(){
   const o=observed(),p=payout(o),paid=new Map(p.result?.members.map(x=>[x.id,x.payout])??[]);
@@ -75,13 +93,14 @@ const tornWarSettlementUi=(()=>{
  function paintSelect(){replace("[data-war-selector]",selector);}
  function paintFinance(){replace("[data-war-finance]",financial);}
  function paintDetails(){replace("[data-war-diagnostics]",diagnostics);}
- function render(){if(!sync())return "";return '<section class="panel war-payout" data-war-workspace><div class="panel-heading"><h2>War Payout</h2></div><div class="panel-content war-body"><div data-war-selector>'+selector()+'</div><div data-war-values>'+values()+'</div><div data-war-finance>'+financial()+'</div><div data-war-totals>'+metrics()+'</div><div data-war-content><div data-war-members>'+members()+'</div></div><details data-war-details '+(detailsOpen?"open":"")+'><summary>Collection details &amp; faction allocation</summary><div data-war-diagnostics>'+(detailsOpen?diagnostics():"")+'</div></details></div></section>';}
+ function render(){if(!sync())return "";seedLocal();return '<section class="panel war-payout" data-war-workspace><div class="panel-heading"><h2>War Payout</h2></div><div class="panel-content war-body"><div data-war-selector>'+selector()+'</div><div data-war-values>'+values()+'</div><div data-war-finance>'+financial()+'</div><div data-war-totals>'+metrics()+'</div><div data-war-content><div data-war-members>'+members()+'</div></div><details data-war-details '+(detailsOpen?"open":"")+'><summary>Collection details &amp; faction allocation</summary><div data-war-diagnostics>'+(detailsOpen?diagnostics():"")+'</div></details></div></section>';}
  function readLocal(){
   const snap=sync();if(!snap||!mounted()||document.visibilityState!=="visible")return;
-  localNext=Date.now()+10000;request={playerId:snap.owner,factionId:snap.faction,channel:"armory",requestId:"war-local:"+Date.now()+":"+(++requestSeq)};
-  window.dispatchEvent(new CustomEvent("torn-guide-request-faction-log",{detail:request}));
+  localNext=Date.now()+10000;
+  // Each request receives a synchronous reply from Companion; poll both archives.
+  for(const channel of ["main","armory"]){request={playerId:snap.owner,factionId:snap.faction,channel,requestId:"war-local:"+Date.now()+":"+(++requestSeq)};window.dispatchEvent(new CustomEvent("torn-guide-request-faction-log",{detail:request}));}
  }
- window.addEventListener("torn-guide-faction-log-snapshot",e=>{if(!sync()||!request||!mounted())return;let p;try{p=typeof e.detail==="string"?JSON.parse(e.detail):e.detail;}catch{return;}const result=tornFactionLog.validateCompanion(p,request);if(result){local=result;paint();}});
+ window.addEventListener("torn-guide-faction-log-snapshot",e=>{if(!sync()||!request||!mounted())return;let p;try{p=typeof e.detail==="string"?JSON.parse(e.detail):e.detail;}catch{return;}const result=tornFactionLog.validateCompanion(p,request);if(result){if(request.channel==="main"){mainLocal=result;if(!busy){mergeHistory();paintSelect();}}else local=result;paint();}});
  async function task(job,apply,optional=false){
   const snap=sync();if(!snap||busy||!mounted())return;
   const token=seq;busy=true;next=Date.now()+10000;
@@ -89,9 +108,10 @@ const tornWarSettlementUi=(()=>{
   catch(e){if(token===seq){status=String(e.message??e);if(!e.warWait){if(optional){chainFailed=true;jobs=jobs.filter(x=>x.kind!=="chains");}else{paused=true;if(job.kind==="history")historyFailed=true;}}}}
   finally{if(token===seq){busy=false;paintSelect();paint();}}
  }
- function discover(){return task({kind:"history"},r=>{history=M.history(r,sync().faction,Date.now()/1000,true);if(!history.some(x=>String(x.id)===selected)){selected=history.length?String(history[0].id):"";clearData();paintFinance();}historyFailed=false;});}
+ function discover(){return task({kind:"history"},r=>{apiHistory=M.history(r,sync().faction,Date.now()/1000,true);mergeHistory();historyFailed=false;});}
  function queue(){jobs=M.windows(war);jobs.push(...jobs.filter(x=>x.kind==="attacks").map(x=>({...x,kind:"chains"})));}
  function loadWar(c){
+  if(c.local)return;
   if(c.end===null){war={warId:c.id,faction:sync().faction,opponent:c.opponent,opponentName:c.opponentName,start:c.start,end:Math.floor(Date.now()/1000),members:[],provisional:true,rewards:null};queue();paint();return;}
   return task({kind:"report",warId:c.id},r=>{war=M.report(r,sync().faction,c.id);queue();});
  }
@@ -104,7 +124,7 @@ const tornWarSettlementUi=(()=>{
    if(b.hasAttribute("data-war-set-sale")){const raw=d.sale.trim().replaceAll(",","").replace(/^\$/,"");if(!/^\d+$/.test(raw)||!Number.isSafeInteger(Number(raw))){status="Enter a whole-dollar sale value.";paint();return;}d.gross=Number(raw);status="";paint();}
    else if(b.hasAttribute("data-war-add")){d.adjustments.push({to:"",amount:"0",why:""});paintFinance();paint();}
    else if(b.hasAttribute("data-war-remove")){d.adjustments.splice(Number(b.dataset.warRemove),1);paintFinance();paint();}
-   else if(b.hasAttribute("data-war-refresh")&&!busy){history=null;historyFailed=false;clearData();paintSelect();paint();}
+   else if(b.hasAttribute("data-war-refresh")&&!busy){apiHistory=null;historyFailed=false;clearData();mergeHistory();paintSelect();paint();}
    else if(b.hasAttribute("data-war-pause")){paused=!paused;if(!paused)historyFailed=false;next=0;paintDetails();paint();}
    else if(b.hasAttribute("data-war-read-stock")&&!busy){await task({kind:"stock"},r=>{d.stock=String(M.stockSnapshot(r).stock);});paintDetails();}
    else if(b.hasAttribute("data-war-budget-add")){d.budgets.push({name:"",mode:"percent",value:"0"});paintDetails();}
@@ -125,7 +145,7 @@ const tornWarSettlementUi=(()=>{
  function tick(){
   if(!sync()||!mounted()||document.visibilityState!=="visible")return;
   if(Date.now()>=localNext)readLocal();if(busy||paused||Date.now()<next)return;
-  if(history===null&&!historyFailed){void discover();return;}
+  if(apiHistory===null&&!historyFailed){void discover();return;}
   const c=chosen();if(!c)return;if(!war){void loadWar(c);return;}if(jobs.length)void collect();
  }
  return {render,wire,sync,tick};
