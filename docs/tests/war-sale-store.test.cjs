@@ -73,3 +73,14 @@ assert.equal(S.load(storage,s,20).gross,123);
 assert.throws(()=>S.savePatch(storage,s,20,{marketEnd:{value:1,end:1000,at:1001000,source:"near-end catalog"}}),/market value/);
 S.savePatch(storage,s,20,{marketEnd:null},[],6001);
 assert.equal(S.load(storage,s,20).marketEnd,null);
+
+S.savePatch(storage,s,20,{xanaxBasis:{price:800000,end:1000,at:1100000}},[],7000);
+S.savePatch(storage,s,20,{xanaxBasis:{price:900000,end:1000,at:1200000}},[],7001);
+assert.equal(S.load(storage,s,20).xanaxBasis.price,800000);
+S.savePatch(storage,s,20,{actualXanax:12345},[],7002);
+assert.equal(S.load(storage,s,20).actualXanax,12345);
+assert.equal(S.load(storage,s,20).xanaxBasis.price,800000);
+assert.equal(S.load(storage,s,20).gross,123);
+assert.throws(()=>S.savePatch(storage,s,20,{actualXanax:-1}),/actual/);
+S.savePatch(storage,s,20,{actualXanax:null},[],7003);
+assert.equal(S.load(storage,s,20).actualXanax,null);

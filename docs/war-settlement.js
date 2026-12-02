@@ -247,6 +247,16 @@ const tornWarSettlement=(()=>{
   if(allocated>profit)throw Error("Budget allocations exceed net faction profit.");
   return {available:profit,allocations,reserve:profit-allocated};
  }
+ // Earmarks are based on the estimated cost. The full remaining faction cut
+ // belongs to General; actual spending and cost variance affect only General.
+ function allocateWithGeneral(cut,estimated,budgets,actual=null){
+  int(cut,"faction cut");int(estimated,"estimated Xanax cost");
+  if(actual!==null)int(actual,"actual Xanax cost");
+  if(budgets.some(b=>/^(?:general(?: funds)?|xanax)$/i.test(String(b.name??"").trim())))throw Error("General Funds and Xanax are reserved; Xanax is funded by General.");
+  const a=allocateProfit(cut-estimated,budgets);
+  const generalCredit=add(a.reserve,estimated,"General Funds credit");
+  return {...a,estimated,allocated:a.available-a.reserve,generalCredit,actual,variance:actual===null?null:estimated-actual,generalNet:actual===null?a.reserve:generalCredit-actual};
+ }
  function endMarketSample(war,catalog,at,now=Date.now()){
   if(!war||war.provisional||!Number.isSafeInteger(war.end)||war.end<=0||!Number.isSafeInteger(at)||at<=0||at>now||war.end*1000>now||at>war.end*1000||war.end*1000-at>900000)return null;
   const value=cacheValue(war.rewards,catalog);
@@ -282,6 +292,6 @@ const tornWarSettlement=(()=>{
   if(allocated>available)throw Error("Budget allocations exceed remaining faction funds.");
   return {gross,deductions,net,cut,pool,totalHits,perHit:totalHits?pool/totalHits:0,needed,restock,available,allocations,reserve:available-allocated,members:paid};
  }
- return {history,logHistory,matchHistory,logChains,report,windows,coverage,stockSnapshot,localXanax,reportDiscrepancies,settlementRows,page,summarize,calculate,pay,memberEconomics,marketPrice,cacheValue,usageProfit,allocateProfit,endMarketSample,saleComparison,adjustmentRecipients,validateAdjustments};
+ return {history,logHistory,matchHistory,logChains,report,windows,coverage,stockSnapshot,localXanax,reportDiscrepancies,settlementRows,page,summarize,calculate,pay,memberEconomics,marketPrice,cacheValue,usageProfit,allocateProfit,allocateWithGeneral,endMarketSample,saleComparison,adjustmentRecipients,validateAdjustments};
 })();
 if(typeof module!=="undefined")module.exports=tornWarSettlement;

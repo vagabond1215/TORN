@@ -3082,3 +3082,6 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
 /* Full-width payout equations; preserve digit groups on normal desktop widths. */
 .war-flow-branches .war-flow-value strong{white-space:nowrap;overflow-wrap:normal;font-size:clamp(.85rem,1.35vw,1.1rem)}
 @container(max-width:430px){.war-flow-branches .war-flow-value strong{font-size:.75rem;white-space:normal;overflow-wrap:anywhere}}
+
+/* Allocation pool and General Funds reconciliation. */
+.war-allocation-summary{margin:.25rem 0 .45rem}.war-general-input,.war-general-cost{flex-wrap:wrap;gap:.35rem .8rem;margin-top:.45rem;font-size:.76rem}.war-general-input label{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}.war-general-input input{max-width:13rem}.war-general-cost{padding:.35rem;border-top:1px solid var(--border);color:var(--muted)}.war-general-cost strong{color:var(--text);font-variant-numeric:tabular-nums;white-space:nowrap}
