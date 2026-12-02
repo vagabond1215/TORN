@@ -1,0 +1,61 @@
+"use strict";
+// Scoped private browser archive; not an authorization source or shared server.
+const tornFactionDataCache=(()=>{
+ const DB="torn-guide-faction-data-v1",STORE="records";
+ let opening=null;
+ const valid=x=>Number.isSafeInteger(x)&&x>0;
+ function key(s,kind,...parts){if(!valid(s?.owner)||!valid(s?.faction))throw Error("Verified cache scope required.");return JSON.stringify([s.owner,s.faction,kind,...parts]);}
+ function warKey(s,j){return j.kind==="history"?key(s,"history"):j.kind==="report"?key(s,"report",j.warId):key(s,"window",j.kind,j.from,j.to);}
+ function open(){
+  if(!opening)opening=new Promise((resolve,reject)=>{
+   if(typeof indexedDB==="undefined"){reject(Error("Browser archive unavailable."));return;}
+   const r=indexedDB.open(DB,1);
+   r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains(STORE))r.result.createObjectStore(STORE);};
+   r.onsuccess=()=>{r.result.onversionchange=()=>{r.result.close();opening=null;};resolve(r.result);};
+   r.onerror=()=>reject(r.error??Error("Archive open failed."));r.onblocked=()=>reject(Error("Archive upgrade blocked."));
+  }).catch(e=>{opening=null;throw e;});
+  return opening;
+ }
+ async function read(k){
+  const db=await open();return new Promise((resolve,reject)=>{
+   const tx=db.transaction(STORE,"readonly"),r=tx.objectStore(STORE).get(k);
+   r.onsuccess=()=>resolve(r.result??null);r.onerror=()=>reject(r.error);
+   tx.onabort=()=>reject(tx.error??Error("Archive read aborted."));
+  });
+ }
+ async function update(k,merge){
+  const db=await open();return new Promise((resolve,reject)=>{
+   const tx=db.transaction(STORE,"readwrite"),store=tx.objectStore(STORE),r=store.get(k);let out;
+   r.onsuccess=()=>{try{out=merge(r.result??null);store.put(out,k);}catch(e){reject(e);tx.abort();}};
+   tx.oncomplete=()=>resolve(out);
+   tx.onerror=tx.onabort=()=>reject(tx.error??Error("Archive write failed."));
+  });
+ }
+ const pick=(x,fields)=>Object.fromEntries(fields.filter(k=>Object.hasOwn(x??{},k)).map(k=>[k,x[k]]));
+ const side=x=>x==null?x:{...pick(x,["id","name"]),faction:x.faction==null?x.faction:pick(x.faction,["id"])};
+ function project(j,p){
+  if(j.kind==="history")return {rankedwars:p.rankedwars.map(w=>({...pick(w,["id","war_id","start","end","winner"]),factions:w.factions.map(x=>pick(x,["id","name"]))}))};
+  if(j.kind==="report"){const r=p.rankedwarreport;return {rankedwarreport:{...pick(r,["id","war_id","start","end"]),factions:r.factions.map(x=>({...pick(x,["id","name"]),members:Array.isArray(x.members)?x.members.map(m=>pick(m,["id","name","attacks","score"])):undefined,rewards:Array.isArray(x.rewards?.items)?{items:x.rewards.items.map(i=>pick(i,["id","name","quantity"]))}:undefined}))}};}
+  const prop=j.kind==="attacks"?"attacks":j.kind==="chains"?"chains":"news",rows=p[prop],next=p._metadata.links.next;
+  // Persist split decisions without retaining response pagination URLs.
+  if(rows.length===100||next)return {[prop]:[],_metadata:{links:{next:"split"}}};
+  return {[prop]:rows.map(x=>j.kind==="attacks"?{...pick(x,["id","started","ended","is_ranked_war","result","respect_gain","chain","is_interrupted"]),attacker:side(x.attacker),defender:side(x.defender)}:j.kind==="chains"?pick(x,["id","start","end","chain"]):pick(x,["id","timestamp","text"])),_metadata:{links:{next:null}}};
+ }
+ function reusable(r,j,at=Date.now()){
+  if(r?.version!==1||!Number.isSafeInteger(r.at)||r.at>at||!r.payload)return false;
+  if(j.kind==="history")return at-r.at<300000;
+  if(j.kind==="report")return true;
+  return j.to*1000<=r.at-300000||at-r.at<300000;
+ }
+ async function getWar(s,j,at=Date.now()){const r=await read(warKey(s,j));return reusable(r,j,at)?r.payload:null;}
+ async function putWar(s,j,p,at=Date.now()){const payload=project(j,p);return update(warKey(s,j),old=>old?.at>at?old:{version:1,at,payload});}
+ function mergeNews(old,incoming,at){
+  const map=new Map((old?.rows??[]).map(x=>[JSON.stringify([x.id,x.at,x.text]),x]));
+  for(const x of incoming){const row=pick(x,["id","at","text","source"]);map.set(JSON.stringify([row.id,row.at,row.text]),row);}
+  return {version:1,at:Math.max(old?.at??0,at),rows:[...map.values()].sort((a,b)=>b.at-a.at)};
+ }
+ async function getNews(s,source){const r=await read(key(s,"news",source));return r?.version===1&&Array.isArray(r.rows)?r:null;}
+ async function putNews(s,source,rows,at=Date.now()){return update(key(s,"news",source),old=>mergeNews(old,rows,at));}
+ return {key,warKey,project,reusable,mergeNews,getWar,putWar,getNews,putNews};
+})();
+if(typeof module!=="undefined")module.exports=tornFactionDataCache;
