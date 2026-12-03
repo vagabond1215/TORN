@@ -837,7 +837,7 @@ const tornGuideApi=(()=>{
   }
   async function warSettlementRead(job){
     const snap=factionAccess().snapshot,owner=state.identity?.id,key=secret,connection=epoch;
-    const intel=["intelBasic","intelMembers","intelHistory"].includes(job?.kind);
+    const intel=["intelBasic","intelMembers","intelHistory","intelAttacks"].includes(job?.kind);
     const validIntel=()=>{
       if(!intel||!snap||!Number.isSafeInteger(job.warId)||job.warId<=0||!Number.isSafeInteger(job.target)||job.target<=0)return false;
       const wars=tornWarIntelligence.discover(state.errors.factionRankedWars?null:state.data.factionRankedWars,state.fetchedAt.factionRankedWars,state.errors.factionWars?null:state.data.factionWars,state.fetchedAt.factionWars,snap.faction,now(),tornWarSettlement).rows;
@@ -845,6 +845,7 @@ const tornGuideApi=(()=>{
       if(matches.length!==1)return false;
       const w=matches[0];
       if(job.kind==="intelHistory")return job.target===w.opponent;
+      if(job.kind==="intelAttacks")return job.target===snap.faction&&tornWarIntelligence.liveEligible(w,now())&&Number.isSafeInteger(job.from)&&Number.isSafeInteger(job.to)&&job.from>=w.start&&job.to>=job.from&&job.to-job.from<900&&job.to<=Math.floor(now()/1000);
       return w.end===null&&(job.kind!=="intelMembers"||job.target===w.opponent);
     };
     const allowedRoute=()=>intel?routeName()==="war"&&validIntel():routeName()==="faction-management"||job?.kind==="payoutBalance"&&routeName()==="faction";
@@ -852,7 +853,10 @@ const tornGuideApi=(()=>{
     if(factionDay(factionDecision?.at??0)!==factionDay(now()))throw Error("Refresh faction access before war import.");
     const current=()=>epoch===connection&&secret===key&&state.identity?.id===owner&&factionAccess().snapshot?.faction===snap.faction&&allowedRoute();
     let path;
-    if(intel){
+    if(job.kind==="intelAttacks"){
+      // The documented unfiltered own-faction feed includes both directions.
+      path="faction/attacks?from="+job.from+"&to="+job.to+"&limit=100&sort=ASC";
+    }else if(intel){
       const endpoint={intelBasic:"basic",intelMembers:"members?striptags=true",intelHistory:"rankedwars?limit=20&offset=0"}[job.kind];
       path="faction/"+job.target+"/"+endpoint;
     }else if(job.kind==="report"){

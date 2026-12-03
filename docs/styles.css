@@ -3194,3 +3194,6 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
 #topic-view .war-allocation-footer [data-war-budget-set]{padding:.3rem .65rem;color:var(--accent-strong);border:1px solid var(--border);background:var(--raised);border-radius:4px}
 #topic-view .war-allocation-footer [data-war-budget-set]:disabled{opacity:.5}
 @container(max-width:380px){.war-payout-side .war-budget-compact{table-layout:auto;min-width:260px}}
+
+/* Active ranked war: keep cumulative member tables compact and independently scrollable. */
+.war-live-member-scroll{max-height:28rem;overflow:auto;margin-bottom:.75rem}.war-live-member-table{font-variant-numeric:tabular-nums;white-space:nowrap}.war-live-member-table th:not(:first-child),.war-live-member-table td:not(:first-child){text-align:right}.war-live-member-table thead th{position:sticky;top:0;z-index:1;background:var(--surface,#20242b)}

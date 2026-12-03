@@ -18,7 +18,7 @@ const tornWarIntelligenceUi=(()=>{
  }
  function value(c,kind,target){return c.values.get(kind+":"+target)??null;}
  function comparisonRead(){
-  if(!desired||requesting||Date.now()<next||location.hash!=="#war"||document.visibilityState!=="visible")return;
+  if(!desired||requesting||combat?.live?.busy||Date.now()<next||location.hash!=="#war"||document.visibilityState!=="visible")return;
   const c=desired,j=c.jobs.find(j=>!c.values.has(key(j))&&!c.errors.has(key(j)));
   if(!j)return;
   requesting=true;next=Date.now()+10000;const token=comparisonEpoch;
@@ -50,10 +50,10 @@ const tornWarIntelligenceUi=(()=>{
  }
  function combatFor(s,w){
   const k=JSON.stringify([scope,w.id,w.start,w.end,w.opponent]);
-  if(combat?.key===k)return combat;
+  if(combat?.key===k){if(combat.live)combat.live.war=w;return combat;}
   const token=++combatEpoch,entry={key:k,loading:true,error:false,war:null,pages:null};
   combat=entry;
-  if(w.end===null){entry.loading=false;return entry;}
+  if(w.end===null){entry.loading=false;entry.live={jobs:[],done:[],rows:new Map(),planned:null,at:0,next:0,busy:false,error:"",notice:"",force:false,war:w};return entry;}
   const still=()=>!!access()&&token===combatEpoch&&combat===entry&&location.hash==="#war";
   Promise.resolve().then(async()=>{
    const S=tornWarSettlement,C=tornFactionDataCache;
@@ -71,15 +71,67 @@ const tornWarIntelligenceUi=(()=>{
   });
   return entry;
  }
+ function liveRead(){
+  const s=access(),c=combat,l=c?.live;
+  if(!s||!l||l.busy||requesting||l.error||!M.liveEligible(l.war)||Date.now()<l.next||location.hash!=="#war"||document.visibilityState!=="visible")return false;
+  const w=l.war,now=Math.floor(Date.now()/1000);
+  if(l.planned===null){l.jobs=M.liveWindows(w.start,now);l.planned=now;}
+  else if((l.force||now-l.planned>=180)&&!l.jobs.some(j=>j.tail)){
+   l.jobs.unshift(...M.liveWindows(Math.max(w.start,l.planned-179),now).map(j=>({...j,tail:true})));
+   l.planned=now;l.force=false;
+  }
+  const j=l.jobs[0];if(!j)return false;
+  const token=combatEpoch;
+  const still=()=>!!access()&&token===combatEpoch&&combat===c&&location.hash==="#war";
+  l.busy=true;l.next=Date.now()+10000;
+  Promise.resolve().then(()=>tornGuideApi.warSettlementRead({...j,kind:"intelAttacks",warId:w.id,target:s.faction,faction:s.faction})).then(payload=>{
+   if(!still())return;
+   const p=tornWarSettlement.page(j,payload);
+   l.jobs.shift();
+   if(p.split.length)l.jobs.unshift(...p.split.reverse());
+   else {
+    for(const row of p.rows)l.rows.set(String(row.id),row);
+    l.done.push(j);l.at=Date.now();
+   }
+   l.notice="";l.next=Date.now()+60000;
+  }).catch(e=>{
+   if(!still())return;
+   if(e?.warWait)l.notice="Waiting for shared API budget.";
+   else l.error="Live attack read unavailable; check faction access and refresh statistics.";
+  }).finally(()=>{if(token===combatEpoch&&combat===c){l.busy=false;if(location.hash==="#war")tick();}});
+  return true;
+ }
+ function liveSummary(s,w,now,their){
+  const l=combatFor(s,w).live;
+  return l?M.liveAttackSummary(w,s.faction,[...l.rows.values()],l.done,{own:s.rows,opponent:their?.rows},now):null;
+ }
+ function liveNotice(l,v,now){
+  if(!M.liveEligible(l.war,now))return "Awaiting a fresh active-war snapshot; retained counts may be stale.";
+  if(l.error)return l.error;
+  if(!l.done.length)return l.notice||"Collecting active-war attacks through the shared API budget.";
+  const p=v.coverage.total?Math.floor(100*v.coverage.covered/v.coverage.total):0;
+  return "Observed attack windows: "+p+"% of elapsed war · Last read "+age(l.at)+(l.jobs.length?" · Backfill in progress":"")+(l.notice?" · "+l.notice:"")+(v.unattributed?" · "+v.unattributed+" unattributed record(s)":"")+". Counts are provisional; delayed or hidden attack records may be missing.";
+ }
+ function liveMemberTable(v,side,label){
+  const rows=v.members.filter(r=>r.side===side),keys=["hits","leave","mug","hospitalize","assist","loss","stalemate","escape","timeout","other","attempts"];
+  if(!rows.length)return '<h3>'+esc(label)+'</h3><p>No member observations available yet.</p>';
+  return '<h3>'+esc(label)+'</h3><div class="faction-table-scroll war-live-member-scroll"><table class="faction-table war-live-member-table"><thead><tr><th>Member</th><th>Hits</th><th>Leave</th><th>Mug</th><th>Hosp</th><th>Assist</th><th>Loss</th><th>Stale</th><th>Escape</th><th>Timeout</th><th>Other</th><th>Attempts</th></tr></thead><tbody>'+rows.map(r=>'<tr><td><a href="https://www.torn.com/profiles.php?XID='+r.id+'" target="_blank" rel="noopener noreferrer">'+esc(r.name)+'</a></td>'+keys.map(k=>'<td>'+esc(r.attempts||v.known&&v.coverage.covered===v.coverage.total?num(r[k]):"—")+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>';
+ }
+ function livePanel(s,w,now,their,our,enemy){
+  const c=combatFor(s,w),l=c.live,v=liveSummary(s,w,now,their);
+  if(!l||!v)return "";
+  return '<section class="panel"><div class="panel-heading"><h2>Live war hits · member contributions</h2></div><div class="panel-content"><p class="war-intel-note" role="status">'+esc(liveNotice(l,v,now))+'</p><button type="button" class="button secondary" data-war-intel-live '+(l.busy?'disabled':'')+'>Refresh live hits</button><p class="war-intel-note">Hits = leave + mug + hospitalize. Attempts include assists, losses, stalemates, escapes, timeouts and other outcomes. — means no observation in incomplete coverage. Sorted by hits, then attempts.</p>'+liveMemberTable(v,"own",our)+liveMemberTable(v,"opponent",enemy)+'</div></section>';
+ }
  function combatMarkup(s,w,now){
   const c=combatFor(s,w),S=tornWarSettlement;
   const bounds=c.war??{warId:w.id,faction:s.faction,opponent:w.opponent,start:w.start,end:w.end??Math.floor(now/1000),members:[],provisional:true};
   const local=[...newsRows,...(tornFactionLog.archive("main")?.rows??[])];
-  const v=S.combatSummary(bounds,c.pages?.attacks??[],c.pages?.chains??[],c.pages?.done??[],local,!!c.war&&!c.war.provisional);
+  const l=c.live;
+  const v=S.combatSummary(bounds,l?[...l.rows.values()]:c.pages?.attacks??[],c.pages?.chains??[],c.pages?.done??[],local,!!c.war&&!c.war.provisional);
   const f=(label,x)=>'<div><small>'+esc(label)+'</small><strong>'+esc(typeof x==="number"&&Number.isFinite(x)?x.toLocaleString("en-US",{maximumFractionDigits:2}):"—")+'</strong></div>';
   const partial=v.attacksComplete?"":" (observed)";
-  const notice=c.loading?"Reading saved war statistics…":c.error?"Saved statistics unavailable.":w.end===null?"Live attack totals are not yet connected; chain news shown when available.":!c.war||c.war.provisional?"Official report not saved; showing available archived observations.":!v.attacksComplete||!v.chainComplete?"Some saved attack or chain windows are missing; observed totals may be incomplete.":"";
-  return '<div class="war-values war-combat-overview" aria-label="Own faction war statistics">'+f(v.official?"War hits (report)":"War hits (observed)",v.hits)+f("Participants"+(v.official&&v.attacksComplete?"":partial||" (observed)"),v.participants)+f(v.chainComplete?"Chains ended":"Chains (observed)",v.chains)+f(v.chainComplete?"Max chain":"Max chain (observed)",v.maxChain)+f("Respect gained"+partial,v.respect)+f("Assists"+partial,v.assists)+f("Energy used (est.)"+partial,v.energy)+'</div>'+(notice?'<p class="war-intel-note" role="status">'+esc(notice)+'</p>':"")+'<button type="button" class="button secondary" data-war-intel-combat '+(c.loading?'disabled':'')+'>Reload saved statistics</button>';
+  const notice=c.loading?"Reading saved war statistics…":c.error?"Saved statistics unavailable.":w.end===null?"Live attack observations are provisional; chain news shown when available.":!c.war||c.war.provisional?"Official report not saved; showing available archived observations.":!v.attacksComplete||!v.chainComplete?"Some saved attack or chain windows are missing; observed totals may be incomplete.":"";
+  return '<div class="war-values war-combat-overview" aria-label="Own faction war statistics">'+(l?"":f(v.official?"War hits (report)":"War hits (observed)",v.hits))+f("Participants"+(v.official&&v.attacksComplete?"":partial||" (observed)"),v.participants)+f(v.chainComplete?"Chains ended":"Chains (observed)",v.chains)+f(v.chainComplete?"Max chain":"Max chain (observed)",v.maxChain)+f("Respect gained"+partial,v.respect)+f("Assists"+partial,v.assists)+f("Energy used (est.)"+partial,v.energy)+'</div>'+(notice?'<p class="war-intel-note" role="status">'+esc(notice)+'</p>':"")+(l?"":'<button type="button" class="button secondary" data-war-intel-combat '+(c.loading?'disabled':'')+'>Reload saved statistics</button>');
  }
  function view(){
   const s=access(),st=tornGuideApi.state;
@@ -102,11 +154,12 @@ const tornWarIntelligenceUi=(()=>{
   const observed=tornWarSettlement.logHistory([...newsRows,...(tornFactionLog.archive("main")?.rows??[])],names,now/1000).filter(x=>x.end===null&&x.sides?.filter(n=>names.has(n.trim().toLowerCase())).length===1);
   const hint=!rows.some(x=>x.end===null)&&observed.length?" Faction news indicates "+observed[0].opponentName+" · "+date(observed[0].start)+". Awaiting official matchup ID; no comparison reads authorized.":"";
   const status=[err+hint,archiveError?"Local war archive unavailable.":loading?"Reading local history…":"",w?.at?(w.source==="Local archive"?"Archived score observation ":"Ranked data observed ")+age(w.at):"Ranked score snapshot unavailable.",w?.end===null&&w.at&&Date.now()-w.at>900000?"Stale · refresh before relying on scores.":""].filter(Boolean).join(" ");
-  if(!w){resetComparison();return '<section class="panel"><div class="panel-heading"><h2>Ranked war intelligence</h2></div><div class="panel-content"><p>No verified matchup or completed war is available yet. This does not establish that no war is scheduled.</p><p role="status">'+esc(status)+'</p>'+controls+'</div></section>';}
+  if(!w){resetComparison();combat=null;combatEpoch++;return '<section class="panel"><div class="panel-heading"><h2>Ranked war intelligence</h2></div><div class="panel-content"><p>No verified matchup or completed war is available yet. This does not establish that no war is scheduled.</p><p role="status">'+esc(status)+'</p>'+controls+'</div></section>';}
   const ordered=[...rows].sort((a,b)=>(b.end===null)-(a.end===null)||(b.end??b.start)-(a.end??a.start));
   const our=w.ourName??("Faction #"+s.faction),enemy=w.opponentName??("Faction #"+w.opponent),lead=M.lead(w),r=w.end===null?M.roster(s.rows):null;
   const c=comparisonFor(s,w),a=value(c,"intelBasic",s.faction),b=value(c,"intelBasic",w.opponent),members=value(c,"intelMembers",w.opponent),enemyHistory=value(c,"intelHistory",w.opponent);
   const their=w.end===null?members?.data:null,ownBasic=w.end===null?a?.data:null,enemyBasic=w.end===null?b?.data:null;
+  const live=w.end===null&&w.start*1000<=now?liveSummary(s,w,now,their):null;
   const eHistory=enemyHistory?M.history(enemyHistory.data,w):[];
   const memberCount=(basic,roster)=>basic?num(basic.members)+" / "+num(basic.capacity):num(roster?.members);
   const activity=r=>r?[r.online,r.idle,r.offline].join(" / ")+(r.unknown?" · "+r.unknown+" unknown":""):"Unknown";
@@ -122,22 +175,23 @@ const tornWarIntelligenceUi=(()=>{
    '<div class="war-intel-score"><div class="war-intel-own"><strong>'+link(s.faction,our)+'</strong><b>'+esc(num(w.ourScore))+'</b></div><div><small>'+esc(M.phase(w))+'</small><strong>Lead target '+esc(num(lead.target))+'</strong><small>Our lead '+esc(lead.difference===null?"Unknown":(lead.difference>0?"+":"")+num(lead.difference))+'</small></div><div class="war-intel-enemy"><strong>'+link(w.opponent,enemy)+'</strong><b>'+esc(num(w.theirScore))+'</b></div></div>'+
    '<p class="war-intel-dates">Start '+esc(date(w.start))+(w.end!==null?' · End '+esc(date(w.end)):'')+'</p>'+
    '<table class="war-intel-compare"><thead><tr><th>Our faction</th><th>Comparison</th><th>Opponent</th></tr></thead><tbody>'+
-   row("Members / capacity",memberCount(ownBasic,r),memberCount(enemyBasic,their))+row("Rank",ownBasic?.rank??"Unknown",enemyBasic?.rank??"Unknown")+row("Faction respect",num(ownBasic?.respect),num(enemyBasic?.respect))+row("Best chain",num(ownBasic?.bestChain),num(enemyBasic?.bestChain))+row("Average level",num(r?.averageLevel),num(their?.averageLevel))+row("Online / idle / offline",activity(r),activity(their))+row("Okay / hospital / jail / traveling / abroad",availability(w.end===null?M.availability(s.rows):null),availability(their?.availability))+
+   (live?row("War hits (observed)",num(live.own),num(live.opponent)):"")+row("Members / capacity",memberCount(ownBasic,r),memberCount(enemyBasic,their))+row("Rank",ownBasic?.rank??"Unknown",enemyBasic?.rank??"Unknown")+row("Faction respect",num(ownBasic?.respect),num(enemyBasic?.respect))+row("Best chain",num(ownBasic?.bestChain),num(enemyBasic?.bestChain))+row("Average level",num(r?.averageLevel),num(their?.averageLevel))+row("Online / idle / offline",activity(r),activity(their))+row("Okay / hospital / jail / traveling / abroad",availability(w.end===null?M.availability(s.rows):null),availability(their?.availability))+
    row("Reported chain",num(w.ourChain),num(w.theirChain))+row("Estimated total stats","Not connected","Not connected")+'</tbody></table>'+
    '<p class="war-intel-note">'+esc(w.end!==null?"Historical view: current roster not applied.":r?"Own roster observed "+age(s.at)+".":"Roster unavailable.")+'</p><p role="status" class="war-intel-note">'+esc(status)+'</p><p class="war-intel-note" role="status">'+esc(comparisonStatus+(evidence.length?" · Oldest comparison observation "+age(Math.min(...evidence.map(x=>x.at))):""))+'</p><button type="button" class="button secondary" data-war-intel-comparison '+(!c.jobs.length||requesting?'disabled':'')+'>Refresh comparison</button>'+controls+'</div></section>'+
+   (live?livePanel(s,w,now,their,our,enemy):"")+
    '<section class="panel"><div class="panel-heading"><h2>'+(w.end!==null?"Five completed wars before this war":"Last five completed wars")+'</h2></div><div class="panel-content"><h3>'+esc(our)+'</h3><p>'+esc(record(h))+'</p>'+historyTable(h)+'<h3>'+esc(enemy)+'</h3><p>'+esc(enemyHistory?record(eHistory):"Opponent history awaiting available data.")+'</p>'+historyTable(eHistory)+(enemyHistory&&w.end!==null&&eHistory.length<5?'<p>Older history may require additional pages.</p>':'')+'</div></section>'+
-   '<section class="panel"><div class="panel-heading"><h2>Chains &amp; member contributions</h2></div><div class="panel-content">'+combatMarkup(s,w,now)+'<p>Chain milestone attribution and individual contributions are not yet connected. Energy estimated at 25 per outgoing war attempt.</p><a href="https://www.torn.com/page.php?sid=factionWarfare" target="_blank" rel="noopener noreferrer">Open Torn Faction Warfare</a> · <a href="#faction-management">Faction Management / War Payout</a></div></section>';
+   '<section class="panel"><div class="panel-heading"><h2>Chains &amp; member contributions</h2></div><div class="panel-content">'+combatMarkup(s,w,now)+'<p>Chain milestone attribution is not yet connected. Energy estimated at 25 per outgoing war attempt.</p><a href="https://www.torn.com/page.php?sid=factionWarfare" target="_blank" rel="noopener noreferrer">Open Torn Faction Warfare</a> · <a href="#faction-management">Faction Management / War Payout</a></div></section>';
  }
  function render(){lastMarkup=view();return '<header class="panel topic-header"><h1 id="topic-title" tabindex="-1">War</h1></header><div data-war-intel>'+lastMarkup+'</div>';}
  function tick(){
   if(location.hash!=="#war")return;const el=document.querySelector("[data-war-intel]");if(!el)return;
-  const markup=view();if(markup!==lastMarkup){lastMarkup=markup;el.innerHTML=markup;}comparisonRead();
+  const markup=view();if(markup!==lastMarkup){lastMarkup=markup;el.innerHTML=markup;}if(!liveRead())comparisonRead();
  }
  function wire(root){
   tornFactionRoster.wire(root);
   if(root.dataset.warIntelBound)return;root.dataset.warIntelBound="1";
   root.addEventListener("change",e=>{if(location.hash==="#war"&&e.target.matches("[data-war-intel-select]")){selected=e.target.value||null;tick();root.querySelector("[data-war-intel-select]")?.focus({preventScroll:true});}});
-  root.addEventListener("click",async e=>{if(location.hash!=="#war")return;if(e.target.closest("[data-war-intel-combat]")){combat=null;combatEpoch++;tick();return;}if(e.target.closest("[data-war-intel-comparison]")){if(!requesting){resetComparison();tick();}return;}if(!e.target.closest("[data-war-intel-refresh]"))return;resetComparison();try{await tornGuideApi.loadPage("war",true);}catch{}finally{tick();}});
+  root.addEventListener("click",async e=>{if(location.hash!=="#war")return;if(e.target.closest("[data-war-intel-live]")){const l=combat?.live;if(l&&!l.busy){l.error="";l.force=true;l.next=0;tick();}return;}if(e.target.closest("[data-war-intel-combat]")){combat=null;combatEpoch++;tick();return;}if(e.target.closest("[data-war-intel-comparison]")){if(!requesting){resetComparison();tick();}return;}if(!e.target.closest("[data-war-intel-refresh]"))return;resetComparison();try{await tornGuideApi.loadPage("war",true);}catch{}finally{tick();}});
  }
  return {render,wire,tick};
 })();

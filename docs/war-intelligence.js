@@ -105,9 +105,9 @@ const tornWarIntelligence=(()=>{
   if(!Array.isArray(payload?.members)||!payload.members.length||payload.members.length>1000||payload._metadata?.links?.next)throw Error("Incomplete public roster.");
   const ids=new Set(),rows=payload.members.map(x=>{
    if(!id(x?.id)||ids.has(x.id)||typeof x.name!=="string"||!x.name.trim())throw Error("Invalid public member.");
-   ids.add(x.id);return {level:count(x.level),activity:x.last_action?.status,status:x.status?.state};
+   ids.add(x.id);return {id:x.id,name:x.name,level:count(x.level),activity:x.last_action?.status,status:x.status?.state};
   });
-  return {...roster(rows),availability:availability(rows)};
+  return {...roster(rows),availability:availability(rows),rows};
  }
  function availability(rows){
   if(!Array.isArray(rows)||!rows.length)return null;
@@ -120,6 +120,53 @@ const tornWarIntelligence=(()=>{
   const job=(kind,target)=>({kind,target,warId:w.id,faction});
   return w.end!==null?[job("intelHistory",w.opponent)]:[job("intelBasic",faction),job("intelBasic",w.opponent),job("intelMembers",w.opponent),job("intelHistory",w.opponent)];
  }
+ // Live counts are independent from official completed-war payout weights.
+ function liveEligible(w,now=Date.now()){
+  return !!w&&w.source==="Torn API"&&w.end===null&&phase(w,now)==="In progress · reported";
+ }
+ function liveWindows(from,to){
+  const jobs=[];
+  for(let end=to;end>=from;){const start=Math.max(from,end-899);jobs.push({kind:"attacks",from:start,to:end});end=start-1;}
+  return jobs;
+ }
+ function liveCoverage(from,to,done){
+  let cursor=from,total=0;
+  for(const j of [...done].sort((a,b)=>a.from-b.from)){
+   const start=Math.max(cursor,from,j.from),end=Math.min(to,j.to);
+   if(end>=start){total+=end-start+1;cursor=end+1;}
+  }
+  return {covered:total,total:Math.max(0,to-from+1)};
+ }
+ function liveAttackSummary(w,faction,rows,done,rosters={},now=Date.now()){
+  const end=Math.floor(now/1000),coverage=liveCoverage(w.start,end,done),known=done.length>0;
+  const empty=(id,name,side)=>({id,name,side,leave:0,mug:0,hospitalize:0,assist:0,loss:0,stalemate:0,escape:0,timeout:0,other:0,hits:0,attempts:0});
+  const members=new Map(),seen=new Map(),conflicts=new Set();let unattributed=0;
+  for(const side of ["own","opponent"])for(const r of rosters[side]??[]){
+   if(id(r?.id)&&typeof r.name==="string")members.set(side+":"+r.id,empty(r.id,r.name,side));
+  }
+  for(const x of rows){
+   if(x?.id==null||!String(x.id).trim()||!stamp(x.ended)||x.ended<w.start||x.ended>end||x.is_ranked_war!==true)continue;
+   const k=String(x.id),signature=JSON.stringify(x);
+   if(seen.has(k)&&seen.get(k).signature!==signature)conflicts.add(k);
+   else seen.set(k,{x,signature});
+  }
+  const fields={Attacked:"leave",Mugged:"mug",Hospitalized:"hospitalize",Assist:"assist",Lost:"loss",Stalemate:"stalemate",Escape:"escape",Timeout:"timeout"};
+  for(const [k,{x}] of seen){
+   if(conflicts.has(k)){unattributed++;continue;}
+   const a=x.attacker,d=x.defender,af=a?.faction?.id,df=d?.faction?.id;
+   const side=af===faction&&df===w.opponent?"own":af===w.opponent&&df===faction?"opponent":null;
+   if(!side){if((af===faction||af===w.opponent||df===faction||df===w.opponent)&&(!af||!df))unattributed++;continue;}
+   if(!id(a?.id)){unattributed++;continue;}
+   const key=side+":"+a.id,r=members.get(key)??empty(a.id,name(a.name,a.id),side);
+   const field=x.is_interrupted===true?"other":Object.hasOwn(fields,x.result)?fields[x.result]:"other";
+   r[field]++;r.attempts++;
+   if(["leave","mug","hospitalize"].includes(field))r.hits++;
+   members.set(key,r);
+  }
+  const list=[...members.values()].sort((a,b)=>b.hits-a.hits||b.attempts-a.attempts||a.name.localeCompare(b.name)||a.id-b.id);
+  const sum=side=>known?list.filter(r=>r.side===side).reduce((n,r)=>n+r.hits,0):null;
+  return {own:sum("own"),opponent:sum("opponent"),members:list,coverage,unattributed,known};
+ }
  function parseJob(j,payload,at,historyModel){
   if(j.kind==="intelBasic")return basic(payload,j.target);
   if(j.kind==="intelMembers")return members(payload);
@@ -129,6 +176,6 @@ const tornWarIntelligence=(()=>{
   }
   throw Error("Unsupported intelligence job.");
  }
- return {inspect,discover,archiveRow,read,merge,select,history,lead,phase,roster,basic,members,availability,jobs,parseJob};
+ return {inspect,discover,archiveRow,read,merge,select,history,lead,phase,roster,basic,members,availability,jobs,parseJob,liveEligible,liveWindows,liveCoverage,liveAttackSummary};
 })();
 if(typeof module!=="undefined")module.exports=tornWarIntelligence;
