@@ -50,10 +50,10 @@ const tornWarIntelligenceUi=(()=>{
  }
  function combatFor(s,w){
   const k=JSON.stringify([scope,w.id,w.start,w.end,w.opponent]);
-  if(combat?.key===k){if(combat.live)combat.live.war=w;return combat;}
+  if(combat?.key===k){if(combat.live){combat.live.war=w;if(combat.live.active&&!M.liveEligible(w))stopActive();}return combat;}
   const token=++combatEpoch,entry={key:k,loading:true,error:false,war:null,pages:null};
   combat=entry;
-  if(w.end===null){entry.loading=false;entry.live={jobs:[],done:[],rows:new Map(),planned:null,at:0,next:0,busy:false,error:"",notice:"",force:false,war:w};return entry;}
+  if(w.end===null){entry.loading=false;entry.live={jobs:[],done:[],rows:new Map(),planned:null,at:0,next:0,busy:false,error:"",notice:"",force:false,active:false,war:w};return entry;}
   const still=()=>!!access()&&token===combatEpoch&&combat===entry&&location.hash==="#war";
   Promise.resolve().then(async()=>{
    const S=tornWarSettlement,C=tornFactionDataCache;
@@ -74,7 +74,7 @@ const tornWarIntelligenceUi=(()=>{
  function liveRead(){
   const s=access(),c=combat,l=c?.live;
   if(!s||!l||l.busy||requesting||l.error||!M.liveEligible(l.war)||Date.now()<l.next||location.hash!=="#war"||document.visibilityState!=="visible")return false;
-  const w=l.war,now=Math.floor(Date.now()/1000);
+  const w=l.war,now=Math.floor(Date.now()/1000),active=l.active===true;
   if(l.planned===null){l.jobs=M.liveWindows(w.start,now);l.planned=now;}
   else if((l.force||now-l.planned>=180)&&!l.jobs.some(j=>j.tail)){
    l.jobs.unshift(...M.liveWindows(Math.max(w.start,l.planned-179),now).map(j=>({...j,tail:true})));
@@ -83,8 +83,8 @@ const tornWarIntelligenceUi=(()=>{
   const j=l.jobs[0];if(!j)return false;
   const token=combatEpoch;
   const still=()=>!!access()&&token===combatEpoch&&combat===c&&location.hash==="#war";
-  l.busy=true;l.next=Date.now()+10000;
-  Promise.resolve().then(()=>tornGuideApi.warSettlementRead({...j,kind:"intelAttacks",warId:w.id,target:s.faction,faction:s.faction})).then(payload=>{
+  l.busy=true;l.next=Date.now()+(active?4000:10000);
+  Promise.resolve().then(()=>tornGuideApi.warSettlementRead({...j,kind:"intelAttacks",warId:w.id,target:s.faction,faction:s.faction,fast:active})).then(payload=>{
    if(!still())return;
    const p=tornWarSettlement.page(j,payload);
    l.jobs.shift();
@@ -93,11 +93,11 @@ const tornWarIntelligenceUi=(()=>{
     for(const row of p.rows)l.rows.set(String(row.id),row);
     l.done.push(j);l.at=Date.now();
    }
-   l.notice="";l.next=Date.now()+60000;
+   l.notice="";l.next=Date.now()+(l.active?4000:60000);
   }).catch(e=>{
    if(!still())return;
    if(e?.warWait)l.notice="Waiting for shared API budget.";
-   else l.error="Live attack read unavailable; check faction access and refresh statistics.";
+   else {l.active=false;l.error="Live attack read unavailable; check faction access and refresh statistics.";}
   }).finally(()=>{if(token===combatEpoch&&combat===c){l.busy=false;if(location.hash==="#war")tick();}});
   return true;
  }
@@ -108,9 +108,9 @@ const tornWarIntelligenceUi=(()=>{
  function liveNotice(l,v,now){
   if(!M.liveEligible(l.war,now))return "Awaiting a fresh active-war snapshot; retained counts may be stale.";
   if(l.error)return l.error;
-  if(!l.done.length)return l.notice||"Collecting active-war attacks through the shared API budget.";
+  if(!l.done.length)return l.notice||(l.active?"Active collection enabled · collecting attack windows.":"Collecting active-war attacks through the shared API budget.");
   const p=v.coverage.total?Math.floor(100*v.coverage.covered/v.coverage.total):0;
-  return "Observed attack windows: "+p+"% of elapsed war · Last read "+age(l.at)+(l.jobs.length?" · Backfill in progress":"")+(l.notice?" · "+l.notice:"")+(v.unattributed?" · "+v.unattributed+" unattributed record(s)":"")+". Counts are provisional; delayed or hidden attack records may be missing.";
+  return (l.active?"Active collection · ":"Standard collection · ")+"Observed attack windows: "+p+"% of elapsed war · Last read "+age(l.at)+(l.jobs.length?" · Backfill in progress":"")+(l.notice?" · "+l.notice:"")+(v.unattributed?" · "+v.unattributed+" unattributed record(s)":"")+". Counts are provisional; delayed or hidden attack records may be missing.";
  }
  function liveMemberTable(v,side,label){
   const rows=v.members.filter(r=>r.side===side),keys=["hits","leave","mug","hospitalize","assist","loss","stalemate","escape","timeout","other","attempts"];
@@ -120,7 +120,7 @@ const tornWarIntelligenceUi=(()=>{
  function livePanel(s,w,now,their,our,enemy){
   const c=combatFor(s,w),l=c.live,v=liveSummary(s,w,now,their);
   if(!l||!v)return "";
-  return '<section class="panel"><div class="panel-heading"><h2>Live war hits · member contributions</h2></div><div class="panel-content"><p class="war-intel-note" role="status">'+esc(liveNotice(l,v,now))+'</p><button type="button" class="button secondary" data-war-intel-live '+(l.busy?'disabled':'')+'>Refresh live hits</button><p class="war-intel-note">Hits = leave + mug + hospitalize. Attempts include assists, losses, stalemates, escapes, timeouts and other outcomes. — means no observation in incomplete coverage. Sorted by hits, then attempts.</p>'+liveMemberTable(v,"own",our)+liveMemberTable(v,"opponent",enemy)+'</div></section>';
+  return '<section class="panel"><div class="panel-heading"><h2>Live war hits · member contributions</h2></div><div class="panel-content"><p class="war-intel-note" role="status">'+esc(liveNotice(l,v,now))+'</p><div class="war-live-controls"><button type="button" class="button secondary war-live-toggle" data-war-intel-active aria-pressed="'+(l.active?"true":"false")+'" '+(!l.active&&!M.liveEligible(w,now)?"disabled":"")+'>Active collection: '+(l.active?"ON":"OFF")+'</button><button type="button" class="button secondary" data-war-intel-live '+(l.busy?'disabled':'')+'>Refresh live hits</button></div><p class="war-intel-note">Hits = leave + mug + hospitalize. Attempts include assists, losses, stalemates, escapes, timeouts and other outcomes. — means no observation in incomplete coverage. Sorted by hits, then attempts.</p>'+liveMemberTable(v,"own",our)+liveMemberTable(v,"opponent",enemy)+'</div></section>';
  }
  function combatMarkup(s,w,now){
   const c=combatFor(s,w),S=tornWarSettlement;
@@ -183,15 +183,18 @@ const tornWarIntelligenceUi=(()=>{
    '<section class="panel"><div class="panel-heading"><h2>Chains &amp; member contributions</h2></div><div class="panel-content">'+combatMarkup(s,w,now)+'<p>Chain milestone attribution is not yet connected. Energy estimated at 25 per outgoing war attempt.</p><a href="https://www.torn.com/page.php?sid=factionWarfare" target="_blank" rel="noopener noreferrer">Open Torn Faction Warfare</a> · <a href="#faction-management">Faction Management / War Payout</a></div></section>';
  }
  function render(){lastMarkup=view();return '<header class="panel topic-header"><h1 id="topic-title" tabindex="-1">War</h1></header><div data-war-intel>'+lastMarkup+'</div>';}
+ function stopActive(){const l=combat?.live;if(l?.active){l.active=false;l.next=Date.now()+60000;}}
+ window.addEventListener("hashchange",()=>{if(location.hash!=="#war")stopActive();});
+ document.addEventListener?.("visibilitychange",()=>{if(document.visibilityState!=="visible")stopActive();else if(location.hash==="#war")tick();});
  function tick(){
-  if(location.hash!=="#war")return;const el=document.querySelector("[data-war-intel]");if(!el)return;
+  if(location.hash!=="#war"||document.visibilityState!=="visible"){stopActive();return;}const el=document.querySelector("[data-war-intel]");if(!el)return;
   const markup=view();if(markup!==lastMarkup){lastMarkup=markup;el.innerHTML=markup;}if(!liveRead())comparisonRead();
  }
  function wire(root){
   tornFactionRoster.wire(root);
   if(root.dataset.warIntelBound)return;root.dataset.warIntelBound="1";
   root.addEventListener("change",e=>{if(location.hash==="#war"&&e.target.matches("[data-war-intel-select]")){selected=e.target.value||null;tick();root.querySelector("[data-war-intel-select]")?.focus({preventScroll:true});}});
-  root.addEventListener("click",async e=>{if(location.hash!=="#war")return;if(e.target.closest("[data-war-intel-live]")){const l=combat?.live;if(l&&!l.busy){l.error="";l.force=true;l.next=0;tick();}return;}if(e.target.closest("[data-war-intel-combat]")){combat=null;combatEpoch++;tick();return;}if(e.target.closest("[data-war-intel-comparison]")){if(!requesting){resetComparison();tick();}return;}if(!e.target.closest("[data-war-intel-refresh]"))return;resetComparison();try{await tornGuideApi.loadPage("war",true);}catch{}finally{tick();}});
+  root.addEventListener("click",async e=>{if(location.hash!=="#war")return;if(e.target.closest("[data-war-intel-active]")){const l=combat?.live;if(l){if(l.active)stopActive();else if(M.liveEligible(l.war)&&document.visibilityState==="visible"){l.active=true;l.error="";l.notice="";l.next=0;}tick();root.querySelector("[data-war-intel-active]")?.focus({preventScroll:true});}return;}if(e.target.closest("[data-war-intel-live]")){const l=combat?.live;if(l&&!l.busy){l.error="";l.force=true;l.next=0;tick();}return;}if(e.target.closest("[data-war-intel-combat]")){combat=null;combatEpoch++;tick();return;}if(e.target.closest("[data-war-intel-comparison]")){if(!requesting){resetComparison();tick();}return;}if(!e.target.closest("[data-war-intel-refresh]"))return;resetComparison();try{await tornGuideApi.loadPage("war",true);}catch{}finally{tick();}});
  }
  return {render,wire,tick};
 })();

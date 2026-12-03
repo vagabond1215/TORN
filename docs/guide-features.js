@@ -871,7 +871,7 @@ const tornGuideApi=(()=>{
       path=(job.kind==="attacks"?"faction/attacks?filters=outgoing&":job.kind==="chains"?"faction/chains?":"faction/news?cat=armoryAction&striptags=true&")+"from="+job.from+"&to="+job.to+"&limit=100&sort=ASC";
     }
     const wait=message=>Object.assign(Error(message),{warWait:true});
-    const fast=!intel&&job.fast===true&&!["stock","ledgerBalance","payoutBalance","ledgerNews"].includes(job.kind);
+    const fast=(!intel||job.kind==="intelAttacks")&&job.fast===true&&!["stock","ledgerBalance","payoutBalance","ledgerNews"].includes(job.kind);
     if(document.visibilityState!=="visible")throw wait("Collection paused while page is hidden.");
     if(activeRequests||state.loading||inFlight||queued||now()<idleBlockedUntil)throw wait("API coordinator busy or backing off.");
     if(!navigator.locks?.request)throw Error("Safe API coordination unavailable.");
