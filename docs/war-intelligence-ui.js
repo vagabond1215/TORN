@@ -54,7 +54,15 @@ const tornWarIntelligenceUi=(()=>{
   if(combat?.key===k){if(combat.live){combat.live.war=w;if(combat.live.active&&!M.liveEligible(w))stopActive();}return combat;}
   const token=++combatEpoch,entry={key:k,loading:true,error:false,war:null,pages:null};
   combat=entry;
-  if(w.end===null){entry.loading=false;entry.live={jobs:[],done:[],rows:new Map(),planned:null,at:0,next:0,busy:false,error:"",notice:"",force:false,active:false,war:w};return entry;}
+  if(w.end===null){
+   const l=entry.live={jobs:[],done:[],rows:new Map(),planned:null,at:0,next:0,busy:false,restoring:true,storageError:false,unsaved:[],error:"",notice:"",force:false,active:false,war:w};
+   entry.loading=false;
+   Promise.resolve().then(()=>tornFactionDataCache.getLiveWar(s,w)).then(saved=>{
+    if(!access()||token!==combatEpoch||combat!==entry||!saved)return;
+    l.done=saved.done;l.rows=new Map(saved.rows.map(x=>[String(x.id),x]));l.at=saved.at;
+   }).catch(()=>{if(token===combatEpoch)l.storageError=true;}).finally(()=>{if(token===combatEpoch&&combat===entry){l.restoring=false;if(location.hash==="#war")tick();}});
+   return entry;
+  }
   const still=()=>!!access()&&token===combatEpoch&&combat===entry&&location.hash==="#war";
   Promise.resolve().then(async()=>{
    const S=tornWarSettlement,C=tornFactionDataCache;
@@ -65,6 +73,8 @@ const tornWarIntelligenceUi=(()=>{
     if(r.start!==w.start||r.end!==w.end||r.opponent!==w.opponent)throw Error("Saved war bounds mismatch");
     entry.war=r;
    }else entry.war={warId:w.id,faction:s.faction,opponent:w.opponent,start:w.start,end:w.end,members:[],provisional:true};
+   try{entry.liveArchive=await C.getLiveWar(s,w);}catch{entry.liveArchiveError=true;}
+   if(!still())return;
    const roots=S.windows(entry.war).filter(j=>j.kind==="attacks");
    entry.pages=await C.restorePages([...roots,...roots.map(j=>({...j,kind:"chains"}))],j=>C.getWar(s,j),S.page,still);
   }).catch(()=>{if(still())entry.error=true;}).finally(()=>{
@@ -74,9 +84,14 @@ const tornWarIntelligenceUi=(()=>{
  }
  function liveRead(){
   const s=access(),c=combat,l=c?.live;
-  if(!s||!l||l.busy||requesting||l.error||!M.liveEligible(l.war)||Date.now()<l.next||location.hash!=="#war"||document.visibilityState!=="visible")return false;
+  if(!s||!l||l.restoring||l.busy||requesting||l.error||!M.liveEligible(l.war)||Date.now()<l.next||location.hash!=="#war"||document.visibilityState!=="visible")return false;
   const w=l.war,now=Math.floor(Date.now()/1000),active=l.active===true;
-  if(l.planned===null){l.jobs=M.liveWindows(w.start,now);l.planned=now;}
+  if(l.planned===null){
+   l.jobs=tornFactionDataCache.liveMissing(w,l.done,now).reverse().flatMap(j=>M.liveWindows(j.from,j.to));
+   // Re-read the recent tail to catch delayed results, even if covered in the archive.
+   if(l.done.length)l.jobs.unshift(...M.liveWindows(Math.max(w.start,now-179),now).map(j=>({...j,tail:true})));
+   l.planned=now;
+  }
   else if((l.force||now-l.planned>=180)&&!l.jobs.some(j=>j.tail)){
    l.jobs.unshift(...M.liveWindows(Math.max(w.start,l.planned-179),now).map(j=>({...j,tail:true})));
    l.planned=now;l.force=false;
@@ -85,14 +100,29 @@ const tornWarIntelligenceUi=(()=>{
   const token=combatEpoch;
   const still=()=>!!access()&&token===combatEpoch&&combat===c&&location.hash==="#war";
   l.busy=true;l.next=Date.now()+(active?4000:10000);
-  Promise.resolve().then(()=>tornGuideApi.warSettlementRead({...j,kind:"intelAttacks",warId:w.id,target:s.faction,faction:s.faction,fast:active})).then(payload=>{
+  Promise.resolve().then(()=>tornGuideApi.warSettlementRead({...j,kind:"intelAttacks",warId:w.id,target:s.faction,faction:s.faction,fast:active})).then(async payload=>{
    if(!still())return;
    const p=tornWarSettlement.page(j,payload);
    l.jobs.shift();
    if(p.split.length)l.jobs.unshift(...p.split.reverse());
    else {
-    for(const row of p.rows)l.rows.set(String(row.id),row);
-    l.done.push(j);l.at=Date.now();
+    const at=Date.now();
+    // Save before advancing the queue; if storage fails, retain in-memory data and disclose it.
+    let saved=null;
+    l.unsaved.push({j,p,at});
+    try{
+     while(l.unsaved.length){const pending=l.unsaved[0];saved=await tornFactionDataCache.putLiveWar(s,w,pending.j,pending.p,pending.at);l.unsaved.shift();}
+     l.storageError=false;
+    }catch{l.storageError=true;}
+    if(!still())return;
+    if(saved){
+     // Never discard data retained in this session after an earlier failed write.
+     for(const row of saved.rows)if((l.rows.get(String(row.id))?.observedAt??0)<=row.observedAt)l.rows.set(String(row.id),row);
+     l.done=[...saved.done,...l.unsaved.map(x=>x.j)];
+    }
+    for(const row of p.rows)if(row.is_ranked_war===true&&!l.rows.has(String(row.id)))l.rows.set(String(row.id),row);
+    if(l.unsaved.length){for(const row of p.rows)if(row.is_ranked_war===true)l.rows.set(String(row.id),{...row,observedAt:at});if(!saved)l.done.push(j);}
+    l.at=at;
    }
    l.notice="";l.next=Date.now()+(l.active?4000:60000);
   }).catch(e=>{
@@ -107,6 +137,7 @@ const tornWarIntelligenceUi=(()=>{
   return l?M.liveAttackSummary(w,s.faction,[...l.rows.values()],l.done,{own:s.rows,opponent:their?.rows},now):null;
  }
  function liveNotice(l,v,now){
+  if(l.restoring)return "Restoring saved attack log…";
   if(!M.liveEligible(l.war,now))return "Awaiting a fresh active-war snapshot; retained counts may be stale.";
   if(l.error)return l.error;
   if(!l.done.length)return l.notice||(l.active?"Active collection enabled · collecting attack windows.":"Collecting active-war attacks through the shared API budget.");
@@ -134,7 +165,12 @@ const tornWarIntelligenceUi=(()=>{
  function livePanel(s,w,now,their,our,enemy){
   const c=combatFor(s,w),l=c.live,v=liveSummary(s,w,now,their);
   if(!l||!v)return "";
-  return '<section class="panel"><div class="panel-heading"><h2>Live war hits · member contributions</h2></div><div class="panel-content"><p class="war-intel-note" role="status">'+esc(liveNotice(l,v,now))+'</p><div class="war-live-controls"><button type="button" class="button secondary war-live-toggle" data-war-intel-active aria-pressed="'+(l.active?"true":"false")+'" '+(!l.active&&!M.liveEligible(w,now)?"disabled":"")+'>Active collection: '+(l.active?"ON":"OFF")+'</button><button type="button" class="button secondary" data-war-intel-live '+(l.busy?'disabled':'')+'>Refresh live hits</button></div>'+liveReconciliation(v,w,our,enemy)+'<p class="war-intel-note">Hits = leave + mug + hospitalize. Attempts include assists, losses, stalemates, escapes, timeouts and other outcomes. — means no observation in incomplete coverage. Sorted by hits, then attempts.</p>'+liveMemberTable(v,"own",our)+liveMemberTable(v,"opponent",enemy)+'</div></section>';
+  return '<section class="panel"><div class="panel-heading"><h2>Live war hits · member contributions</h2></div><div class="panel-content"><p class="war-intel-note" role="status">'+esc(liveNotice(l,v,now)+(l.storageError?" Browser archive unavailable or a write failed; some observations may only be in this session.":""))+'</p><div class="war-live-controls"><button type="button" class="button secondary war-live-toggle" data-war-intel-active aria-pressed="'+(l.active?"true":"false")+'" '+(!l.active&&!M.liveEligible(w,now)?"disabled":"")+'>Active collection: '+(l.active?"ON":"OFF")+'</button><button type="button" class="button secondary" data-war-intel-live '+(l.busy?'disabled':'')+'>Refresh live hits</button></div>'+liveReconciliation(v,w,our,enemy)+'<p class="war-intel-note">Hits = leave + mug + hospitalize. Attempts include assists, losses, stalemates, escapes, timeouts and other outcomes. — means no observation in incomplete coverage. Sorted by hits, then attempts.</p>'+liveMemberTable(v,"own",our)+liveMemberTable(v,"opponent",enemy)+'</div></section>';
+ }
+ function archivedLivePanel(s,w,now,our,enemy){
+  const c=combatFor(s,w),saved=c.liveArchive;if(!saved)return c.liveArchiveError?'<p class="war-intel-note">Retained live attack archive unavailable.</p>':"";
+  const v=M.liveAttackSummary(w,s.faction,saved.rows,saved.done,{},Math.min(now,w.end*1000));
+  return '<section class="panel"><div class="panel-heading"><h2>Retained war attack log</h2></div><div class="panel-content"><p class="war-intel-note">Saved during active war · '+esc(age(saved.at))+' · Provisional evidence, separate from the official completed-war report.</p>'+liveReconciliation(v,w,our,enemy)+liveMemberTable(v,"own",our)+liveMemberTable(v,"opponent",enemy)+'</div></section>';
  }
  function combatMarkup(s,w,now){
   const c=combatFor(s,w),S=tornWarSettlement;
@@ -192,7 +228,7 @@ const tornWarIntelligenceUi=(()=>{
    (live?row("War hits (observed)",num(live.own),num(live.opponent)):"")+row("Members / capacity",memberCount(ownBasic,r),memberCount(enemyBasic,their))+row("Rank",ownBasic?.rank??"Unknown",enemyBasic?.rank??"Unknown")+row("Faction respect",num(ownBasic?.respect),num(enemyBasic?.respect))+row("Best chain",num(ownBasic?.bestChain),num(enemyBasic?.bestChain))+row("Average level",num(r?.averageLevel),num(their?.averageLevel))+row("Online / idle / offline",activity(r),activity(their))+row("Okay / hospital / jail / traveling / abroad",availability(w.end===null?M.availability(s.rows):null),availability(their?.availability))+
    row("Reported chain",num(w.ourChain),num(w.theirChain))+row("Estimated total stats","Not connected","Not connected")+'</tbody></table>'+
    '<p class="war-intel-note">'+esc(w.end!==null?"Historical view: current roster not applied.":r?"Own roster observed "+age(s.at)+".":"Roster unavailable.")+'</p><p role="status" class="war-intel-note">'+esc(status)+'</p><p class="war-intel-note" role="status">'+esc(comparisonStatus+(evidence.length?" · Oldest comparison observation "+age(Math.min(...evidence.map(x=>x.at))):""))+'</p><button type="button" class="button secondary" data-war-intel-comparison '+(!c.jobs.length||requesting?'disabled':'')+'>Refresh comparison</button>'+controls+'</div></section>'+
-   (live?livePanel(s,w,now,their,our,enemy):"")+
+   (live?livePanel(s,w,now,their,our,enemy):w.end!==null?archivedLivePanel(s,w,now,our,enemy):"")+
    '<section class="panel"><div class="panel-heading"><h2>'+(w.end!==null?"Five completed wars before this war":"Last five completed wars")+'</h2></div><div class="panel-content"><h3>'+esc(our)+'</h3><p>'+esc(record(h))+'</p>'+historyTable(h)+'<h3>'+esc(enemy)+'</h3><p>'+esc(enemyHistory?record(eHistory):"Opponent history awaiting available data.")+'</p>'+historyTable(eHistory)+(enemyHistory&&w.end!==null&&eHistory.length<5?'<p>Older history may require additional pages.</p>':'')+'</div></section>'+
    '<section class="panel"><div class="panel-heading"><h2>Chains &amp; member contributions</h2></div><div class="panel-content">'+combatMarkup(s,w,now)+'<p>Chain milestone attribution is not yet connected. Energy estimated at 25 per outgoing war attempt.</p><a href="https://www.torn.com/page.php?sid=factionWarfare" target="_blank" rel="noopener noreferrer">Open Torn Faction Warfare</a> · <a href="#faction-management">Faction Management / War Payout</a></div></section>';
  }

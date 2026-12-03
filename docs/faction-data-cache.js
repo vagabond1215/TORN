@@ -126,6 +126,49 @@ const tornFactionDataCache=(()=>{
  // Latest observed balance and retained member observations, no expiry. Scope and permissions checked by caller.
  async function getBalance(s,M,at=Date.now()){return M.restoreBalance(await read(key(s,"balance-snapshot")),s,s.rows,at);}
  async function putBalance(s,record,M,at=Date.now()){return update(key(s,"balance-snapshot"),old=>M.chooseBalance(old,record,s,s.rows,at));}
- return {key,warKey,project,reusable,mergeNews,getWar,putWar,getNews,putNews,historyIndex,recoverHistory,getHistory,restorePages,getIntelHistory,putIntelHistory,mergeIntelHistory,getBalance,putBalance};
+ // Live war observations have their own scope; never contaminate outgoing-only payout windows.
+ function liveKey(s,w){
+  if(!valid(w?.id)||!valid(w.start)||!valid(w.opponent)||w.opponent===s.faction)throw Error("Invalid live war identity.");
+  return key(s,"live-war",w.id,w.start,w.opponent);
+ }
+ function restoreLiveWar(record,w,at=Date.now()){
+  if(record?.version!==1||record.warId!==w.id||record.start!==w.start||record.opponent!==w.opponent||!Number.isSafeInteger(record.at)||record.at>at||!Array.isArray(record.rows)||!Array.isArray(record.done))return null;
+  const end=Math.min(Math.floor(at/1000),w.end??Infinity);
+  const done=record.done.filter(j=>Number.isSafeInteger(j?.from)&&Number.isSafeInteger(j.to)&&j.from>=w.start&&j.to>=j.from&&j.from<=end&&j.to<=Math.floor(at/1000)).map(j=>({kind:"attacks",from:j.from,to:Math.min(j.to,end)}));
+  const rows=record.rows.filter(x=>x?.id!=null&&String(x.id).trim()&&Number.isSafeInteger(x.ended)&&x.ended>=w.start&&x.ended<=end&&x.is_ranked_war===true&&Number.isSafeInteger(x.observedAt)&&x.observedAt<=at);
+  return {version:1,warId:w.id,start:w.start,opponent:w.opponent,at:record.at,done,rows};
+ }
+ function mergeLiveWar(old,w,j,p,at=Date.now()){
+  const prior=restoreLiveWar(old,w,Number.isSafeInteger(old?.at)?Math.max(at,old.at):at),rows=new Map((prior?.rows??[]).map(x=>[String(x.id),x]));
+  if(!Number.isSafeInteger(j?.from)||!Number.isSafeInteger(j.to)||j.from<w.start||j.to<j.from||j.to>Math.floor(at/1000)||j.to>(w.end??Infinity)||!Array.isArray(p?.rows)||p.split?.length!==0||p.rows.length>=100)throw Error("Unvalidated live war page.");
+  const projected=project({kind:"attacks"},{attacks:p.rows,_metadata:{links:{next:null}}}).attacks;
+  for(const x of projected){
+   if(x.id==null||!String(x.id).trim()||!Number.isSafeInteger(x.ended)||x.ended<j.from||x.ended>j.to)throw Error("Invalid live war attack.");
+   if(x.is_ranked_war!==true)continue;
+   const k=String(x.id),before=rows.get(k);
+   // Later incomplete/redacted records must not erase already observed identities.
+   if(before?.observedAt>at)continue;
+   const next={...before,...x,observedAt:at};
+   for(const field of ["attacker","defender"]){const a=before?.[field],b=x[field];if(a&&(!b||!valid(b.id)))next[field]=a;else if(a&&b&&a.id===b.id&&!valid(b.faction?.id)&&valid(a.faction?.id))next[field]={...b,faction:a.faction};}
+   if(typeof before?.respect_gain==="number"&&typeof x.respect_gain!=="number")next.respect_gain=before.respect_gain;
+   rows.set(k,next);
+  }
+  const all=[...(prior?.done??[]),{kind:"attacks",from:j.from,to:j.to}].sort((a,b)=>a.from-b.from||a.to-b.to),done=[];
+  for(const x of all){const last=done.at(-1);if(last&&x.from<=last.to+1)last.to=Math.max(last.to,x.to);else done.push({...x});}
+  return {version:1,warId:w.id,start:w.start,opponent:w.opponent,at:Math.max(prior?.at??0,at),done,rows:[...rows.values()]};
+ }
+ function liveMissing(w,done,to){
+  let cursor=w.start;const missing=[];
+  for(const j of [...done].sort((a,b)=>a.from-b.from)){
+   if(j.to<cursor||j.from>to)continue;
+   if(j.from>cursor)missing.push({from:cursor,to:Math.min(to,j.from-1)});
+   cursor=Math.max(cursor,j.to+1);
+  }
+  if(cursor<=to)missing.push({from:cursor,to});
+  return missing;
+ }
+ async function getLiveWar(s,w,at=Date.now()){return restoreLiveWar(await read(liveKey(s,w)),w,at);}
+ async function putLiveWar(s,w,j,p,at=Date.now()){return update(liveKey(s,w),old=>mergeLiveWar(old,w,j,p,at));}
+ return {liveKey,restoreLiveWar,mergeLiveWar,liveMissing,getLiveWar,putLiveWar,key,warKey,project,reusable,mergeNews,getWar,putWar,getNews,putNews,historyIndex,recoverHistory,getHistory,restorePages,getIntelHistory,putIntelHistory,mergeIntelHistory,getBalance,putBalance};
 })();
 if(typeof module!=="undefined")module.exports=tornFactionDataCache;

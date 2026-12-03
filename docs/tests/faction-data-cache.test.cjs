@@ -26,3 +26,31 @@ assert.equal(C.mergeNews(merged,rows,at+1).rows.length,2300);
 assert.equal(C.mergeNews(merged,[{...rows[0],text:"changed"}],at+2).rows.length,2301);
 assert.ok(!JSON.stringify(merged).includes("secret"));
 console.log("Archive scope, freshness, projection and cumulative news passed.");
+
+// Durable live attack evidence is independent of payout windows.
+const w={id:12,start:100,opponent:3,end:null},page=(rows=[])=>({rows,split:[]});
+const attack={id:7,ended:150,is_ranked_war:true,result:"Attacked",respect_gain:5,attacker:{id:9,name:"A",faction:{id:2}},defender:{id:10,faction:{id:3}},secret:"omit"};
+const live=C.mergeLiveWar(null,w,j,page([attack]),at);
+assert.equal(live.rows.length,1);assert.equal(live.done.length,1);
+assert.ok(!JSON.stringify(live).includes("secret"));
+assert.notEqual(C.liveKey(s,w),C.liveKey({...s,owner:4},w));
+assert.notEqual(C.liveKey(s,w),C.liveKey(s,{...w,id:13}));
+assert.notEqual(C.liveKey(s,w),C.warKey(s,j));
+assert.deepEqual(C.restoreLiveWar(JSON.parse(JSON.stringify(live)),w,at),live);
+const newer=C.mergeLiveWar(live,w,{...j,from:140,to:250},page([{...attack,attacker:null,respect_gain:null},{...attack,id:8,ended:240}]),at+1);
+assert.equal(newer.rows.length,2);assert.equal(newer.rows[0].attacker.id,9);assert.equal(newer.rows[0].respect_gain,5);
+assert.deepEqual(newer.done,[{kind:"attacks",from:100,to:250}]);
+const empty=C.mergeLiveWar(newer,w,{...j,from:140,to:250},page(),at+2);
+assert.equal(empty.rows.length,2);
+assert.deepEqual(C.liveMissing(w,empty.done,300),[{from:251,to:300}]);
+assert.deepEqual(C.liveMissing(w,[{from:110,to:120},{from:140,to:180}],200),[{from:100,to:109},{from:121,to:139},{from:181,to:200}]);
+assert.equal(C.restoreLiveWar(live,{...w,id:13},at),null);
+assert.equal(C.restoreLiveWar(live,w,at-1),null);
+assert.throws(()=>C.mergeLiveWar(live,w,j,{rows:[],split:[j]},at),/Unvalidated/);
+assert.equal(C.restoreLiveWar(newer,{...w,end:200},at+2).rows.length,1);
+
+const late=C.mergeLiveWar(newer,w,j,page([{...attack,respect_gain:1}]),at);
+assert.equal(late.rows.length,2);
+assert.equal(late.rows[0].respect_gain,5);
+assert.equal(late.at,at+1);
+assert.deepEqual(C.restoreLiveWar(newer,{...w,end:200},at+2).done,[{kind:"attacks",from:100,to:200}]);
