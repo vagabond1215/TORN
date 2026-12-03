@@ -2,6 +2,7 @@
 const tornWarIntelligenceUi=(()=>{
  const M=tornWarIntelligence,esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
  const num=x=>typeof x==="number"&&Number.isFinite(x)?x.toLocaleString("en-US",{maximumFractionDigits:1}):"Unknown";
+ const respect=x=>typeof x==="number"&&Number.isFinite(x)?x.toLocaleString("en-US",{maximumFractionDigits:2}):"—";
  const date=x=>Number.isSafeInteger(x)&&x>0&&x<8640000000000?new Date(x*1000).toISOString().slice(0,16).replace("T"," ")+" TCT":"Unknown";
  const age=x=>x?date(Math.floor(x/1000)):"Unknown";
  let scope=null,epoch=0,selected=null,archive=[],loading=false,loaded=false,archiveError=false,lastMarkup=null,archiveSavedStamp=null,newsRows=[];
@@ -112,15 +113,28 @@ const tornWarIntelligenceUi=(()=>{
   const p=v.coverage.total?Math.floor(100*v.coverage.covered/v.coverage.total):0;
   return (l.active?"Active collection · ":"Standard collection · ")+"Observed attack windows: "+p+"% of elapsed war · Last read "+age(l.at)+(l.jobs.length?" · Backfill in progress":"")+(l.notice?" · "+l.notice:"")+(v.unattributed?" · "+v.unattributed+" unattributed record(s)":"")+". Counts are provisional; delayed or hidden attack records may be missing.";
  }
+ function liveReconciliation(v,w,our,enemy){
+  const line=(label,a,b)=>'<tr><th scope="row">'+esc(label)+'</th><td>'+esc(a)+'</td><td>'+esc(b)+'</td></tr>';
+  const a=v.totals.own,b=v.totals.opponent,q=v.totals.unknown;
+  const pair=(label,fn)=>line(label,fn(a,w.ourScore),fn(b,w.theirScore));
+  const hits=x=>v.known?num(x):"—";
+  const r=(x,missing)=>v.known?respect(x)+(missing?" + unknown":""):"—";
+  const scoreGap=(t,score)=>v.known&&v.cutoff!==null&&Number.isFinite(score)&&!t.scoreMissing?respect(score-t.scoreRespect):"—";
+  return '<div class="faction-table-scroll"><table class="faction-table war-live-member-table" aria-label="Attack log reconciliation"><thead><tr><th>Attack log reconciliation</th><th>'+esc(our)+'</th><th>'+esc(enemy)+'</th></tr></thead><tbody>'+
+   pair("Total logged hits",t=>hits(t.hits))+pair("Attributed hits",t=>hits(t.attributedHits))+pair("Unattributed hits",t=>hits(t.hits-t.attributedHits))+
+   pair("Total logged respect",t=>r(t.respect,t.respectMissing))+pair("Attributed respect",t=>r(t.attributedRespect,t.attributedRespectMissing))+pair("Unattributed respect",t=>r(t.respect-t.attributedRespect,t.respectMissing-t.attributedRespectMissing))+
+   pair("Torn reported war score",(t,score)=>num(score))+pair("Logged respect at score time",t=>v.cutoff!==null?r(t.scoreRespect,t.scoreMissing):"—")+pair("Score minus logged respect",scoreGap)+
+   '</tbody></table></div><p class="war-intel-note">Official live total hits: unavailable from the ranked-war API. Logged hit counts are observed totals, not a completeness guarantee. Score comparison uses records ended by '+esc(v.cutoff===null?"the unavailable score observation":date(v.cutoff))+'; rounding, score timing, unassigned attacks or differing score rules can cause a gap.'+(v.known&&q.attempts?' Faction unknown: '+esc(num(q.hits))+' hits · '+esc(r(q.respect,q.respectMissing))+' respect · '+esc(num(q.attempts))+' attempts (excluded from both factions).':"")+'</p>';
+ }
  function liveMemberTable(v,side,label){
-  const rows=v.members.filter(r=>r.side===side),keys=["hits","leave","mug","hospitalize","assist","loss","stalemate","escape","timeout","other","attempts"];
+  const rows=v.members.filter(r=>r.side===side),keys=["hits","leave","mug","hospitalize","assist","loss","stalemate","escape","timeout","other","attempts","respect"];
   if(!rows.length)return '<h3>'+esc(label)+'</h3><p>No member observations available yet.</p>';
-  return '<h3>'+esc(label)+'</h3><div class="faction-table-scroll war-live-member-scroll"><table class="faction-table war-live-member-table"><thead><tr><th>Member</th><th>Hits</th><th>Leave</th><th>Mug</th><th>Hosp</th><th>Assist</th><th>Loss</th><th>Stale</th><th>Escape</th><th>Timeout</th><th>Other</th><th>Attempts</th></tr></thead><tbody>'+rows.map(r=>'<tr><td><a href="https://www.torn.com/profiles.php?XID='+r.id+'" target="_blank" rel="noopener noreferrer">'+esc(r.name)+'</a></td>'+keys.map(k=>'<td>'+esc(r.attempts||v.known&&v.coverage.covered===v.coverage.total?num(r[k]):"—")+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>';
+  return '<h3>'+esc(label)+'</h3><div class="faction-table-scroll war-live-member-scroll"><table class="faction-table war-live-member-table"><thead><tr><th>Member</th><th>Hits</th><th>Leave</th><th>Mug</th><th>Hosp</th><th>Assist</th><th>Loss</th><th>Stale</th><th>Escape</th><th>Timeout</th><th>Other</th><th>Attempts</th><th>Respect</th></tr></thead><tbody>'+rows.map(r=>'<tr><td><a href="https://www.torn.com/profiles.php?XID='+r.id+'" target="_blank" rel="noopener noreferrer">'+esc(r.name)+'</a></td>'+keys.map(k=>'<td>'+esc(r.attempts||v.known&&v.coverage.covered===v.coverage.total?k==="respect"?respect(r.respect)+(r.respectMissing?" + unknown":""):num(r[k]):"—")+'</td>').join("")+'</tr>').join("")+'</tbody><tfoot><tr><th scope="row">Attributed total</th>'+keys.map(k=>'<td><strong>'+esc(v.known?k==="respect"?respect(v.totals[side].attributedRespect)+(v.totals[side].attributedRespectMissing?" + unknown":""):num(rows.reduce((n,r)=>n+r[k],0)):"—")+'</strong></td>').join("")+'</tr></tfoot></table></div>';
  }
  function livePanel(s,w,now,their,our,enemy){
   const c=combatFor(s,w),l=c.live,v=liveSummary(s,w,now,their);
   if(!l||!v)return "";
-  return '<section class="panel"><div class="panel-heading"><h2>Live war hits · member contributions</h2></div><div class="panel-content"><p class="war-intel-note" role="status">'+esc(liveNotice(l,v,now))+'</p><div class="war-live-controls"><button type="button" class="button secondary war-live-toggle" data-war-intel-active aria-pressed="'+(l.active?"true":"false")+'" '+(!l.active&&!M.liveEligible(w,now)?"disabled":"")+'>Active collection: '+(l.active?"ON":"OFF")+'</button><button type="button" class="button secondary" data-war-intel-live '+(l.busy?'disabled':'')+'>Refresh live hits</button></div><p class="war-intel-note">Hits = leave + mug + hospitalize. Attempts include assists, losses, stalemates, escapes, timeouts and other outcomes. — means no observation in incomplete coverage. Sorted by hits, then attempts.</p>'+liveMemberTable(v,"own",our)+liveMemberTable(v,"opponent",enemy)+'</div></section>';
+  return '<section class="panel"><div class="panel-heading"><h2>Live war hits · member contributions</h2></div><div class="panel-content"><p class="war-intel-note" role="status">'+esc(liveNotice(l,v,now))+'</p><div class="war-live-controls"><button type="button" class="button secondary war-live-toggle" data-war-intel-active aria-pressed="'+(l.active?"true":"false")+'" '+(!l.active&&!M.liveEligible(w,now)?"disabled":"")+'>Active collection: '+(l.active?"ON":"OFF")+'</button><button type="button" class="button secondary" data-war-intel-live '+(l.busy?'disabled':'')+'>Refresh live hits</button></div>'+liveReconciliation(v,w,our,enemy)+'<p class="war-intel-note">Hits = leave + mug + hospitalize. Attempts include assists, losses, stalemates, escapes, timeouts and other outcomes. — means no observation in incomplete coverage. Sorted by hits, then attempts.</p>'+liveMemberTable(v,"own",our)+liveMemberTable(v,"opponent",enemy)+'</div></section>';
  }
  function combatMarkup(s,w,now){
   const c=combatFor(s,w),S=tornWarSettlement;

@@ -80,3 +80,28 @@ assert.equal(M.liveEligible({...active,start:sec+1},now),false);assert.equal(M.l
 assert.deepEqual(M.liveWindows(100,1000),[{kind:"attacks",from:101,to:1000},{kind:"attacks",from:100,to:100}]);
 assert.equal(M.liveAttackSummary(active,2,[ar(1,"Attacked"),ar(1,"Mugged")],done,{},now).own,0);
 assert.equal(M.liveAttackSummary(active,2,[ar(1,"Attacked"),ar(1,"Mugged")],done,{},now).unattributed,1);
+
+// Reconciliation distinguishes total logged vs individually attributed and score time.
+const recon=M.liveAttackSummary({...active,at:now-5000},2,[
+ ar(101,"Attacked",10,2,3,{respect_gain:3.25,ended:sec-20}),
+ ar(102,"Assist",10,2,3,{respect_gain:1.5,ended:sec-10}),
+ ar(103,"Hospitalized",null,2,3,{respect_gain:4,ended:sec-8}),
+ ar(104,"Mugged",20,3,2,{respect_gain:2.25,ended:sec-1}),
+ ar(105,"Hospitalized",null,null,2,{attacker:null,respect_gain:6}),
+ ar(106,"Lost",10,2,3,{respect_gain:0}),
+ ar(107,"Mugged",20,3,2,{respect_gain:null}),
+ ar(101,"Attacked",10,2,3,{respect_gain:3.25,ended:sec-20})
+],done,{},now);
+assert.equal(recon.totals.own.hits,2);
+assert.equal(recon.totals.own.attributedHits,1);
+assert.equal(recon.totals.own.respect,8.75);
+assert.equal(recon.totals.own.attributedRespect,4.75);
+assert.equal(recon.totals.own.scoreRespect,8.75);
+assert.equal(recon.totals.opponent.respect,2.25);
+assert.equal(recon.totals.opponent.scoreRespect,0);
+assert.equal(recon.totals.opponent.scoreMissing,1);
+assert.equal(recon.totals.unknown.hits,1);
+assert.equal(recon.totals.unknown.respect,6);
+assert.equal(recon.members.find(x=>x.id===10).respect,4.75);
+assert.equal(recon.cutoff,sec-5);
+assert.equal(M.liveAttackSummary(active,2,[],[],{},now).known,false);
