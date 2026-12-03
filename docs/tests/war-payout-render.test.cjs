@@ -68,7 +68,16 @@ assert.ok(player.includes("$1,071,739.13")&&player.includes("$1,972,000,000")&&p
 assert.ok(!f.includes("Player cut")&&!player.includes("Faction cut"));
 
 assert.ok(markup.includes("Custom account"));
-assert.ok(markup.includes("General-funded"));
+const allocations=markup.slice(markup.indexOf('<h3>Faction allocations</h3>'),markup.indexOf('data-war-budget-set'));
+assert.ok(allocations.includes('<tbody><tr><td>General</td>'));
+assert.ok(allocations.includes('data-war-general-remaining'));
+assert.ok(allocations.includes("Auto (remaining)"));
+assert.ok(!allocations.includes("General-funded"));
+assert.ok(!allocations.includes("<td>Xanax</td>"));
+assert.ok(!allocations.includes("Allocated to accounts"));
+assert.ok(!allocations.includes("General Funds (remaining)"));
+assert.ok(!allocations.includes("data-war-allocation-summary"));
+assert.ok(allocations.indexOf("<td>General</td>")<allocations.indexOf("<td>Armory</td>"));
 assert.ok(markup.includes("Set allocations"));
 assert.ok(markup.includes('data-war-budget-mode="0:percent"'));
 assert.ok(markup.includes('data-war-budget="0:value"'));
