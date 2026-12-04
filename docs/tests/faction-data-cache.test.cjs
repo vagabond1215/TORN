@@ -54,3 +54,28 @@ assert.equal(late.rows.length,2);
 assert.equal(late.rows[0].respect_gain,5);
 assert.equal(late.at,at+1);
 assert.deepEqual(C.restoreLiveWar(newer,{...w,end:200},at+2).done,[{kind:"attacks",from:100,to:200}]);
+
+// A secondary checkpoint never replaces newer attack evidence or loses covered windows.
+const both=C.combineLiveWar(live,newer,w,at+2);
+assert.equal(both.rows.length,2);
+assert.equal(both.rows[0].respect_gain,5);
+assert.deepEqual(both.done,newer.done);
+assert.deepEqual(C.combineLiveWar(null,live,w,at),live);
+assert.equal(C.combineLiveWar(null,null,w,at),null);
+assert.notEqual(C.liveBackupKey(s,w),C.liveBackupKey({...s,owner:4},w));
+assert.notEqual(C.liveBackupKey(s,w),C.liveBackupKey(s,{...w,id:13}));
+
+// Run the actual asynchronous fallback across independent module instances sharing browser storage.
+(async()=>{
+ const fs=require("node:fs"),vm=require("node:vm"),path=require("node:path");
+ const code=fs.readFileSync(path.join(__dirname,"../faction-data-cache.js"),"utf8");
+ const values=new Map(),localStorage={getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,v)};
+ const instance=()=>{const context=vm.createContext({localStorage});vm.runInContext(code,context);return vm.runInContext("tornFactionDataCache",context);};
+ const scope={owner:1,faction:2},war={id:12,start:100,opponent:3,end:null},job={kind:"attacks",from:100,to:200};
+ const p={rows:[{id:7,ended:150,is_ranked_war:true,result:"Attacked",respect_gain:5,attacker:{id:9,faction:{id:2}},defender:{id:10,faction:{id:3}}}],split:[]};
+ const first=await instance().putLiveWar(scope,war,job,p,1000000);assert.equal(first.storage,"backup");
+ const restored=await instance().getLiveWar(scope,war,1000001);assert.equal(restored.rows.length,1);assert.equal(restored.rows[0].respect_gain,5);assert.equal(restored.storage,"backup");assert.equal(JSON.stringify(restored.done),JSON.stringify([job]));
+ const updated=await instance().putLiveWar(scope,war,{...job,from:201,to:250},{rows:[],split:[]},1000002);assert.equal(updated.rows.length,1);
+ assert.equal(JSON.stringify((await instance().getLiveWar(scope,war,1000003)).done),JSON.stringify([{kind:"attacks",from:100,to:250}]));
+ console.log("Independent module reload with storage fallback passed.");
+})().catch(e=>{console.error(e);process.exitCode=1;});

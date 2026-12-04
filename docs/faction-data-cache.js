@@ -167,8 +167,45 @@ const tornFactionDataCache=(()=>{
   if(cursor<=to)missing.push({from:cursor,to});
   return missing;
  }
- async function getLiveWar(s,w,at=Date.now()){return restoreLiveWar(await read(liveKey(s,w)),w,at);}
- async function putLiveWar(s,w,j,p,at=Date.now()){return update(liveKey(s,w),old=>mergeLiveWar(old,w,j,p,at));}
- return {liveKey,restoreLiveWar,mergeLiveWar,liveMissing,getLiveWar,putLiveWar,key,warKey,project,reusable,mergeNews,getWar,putWar,getNews,putNews,historyIndex,recoverHistory,getHistory,restorePages,getIntelHistory,putIntelHistory,mergeIntelHistory,getBalance,putBalance};
+ // Small independent fallback for live observations only. Never use as access evidence.
+ const liveBackupKey=(s,w)=>"torn-guide:live-war-backup:v1:"+liveKey(s,w);
+ function readLiveBackup(s,w){try{return JSON.parse(localStorage.getItem(liveBackupKey(s,w))??"null");}catch{return null;}}
+ function writeLiveBackup(s,w,record){try{localStorage.setItem(liveBackupKey(s,w),JSON.stringify(record));return true;}catch{return false;}}
+ function combineLiveWar(a,b,w,at=Date.now()){
+  const records=[a,b].filter(Boolean).map(r=>restoreLiveWar(r,w,at)).filter(Boolean).sort((x,y)=>x.at-y.at);
+  if(!records.length)return null;
+  const rows=new Map(),done=[];
+  for(const r of records){
+   for(const x of r.rows){const k=String(x.id),before=rows.get(k);if(!before||before.observedAt<=x.observedAt)rows.set(k,x);}
+   done.push(...r.done);
+  }
+  done.sort((x,y)=>x.from-y.from||x.to-y.to);const compact=[];
+  for(const x of done){const last=compact.at(-1);if(last&&x.from<=last.to+1)last.to=Math.max(last.to,x.to);else compact.push({...x});}
+  return {...records.at(-1),rows:[...rows.values()],done:compact};
+ }
+ async function getLiveWar(s,w,at){
+  const k=liveKey(s,w),backup=readLiveBackup(s,w);let primary=null,failed=false;
+  try{primary=await read(k);}catch{failed=true;}
+  // Evaluate the clock after the async read: a concurrent tab can have saved during it.
+  const now=at??Date.now(),record=combineLiveWar(primary,backup,w,now);
+  if(!record&&(primary||backup))throw Error("Saved live attack archive could not be validated.");
+  if(!record&&failed)throw Error("Browser archive unavailable.");
+  if(record&&failed)return {...record,storage:"backup"};
+  return record?{...record,storage:primary?"indexeddb":"backup"}:null;
+ }
+ async function putLiveWar(s,w,j,p,at=Date.now()){
+  const k=liveKey(s,w),backup=readLiveBackup(s,w);
+  try{
+   const record=await update(k,old=>mergeLiveWar(combineLiveWar(old,backup,w,Math.max(at,old?.at??0,backup?.at??0)),w,j,p,at));
+   // Redundant checkpoint protects against unsupported/cleared IndexedDB. No pruning if quota is exceeded.
+   writeLiveBackup(s,w,record);
+   return {...record,storage:"indexeddb"};
+  }catch(error){
+   const record=mergeLiveWar(backup,w,j,p,at);
+   if(!writeLiveBackup(s,w,record))throw error;
+   return {...record,storage:"backup"};
+  }
+ }
+ return {liveKey,liveBackupKey,combineLiveWar,restoreLiveWar,mergeLiveWar,liveMissing,getLiveWar,putLiveWar,key,warKey,project,reusable,mergeNews,getWar,putWar,getNews,putNews,historyIndex,recoverHistory,getHistory,restorePages,getIntelHistory,putIntelHistory,mergeIntelHistory,getBalance,putBalance};
 })();
 if(typeof module!=="undefined")module.exports=tornFactionDataCache;

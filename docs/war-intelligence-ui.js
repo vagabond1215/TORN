@@ -55,11 +55,12 @@ const tornWarIntelligenceUi=(()=>{
   const token=++combatEpoch,entry={key:k,loading:true,error:false,war:null,pages:null};
   combat=entry;
   if(w.end===null){
-   const l=entry.live={jobs:[],done:[],rows:new Map(),planned:null,at:0,next:0,busy:false,restoring:true,storageError:false,unsaved:[],error:"",notice:"",force:false,active:false,war:w};
+   const l=entry.live={jobs:[],done:[],rows:new Map(),planned:null,at:0,next:0,busy:false,restoring:true,storageError:false,savedCount:null,savedAt:0,storage:null,restoredCount:null,unsaved:[],error:"",notice:"",force:false,active:false,war:w};
    entry.loading=false;
    Promise.resolve().then(()=>tornFactionDataCache.getLiveWar(s,w)).then(saved=>{
-    if(!access()||token!==combatEpoch||combat!==entry||!saved)return;
-    l.done=saved.done;l.rows=new Map(saved.rows.map(x=>[String(x.id),x]));l.at=saved.at;
+    if(!access()||token!==combatEpoch||combat!==entry)return;
+    if(!saved){l.restoredCount=0;return;}
+    l.done=saved.done;l.rows=new Map(saved.rows.map(x=>[String(x.id),x]));l.at=saved.at;l.savedCount=saved.rows.length;l.restoredCount=saved.rows.length;l.savedAt=saved.at;l.storage=saved.storage;
    }).catch(()=>{if(token===combatEpoch)l.storageError=true;}).finally(()=>{if(token===combatEpoch&&combat===entry){l.restoring=false;if(location.hash==="#war")tick();}});
    return entry;
   }
@@ -111,7 +112,7 @@ const tornWarIntelligenceUi=(()=>{
     let saved=null;
     l.unsaved.push({j,p,at});
     try{
-     while(l.unsaved.length){const pending=l.unsaved[0];saved=await tornFactionDataCache.putLiveWar(s,w,pending.j,pending.p,pending.at);l.unsaved.shift();}
+     while(l.unsaved.length){const pending=l.unsaved[0];saved=await tornFactionDataCache.putLiveWar(s,w,pending.j,pending.p,pending.at);l.unsaved.shift();l.savedCount=saved.rows.length;l.savedAt=saved.at;l.storage=saved.storage;}
      l.storageError=false;
     }catch{l.storageError=true;}
     if(!still())return;
@@ -135,6 +136,12 @@ const tornWarIntelligenceUi=(()=>{
  function liveSummary(s,w,now,their){
   const l=combatFor(s,w).live;
   return l?M.liveAttackSummary(w,s.faction,[...l.rows.values()],l.done,{own:s.rows,opponent:their?.rows},now):null;
+ }
+ function liveStorageNotice(l){
+  if(l.restoring)return "Checking local archive…";
+  if(l.storageError)return "Archive read or write failed; some observations may only exist in this session. Do not reload until saved.";
+  const restored=l.restoredCount===null?"Archive restore not verified":l.restoredCount===0?"No prior archive found":num(l.restoredCount)+" records restored";
+  return restored+(l.savedCount===null?" · No saved checkpoint yet":" · "+num(l.savedCount)+" records saved · "+age(l.savedAt)+" · "+(l.storage==="backup"?"localStorage fallback":"IndexedDB"));
  }
  function liveNotice(l,v,now){
   if(l.restoring)return "Restoring saved attack log…";
@@ -165,7 +172,7 @@ const tornWarIntelligenceUi=(()=>{
  function livePanel(s,w,now,their,our,enemy){
   const c=combatFor(s,w),l=c.live,v=liveSummary(s,w,now,their);
   if(!l||!v)return "";
-  return '<section class="panel"><div class="panel-heading"><h2>Live war hits · member contributions</h2></div><div class="panel-content"><p class="war-intel-note" role="status">'+esc(liveNotice(l,v,now)+(l.storageError?" Browser archive unavailable or a write failed; some observations may only be in this session.":""))+'</p><div class="war-live-controls"><button type="button" class="button secondary war-live-toggle" data-war-intel-active aria-pressed="'+(l.active?"true":"false")+'" '+(!l.active&&!M.liveEligible(w,now)?"disabled":"")+'>Active collection: '+(l.active?"ON":"OFF")+'</button><button type="button" class="button secondary" data-war-intel-live '+(l.busy?'disabled':'')+'>Refresh live hits</button></div>'+liveReconciliation(v,w,our,enemy)+'<p class="war-intel-note">Hits = leave + mug + hospitalize. Attempts include assists, losses, stalemates, escapes, timeouts and other outcomes. — means no observation in incomplete coverage. Sorted by hits, then attempts.</p>'+liveMemberTable(v,"own",our)+liveMemberTable(v,"opponent",enemy)+'</div></section>';
+  return '<section class="panel"><div class="panel-heading"><h2>Live war hits · member contributions</h2></div><div class="panel-content"><p class="war-intel-note" role="status">'+esc(liveNotice(l,v,now))+'</p><p class="war-intel-note" data-war-live-storage role="status">'+esc(liveStorageNotice(l))+'</p><div class="war-live-controls"><button type="button" class="button secondary war-live-toggle" data-war-intel-active aria-pressed="'+(l.active?"true":"false")+'" '+(!l.active&&!M.liveEligible(w,now)?"disabled":"")+'>Active collection: '+(l.active?"ON":"OFF")+'</button><button type="button" class="button secondary" data-war-intel-live '+(l.busy?'disabled':'')+'>Refresh live hits</button></div>'+liveReconciliation(v,w,our,enemy)+'<p class="war-intel-note">Hits = leave + mug + hospitalize. Attempts include assists, losses, stalemates, escapes, timeouts and other outcomes. — means no observation in incomplete coverage. Sorted by hits, then attempts.</p>'+liveMemberTable(v,"own",our)+liveMemberTable(v,"opponent",enemy)+'</div></section>';
  }
  function archivedLivePanel(s,w,now,our,enemy){
   const c=combatFor(s,w),saved=c.liveArchive;if(!saved)return c.liveArchiveError?'<p class="war-intel-note">Retained live attack archive unavailable.</p>':"";
