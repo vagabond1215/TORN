@@ -67,7 +67,7 @@ const ar=(id,result,attacker=10,af=2,df=3,extra={})=>({id,ended:sec-10,is_ranked
 const attacks=[ar(1,"Attacked"),ar(2,"Mugged"),ar(3,"Hospitalized"),ar(4,"Assist"),ar(5,"Lost"),ar(6,"Stalemate"),ar(7,"Escape"),ar(8,"Timeout"),ar(9,"Interrupted"),ar(10,"Hospitalized",20,3,2),ar(11,"Mugged",20,3,2),ar(12,"Assist",20,3,2),ar(13,"Attacked",10,2,4),ar(14,"Attacked",10,2,3,{is_ranked_war:false}),ar(15,"Attacked",10,2,3,{ended:sec-601}),ar(16,"Mugged",null,3,2),ar(17,"Attacked",10,2,3,{is_interrupted:true}),ar(1,"Attacked")];
 const done=[{from:sec-600,to:sec-300},{from:sec-400,to:sec-100}];
 const summary=M.liveAttackSummary(active,2,attacks,done,{own:[{id:10,name:"Member 10"},{id:11,name:"Idle"}],opponent:[{id:20,name:"Member 20"}]},now);
-assert.equal(summary.own,3);assert.equal(summary.opponent,2);assert.equal(summary.unattributed,1);
+assert.equal(summary.own,3);assert.equal(summary.opponent,3);assert.equal(summary.unattributed,1);
 const member=summary.members.find(r=>r.id===10);
 assert.deepEqual([member.leave,member.mug,member.hospitalize,member.assist,member.loss,member.stalemate,member.escape,member.timeout,member.other,member.attempts],[1,1,1,1,1,1,1,1,2,10]);
 assert.equal(summary.members.find(r=>r.id===11).hits,0);
@@ -97,11 +97,33 @@ assert.equal(recon.totals.own.attributedHits,1);
 assert.equal(recon.totals.own.respect,8.75);
 assert.equal(recon.totals.own.attributedRespect,4.75);
 assert.equal(recon.totals.own.scoreRespect,8.75);
-assert.equal(recon.totals.opponent.respect,2.25);
-assert.equal(recon.totals.opponent.scoreRespect,0);
+assert.equal(recon.totals.opponent.respect,8.25);
+assert.equal(recon.totals.opponent.scoreRespect,6);
 assert.equal(recon.totals.opponent.scoreMissing,1);
-assert.equal(recon.totals.unknown.hits,1);
-assert.equal(recon.totals.unknown.respect,6);
+assert.equal(recon.totals.unknown.hits,0);
+assert.equal(recon.totals.unknown.respect,0);
+assert.equal(recon.totals.opponent.inferredHits,1);
+assert.equal(recon.totals.opponent.inferredRespect,6);
+assert.equal(recon.totals.opponent.attributedHits,2);
+assert.equal(recon.opponent,3);
 assert.equal(recon.members.find(x=>x.id===10).respect,4.75);
 assert.equal(recon.cutoff,sec-5);
 assert.equal(M.liveAttackSummary(active,2,[],[],{},now).known,false);
+
+const stealth=M.liveAttackSummary(active,2,[
+ ar(201,"Mugged",null,null,2,{attacker:null,respect_gain:5}),
+ ar(202,"Mugged",null,null,2,{attacker:null,respect_gain:8,is_ranked_war:false}),
+ ar(203,"Mugged",null,4,2,{respect_gain:9}),
+ ar(204,"Mugged",null,null,3,{attacker:null,respect_gain:10}),
+ ar(205,"Mugged",null,null,2,{attacker:null,respect_gain:7,ended:sec-601}),
+ ar(206,"Lost",null,null,2,{attacker:null,respect_gain:0}),
+ ar(207,"Mugged",33,null,2,{respect_gain:4})
+],done,{},now);
+assert.equal(stealth.opponent,1);
+assert.equal(stealth.totals.opponent.inferredHits,1);
+assert.equal(stealth.totals.opponent.inferredRespect,5);
+assert.equal(stealth.totals.opponent.attributedHits,0);
+assert.equal(stealth.totals.opponent.attempts,2);
+assert.equal(stealth.members.length,0);
+assert.equal(stealth.totals.unknown.hits,2);
+assert.equal(stealth.totals.own.hits,0);

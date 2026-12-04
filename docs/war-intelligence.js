@@ -141,7 +141,7 @@ const tornWarIntelligence=(()=>{
   const end=Math.floor(now/1000),coverage=liveCoverage(w.start,end,done),known=done.length>0;
   const empty=(id,name,side)=>({id,name,side,leave:0,mug:0,hospitalize:0,assist:0,loss:0,stalemate:0,escape:0,timeout:0,other:0,hits:0,attempts:0,respect:0,respectMissing:0});
   const members=new Map(),seen=new Map(),conflicts=new Set();let unattributed=0;
-  const aggregate=()=>({hits:0,attempts:0,respect:0,respectMissing:0,scoreRespect:0,scoreMissing:0,attributedHits:0,attributedRespect:0,attributedRespectMissing:0});
+  const aggregate=()=>({hits:0,attempts:0,respect:0,respectMissing:0,scoreRespect:0,scoreMissing:0,attributedHits:0,attributedRespect:0,attributedRespectMissing:0,inferredHits:0,inferredRespect:0,inferredRespectMissing:0});
   const totals={own:aggregate(),opponent:aggregate(),unknown:aggregate()};
   const cutoff=Number.isSafeInteger(w.at)&&w.at>=w.start*1000&&w.at<=now?Math.floor(w.at/1000):null;
   const addRespect=(r,value,missing="respectMissing",field="respect")=>{if(typeof value==="number"&&Number.isFinite(value)&&value>=0)r[field]+=value;else r[missing]++;};
@@ -158,7 +158,10 @@ const tornWarIntelligence=(()=>{
   for(const [k,{x}] of seen){
    if(conflicts.has(k)){unattributed++;continue;}
    const a=x.attacker,d=x.defender,af=a?.faction?.id,df=d?.faction?.id;
-   const side=af===faction&&df===w.opponent?"own":af===w.opponent&&df===faction?"opponent":null;
+   // Incoming ranked attacks on our verified faction with a concealed attacker belong
+   // to the opponent in this selected ranked-war window, not to an invented member.
+   const inferred=!id(a?.id)&&!id(af)&&df===faction;
+   const side=af===faction&&df===w.opponent?"own":af===w.opponent&&df===faction||inferred?"opponent":null;
    const ambiguous=!side&&(af===faction||af===w.opponent||df===faction||df===w.opponent)&&(!af||!df);
    if(!side&&!ambiguous)continue;
    const field=x.is_interrupted===true?"other":Object.hasOwn(fields,x.result)?fields[x.result]:"other";
@@ -166,6 +169,7 @@ const tornWarIntelligence=(()=>{
    const t=totals[side??"unknown"];
    t.attempts++;if(hit)t.hits++;
    addRespect(t,x.respect_gain);
+   if(inferred){if(hit)t.inferredHits++;addRespect(t,x.respect_gain,"inferredRespectMissing","inferredRespect");}
    if(cutoff!==null&&x.ended<=cutoff)addRespect(t,x.respect_gain,"scoreMissing","scoreRespect");
    if(!side||!id(a?.id)){unattributed++;continue;}
    const key=side+":"+a.id,r=members.get(key)??empty(a.id,name(a.name,a.id),side);
@@ -175,7 +179,7 @@ const tornWarIntelligence=(()=>{
    members.set(key,r);
   }
   const list=[...members.values()].sort((a,b)=>b.hits-a.hits||b.attempts-a.attempts||a.name.localeCompare(b.name)||a.id-b.id);
-  const sum=side=>known?list.filter(r=>r.side===side).reduce((n,r)=>n+r.hits,0):null;
+  const sum=side=>known?totals[side].hits:null;
   return {own:sum("own"),opponent:sum("opponent"),members:list,coverage,unattributed,known,totals,cutoff};
  }
  function parseJob(j,payload,at,historyModel){
