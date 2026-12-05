@@ -1099,9 +1099,9 @@ const tornTrainSequence=(()=>{
   }
   // Comparison-only terminal training. Roll back the attempted template,
   // then use only natural Energy and permitted Xanax + training.
-  function optimizePartialCycle(checkpoint,engine,offset,prefix,budget,{priceOf,blockDrugs=false,allowXanax}={}){
+  function optimizePartialCycle(checkpoint,engine,offset,prefix,budget,{priceOf,blockDrugs=false,allowXanax,terminal=false}={}){
     const v=engine.state,limit=engine.limit,id=checkpoint.id;
-    if(!prefix||!engine.cutoff||!Number.isFinite(limit))return unfinishedCycle(checkpoint,engine,offset);
+    if(!prefix||(!terminal&&!engine.cutoff)||!Number.isFinite(limit))return unfinishedCycle(checkpoint,engine,offset);
     engine.restore(prefix);
     if(v.time>=limit||!engine.canTrain)return null;
     const allowed=!blockDrugs&&id!=="natural"&&(allowXanax??(steps[id]??[]).some(x=>x.type==="xanax"));
@@ -1176,7 +1176,7 @@ const tornTrainSequence=(()=>{
     const data=engine.finish(list,{tail:false});
     return {...data,elapsed:v.time,offset,completed,segments,partialSegment,series:data.series.map(point=>({...point,h:point.h+offset/3600}))};
   }
-  function mixedProjection(sequence,end,{fill=false,actionsFor=id=>steps[id],respectOffset=true,allowPartialDvd=false,refillUsedToday=false,skipUsedRefill=false,matchTemplateStart=false,repeatLast=false,partialBudget=null,partialOptions={},fullCyclesOnly=false,requireDrugClear=false,warXanaxSeconds=28800,reserveRefillFromDay=null}={}){
+  function mixedProjection(sequence,end,{fill=false,actionsFor=id=>steps[id],respectOffset=true,allowPartialDvd=false,refillUsedToday=false,skipUsedRefill=false,matchTemplateStart=false,repeatLast=false,partialBudget=null,partialOptions={},fullCyclesOnly=false,requireDrugClear=false,warXanaxSeconds=28800,reserveRefillFromDay=null,prefixOnly=false,terminalFiller=false,terminalXanax=false}={}){
     const first=sequence[0],offset=respectOffset?Math.min(end,startingTime[first]??0):0;
     const clockSeconds=Math.round(p.tornClockMin*60)+offset;
     const engine=createEngine({limitSeconds:end-offset,startEnergy:matchTemplateStart?startingEnergy[first]:ctx.comparisonPlanner&&!fullCyclesOnly?"full":"current",allowPartialDvd,skipUsedRefill,requireDrugClear,warXanaxSeconds,reserveRefillFromDay,
@@ -1193,7 +1193,7 @@ const tornTrainSequence=(()=>{
       const prepare=!matchTemplateStart||index>0||startingEnergy[id]==="current";
       const prepared=cycleStart(id,actions,engine,{adaptive:prepare,prepare,livePolicy:!matchTemplateStart||startingEnergy[first]==="current"});
       if(!prepared||!engine.run(prepared,{midnightJump:midnightJumps.has(id)})){
-        if(fullCyclesOnly&&prefix){
+        if((fullCyclesOnly||prefixOnly)&&prefix){
           // Never publish any actions, purchases or wait from an incomplete
           // live cycle. Genuine errors still disqualify the candidate.
           const errors=v.errors.slice();engine.restore(prefix);
@@ -1215,11 +1215,16 @@ const tornTrainSequence=(()=>{
         const tail=cycleCheckpoint(v,offset,id),saved=Number.isFinite(end)?engine.snapshot():null;
         const delay=engine.fullEnergyDelay()||energyRules().minutes*60;
         if(!engine.waitFor(delay,"Full Energy",false)){
-          if(fullCyclesOnly&&saved)engine.restore(saved);
+          if((fullCyclesOnly||prefixOnly)&&saved)engine.restore(saved);
           else partialSegment=optimizePartialCycle(tail,engine,offset,saved,partialBudget,{allowXanax:actions.some(x=>x.type==="xanax"),...partialOptions});
           break;
         }
       }
+    }
+    // Terminal comparison is a separate replay, never a search prefix.
+    if(terminalFiller&&!fullCyclesOnly&&!prefixOnly&&!partialSegment&&segments.length===sequence.length&&!engine.state.errors.length&&engine.state.time<engine.limit){
+      const checkpoint=cycleCheckpoint(engine.state,offset,"filler");
+      partialSegment=optimizePartialCycle(checkpoint,engine,offset,engine.snapshot(),partialBudget,{...partialOptions,allowXanax:terminalXanax,terminal:true});
     }
     const cycleState=engine.finish(sequence.flatMap(actionsFor),{tail:false});
 
@@ -1347,6 +1352,74 @@ const tornTrainSequence=(()=>{
         const seq=[...candidate.sequence,"natural"];
         const filled=mixedProjection(seq,end,{...projection,actionsFor,repeatLast:true});
         if(affordable(filled))consider(filled,seq);
+      }
+    }
+    // Preserve the pairwise result as a baseline, then explore unrestricted
+    // chart mixtures. The calendar's full-cycle-only policy is unchanged.
+    if(!manualMode&&lastOverride<0&&!projection.fullCyclesOnly&&!finishWindow&&ids.length>2&&Number.isFinite(end)){
+      const terminalXanax=ids.some(id=>actionsFor(id).some(a=>a.type==="xanax"));
+      const options={partialBudget:budget,...projection,actionsFor};
+      const maxDepth=Math.min(48,Math.max(...ids.map(id=>completed.get(id)??0),slots,1,minDepth)+5);
+      const maxReads=240,width=8;
+      let reads=0,frontier=[{sequence:[],data:null,cost:0}];
+      const score=x=>x.data.gain;
+      const choose=rows=>{
+        const picked=[],keys=new Set(),take=x=>{const key=x.sequence.join(",");if(!keys.has(key)&&picked.length<width){keys.add(key);picked.push(x);}};
+        const groups=new Map();
+        for(const x of rows){
+          const key=Math.floor(x.data.elapsed/Math.max(3600,end/8))+":"+x.sequence.at(-1);
+          const prev=groups.get(key);if(!prev||score(x)>score(prev))groups.set(key,x);
+        }
+        const diverse=[...groups.values()].sort((a,b)=>score(b)-score(a)||a.cost-b.cost||a.data.elapsed-b.data.elapsed);
+        const efficiency=[...rows].sort((a,b)=>score(b)/Math.max(3600,b.data.elapsed)-score(a)/Math.max(3600,a.data.elapsed)||score(b)-score(a));
+        const early=[...rows].sort((a,b)=>a.data.elapsed-b.data.elapsed||score(b)-score(a));
+        const cheap=[...rows].sort((a,b)=>a.cost-b.cost||score(b)-score(a));
+        for(const x of diverse.slice(0,4))take(x);
+        for(const x of efficiency.slice(0,2))take(x);
+        if(early.length)take(early[0]);if(cheap.length)take(cheap[0]);
+        for(const x of diverse)take(x);
+        return picked;
+      };
+      // Explicitly revisit the incumbent's completed prefixes, even if a
+      // narrow beam would otherwise prune them. Try every permitted successor.
+      // Use the actual completed segment IDs, not the failed terminal attempt.
+      const incumbent=best?.data.segments.map(s=>s.id)??[];
+      if(incumbent.every(id=>ids.includes(id))){
+        for(let n=incumbent.length;n>0&&reads<Math.floor(maxReads/3);n--){
+          const prefix=incumbent.slice(0,n);
+          for(const id of ids){
+            if(reads>=Math.floor(maxReads/3))break;
+            const sequence=[...prefix,id];
+            const data=mixedProjection(sequence,end,{...options,prefixOnly:true});
+            reads++;
+            if(!data.complete||data.errors.length||data.segments.length!==sequence.length||!affordable(data))continue;
+            consider(data,sequence);
+            if(data.elapsed<end){
+              const terminal=mixedProjection(sequence,end,{...options,terminalFiller:true,terminalXanax});
+              if(affordable(terminal))consider(terminal,sequence);
+            }
+          }
+        }
+      }
+      for(let depth=0;depth<maxDepth&&frontier.length&&reads<maxReads;depth++){
+        const next=[];
+        for(const parent of frontier)for(const id of ids){
+          if(reads>=maxReads)break;
+          const sequence=[...parent.sequence,id];
+          // Replay the exact preceding cycles without speculative filler.
+          const data=mixedProjection(sequence,end,{...options,prefixOnly:true});
+          reads++;
+          if(!data.complete||data.errors.length||!affordable(data)||data.segments.length!==sequence.length)continue;
+          if(parent.data&&data.elapsed<=parent.data.elapsed&&data.gain<=parent.data.gain)continue;
+          consider(data,sequence);
+          if(data.elapsed<end)next.push({sequence,data,cost:weeklySpend?weeklySpend(data):data.money??0});
+        }
+        frontier=choose(next);
+        // Filler is a competing terminal outcome, not an extension state.
+        for(const candidate of frontier){
+          const terminal=mixedProjection(candidate.sequence,end,{...options,terminalFiller:true,terminalXanax});
+          if(affordable(terminal))consider(terminal,candidate.sequence);
+        }
       }
     }
     return best;
