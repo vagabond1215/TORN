@@ -510,3 +510,6 @@ User wants similar themed, organized workspaces for underdeveloped pages. Reuse 
 - Other candidate pages: Money (Overview, Cash Flow, Banking, Travel/Trading where data exists), Inventory (categories/gear, valuation, history), Stats (Overview, Training Planner, History), Merits (Progress, Awards, Planning). Review actual content and reuse existing section patterns first. Do not restructure already effective pages merely to match.
 
 Suggested sequence: Jobs native acceptance → Attacking (largest functional gap) → Crime → Racing → Education → review other routes. Each change includes a focused implementation and regression tests; this is a planning backlog, not claims of completed functionality. No extra prototype artifacts required for this roadmap.
+
+### Workspace progress (2026-12-05)
+Jobs implementation committed; inventory masonry fixed. Attacking first workspace implemented (personal API archive, filters and analytics, manual targets, equipment/perks). Native verification and historical gap coverage remain. Next planned page: Crime; then Racing and Education. Do not confuse own personal attacks with faction war records.

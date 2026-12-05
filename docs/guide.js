@@ -255,6 +255,7 @@ function renderTopic(route) {
   if (route === "stocks") { view.innerHTML = '<h1 id="topic-title" tabindex="-1" class="sr-only">Stocks</h1>'+renderStocksPanel(); wireStocksPanel(view); return; }
   if (route === "inventory") { view.innerHTML = renderInventoryPage()+tornToolsGuide.contextLinks("inventory"); layoutInventoryTiles(view); return; }
   if (route === "jobs") { view.innerHTML = tornJobsGuide.render(); tornJobsGuide.wire(view); return; }
+  if (route === "attacking") {view.innerHTML=tornAttackingGuide.render()+tornToolsGuide.contextLinks("attacking");tornAttackingGuide.wire(view);return;}
   if (route === "tools") { view.innerHTML = tornToolsGuide.render(); tornToolsGuide.wire(view); return; }
   view.innerHTML = `<header class="panel topic-header"><h1 id="topic-title" tabindex="-1">${topic.title}</h1><p>${topic.intro}</p></header>`;
 

@@ -96,7 +96,7 @@ const tornGuideApi=(()=>{
   const inventoryTypes=["Primary","Secondary","Melee","Temporary","Defensive","Clothing","Medical","Drug","Energy Drink","Alcohol","Candy","Supply Pack","Booster","Enhancer","Tool","Material","Jewelry","Flower","Plushie","Car","Book","Special","Other","Artifact","Collectible"];
   const mins=60*1000,hrs=60*mins,days=24*hrs;
   const TTL={
-    basic:days, profile:15*mins, bars:2*mins, cooldowns:2*mins, icons:15*mins, money:15*mins, networth:60*mins,
+    equipment:15*mins, basic:days, profile:15*mins, bars:2*mins, cooldowns:2*mins, icons:15*mins, money:15*mins, networth:60*mins,
     missions:5*mins, jobpoints:15*mins, skills:15*mins, battlestats:15*mins, gym:30*mins, perks:60*mins,
     education:6*hrs, virus:15*mins, organizedcrime:10*mins, factionWars:5*mins, factionRankedWars:15*mins, merits:6*hrs, job:6*hrs, workstats:6*hrs, property:12*hrs,
     stocks:60*mins, personalstats:24*hrs, rehabStats:15*mins, factionChain:5*mins, calendarCatalog:6*hrs, calendar:6*hrs, warAttacks:5*mins, travel:15*mins, racingrecords:6*hrs, races:30*mins,
@@ -125,7 +125,7 @@ const tornGuideApi=(()=>{
     stocks:["stocks","stockCatalog","itemCatalog"],
     education:["education","educationCatalog","merits","meritCatalog","stocks","stockCatalog","perks"],
     inventory:["itemCatalog"],
-    log:[], racing:[], faction:[], "faction-management":[], attacking:[], war:["factionRankedWars","factionWars"], tools:[]
+    log:[], racing:[], faction:[], "faction-management":[], attacking:["bars","battlestats","perks","equipment"], attackHistory:[], war:["factionRankedWars","factionWars"], tools:[]
   };
   const state={identity:null,data:{},inventory:{},errors:{},inventoryErrors:{},
     fetchedAt:{},failedAt:{},cachedSources:{},updated:null,loading:false,cached:false,
@@ -796,6 +796,54 @@ const tornGuideApi=(()=>{
     }
     return count;
   }
+  // A bounded two-direction head read and explicit older pages, using the
+  // same shared batch/foreground request accounting as other Guide reads.
+  let attackSession=null;
+  function attackContext(){
+    const owner=state.identity?.id;
+    if(!secret||!Number.isSafeInteger(owner)||typeof tornAttackModel==="undefined"){attackSession=null;return null;}
+    if(!attackSession||attackSession.epoch!==epoch||attackSession.owner!==owner)attackSession={epoch,owner,record:tornAttackModel.empty(owner),hydrated:false,tries:{},errors:{},storageError:false};
+    return attackSession;
+  }
+  function attackView(){const s=attackContext();return s?{record:s.record,hydrated:s.hydrated,errors:s.errors,storageError:s.storageError}:null;}
+  const attackTab=()=>typeof tornAttackingGuide!=="undefined"?tornAttackingGuide.currentTab():"overview";
+  const attackDemand=route=>["attacking","attackHistory"].includes(route)&&routeName()==="attacking"&&["overview","log","analytics"].includes(attackTab())&&(typeof document==="undefined"||document.visibilityState==="visible");
+  function attackDue(force=false,older=false){
+    const s=attackContext();if(!s)return false;
+    if(!s.hydrated)return true;
+    return tornAttackModel.dirs.some(dir=>older?tornAttackModel.canOlder(s.record,dir):force||now()-(s.tries[dir]||0)>=5*mins&&now()-(s.record.sources[dir]?.headAt||0)>=5*mins);
+  }
+  async function updatePersonalAttacks(currentEpoch,currentKey,force,older){
+    const s=attackContext();if(!s)return {requested:0,success:0,failures:0};
+    const current=()=>epoch===currentEpoch&&secret===currentKey&&attackContext()===s;
+    let requested=0,success=0,failures=0;
+    if(!s.hydrated){
+      try{const record=await tornFactionDataCache.getPersonalAttacks(s.owner);if(current())s.record=tornAttackModel.combine(s.record,record,s.owner);}
+      catch{if(current())s.storageError=true;}
+      if(!current())return {requested,success,failures};
+      s.hydrated=true;announce();
+      if(routeName()==="attacking"&&typeof renderTopic==="function")renderTopic("attacking");
+    }
+    for(const dir of tornAttackModel.dirs){
+      if(!current()||!attackDemand(older?"attackHistory":"attacking"))break;
+      const to=older?tornAttackModel.boundary(s.record,dir):null;
+      if(older&&!tornAttackModel.canOlder(s.record,dir)||!older&&!force&&(now()-(s.tries[dir]||0)<5*mins||now()-(s.record.sources[dir]?.headAt||0)<5*mins))continue;
+      if(!older)s.tries[dir]=now();
+      requested++;
+      try{
+        const payload=await request("user/attacks?limit=100&sort=DESC&filters="+dir+(older?"&to="+to:""),currentKey);
+        if(!current())break;
+        const page=tornAttackModel.decode(payload,s.owner,dir,now());
+        if(older&&page.rows.some(r=>r.started>to&&r.ended>to))throw Error("Earlier attack response exceeded requested boundary.");
+        s.record=tornAttackModel.apply(s.record,s.owner,dir,page,older);
+        try{const saved=await tornFactionDataCache.putPersonalAttacks(s.owner,s.record);if(current()){s.record=tornAttackModel.combine(s.record,saved,s.owner);s.storageError=false;}}
+        catch{if(current())s.storageError=true;}
+        if(!current())break;
+        delete s.errors[dir];success++;
+      }catch(e){if(!current())break;s.errors[dir]=String(e.message??e);failures++;}
+    }
+    return {requested,success,failures};
+  }
   async function batch(route,force=false,category=null,includeStatus=false,includeMerits=false){
     if(!secret)throw Error("Connect Torn API first.");
     const currentEpoch=epoch,currentKey=secret;
@@ -805,17 +853,18 @@ const tornGuideApi=(()=>{
     const visibleMerits=route===routeName()&&!category&&typeof tornRightRail!=="undefined"&&tornRightRail.meritsVisible();
     const meritKeys=includeMerits||visibleMerits?["honors","medals","honorCatalog","medalCatalog","battlestats","bars","gym","perks","gymCatalog"]:[];
     const visibleTimeline=route===routeName()&&!category&&timelineDemand();
-    const explicitNames=new Set([...(route==="jobs"&&jobTab()==="catalog"?[]:ROUTES[route]||ROUTES.home),...(includeStatus?ROUTES.quickStatus:[]),...meritKeys]);
+    const attackNames=route==="attacking"?(attackTab()==="overview"?["bars","battlestats"]:attackTab()==="equipment"?["equipment","perks","battlestats"]:[]):null;
+    const explicitNames=new Set([...(attackNames??(route==="jobs"&&jobTab()==="catalog"?[]:ROUTES[route]||ROUTES.home)),...(includeStatus?ROUTES.quickStatus:[]),...meritKeys]);
     const railNames=visibleTimeline?ROUTES.calendar:[];
     // Refresh rail dependencies by TTL, not force simply because another page is refreshed.
     const railAge=name=>name==="factionWars"||name==="inventory:Drug"?4*mins:TTL[name]||15*mins;
-    const wantsCompany=companyDemand(route);
+    const wantsCompany=companyDemand(route),wantsAttacks=attackDemand(route);
     const names=[...new Set([...explicitNames,...railNames])].filter(name=>stale(name,force&&explicitNames.has(name),name==="job"&&wantsCompany?15*mins:visibleTimeline&&railNames.includes(name)?railAge(name):TTL[name]||15*mins)||name==="job"&&wantsCompany&&state.cachedSources.job&&now()-(state.failedAt.job||0)>=10*mins);
     const cats=route==="inventory"
       ?(category?[category]:Object.keys(state.inventory).filter(c=>inventoryTypes.includes(c)))
       :(route==="energy"||route==="calendar"||route==="actions")?["Candy","Drug","Booster",...(/^hospital(?:ized)?$/i.test(String((state.data.profile?.profile??state.data.profile)?.status?.state??""))?["Medical"]:[])]:route==="warPreparation"?["Drug"]:(route==="niceRefresh"||route==="merits")?["Candy"]:route==="stats"?["Candy","Drug","Booster"]:route==="home"?["Candy","Drug","Alcohol","Tool","Enhancer","Booster","Energy Drink","Medical","Material","Supply Pack","Clothing","Defensive","Temporary","Other","Special","Flower"]:route==="crime"?["Tool","Enhancer","Material"]:[];
     const selectedCats=[...new Set([...cats,...(visibleTimeline?["Candy","Drug","Booster"]:[])])].filter(cat=>inventoryTypes.includes(cat)&&stale("inventory:"+cat,force&&cats.includes(cat),visibleTimeline?railAge("inventory:"+cat):TTL["inventory:"+cat]||15*mins));
-    if(!names.length&&!selectedCats.length&&!(wantsCompany&&companyDue(force))&&!(route==="jobs"&&jobTab()!=="catalog"&&typeof tornJobCompany!=="undefined"&&(!workSession?.loaded||workSession.epoch!==epoch)))return {failures:0,requested:0,skipped:true};
+    if(!names.length&&!selectedCats.length&&!(wantsAttacks&&attackDue(force,route==="attackHistory"))&&!(wantsCompany&&companyDue(force))&&!(route==="jobs"&&jobTab()!=="catalog"&&typeof tornJobCompany!=="undefined"&&(!workSession?.loaded||workSession.epoch!==epoch)))return {failures:0,requested:0,skipped:true};
     state.loading=true;announce();
     let succeeded=0,failures=0;
     const userNames=names.filter(name=>!name.endsWith("Catalog") && !["factionWars","factionRankedWars","personalstats","rehabStats","factionChain","warAttacks"].includes(name));
@@ -880,12 +929,14 @@ const tornGuideApi=(()=>{
     if(currentEpoch!==epoch||currentKey!==secret)return {failures,requested:jobs.length,discarded:true};
     if(route==="jobs"&&jobTab()!=="catalog")await updateWorkHistory(currentEpoch);
     if(wantsCompany&&companyDemand(route))succeeded+=await updateCompany(currentEpoch,currentKey,force);
+    let attackRequests=0;
+    if(wantsAttacks&&attackDemand(route)){const result=await updatePersonalAttacks(currentEpoch,currentKey,force,route==="attackHistory");attackRequests=result.requested;succeeded+=result.success;failures+=result.failures;}
     if(currentEpoch!==epoch||currentKey!==secret)return {failures,requested:jobs.length,discarded:true};
     if(succeeded){state.updated=now();state.cached=false;}
     if(!succeeded&&jobs.length)state.storageWarning="No requested Torn API selections updated; last data is retained.";
     state.loading=false;save();announce();
     if(typeof renderRoute==="function" && location.hash!=="#profile" && route!=="timers" && route!=="railTimers")renderRoute();
-    return {failures,requested:jobs.length,skipped:false};
+    return {failures,requested:jobs.length+attackRequests,skipped:false};
   }
   function refresh(options={}){
     if(!secret)return Promise.reject(Error("Connect Torn API first."));
@@ -975,7 +1026,7 @@ const tornGuideApi=(()=>{
   }
   return {state,connect,refresh,loadPage,loadInventory,acceptLocalSnapshot,gearUid,readGear,loadGear,checkGearDaily,readRwMarket,loadRwMarket,readPassiveRwMarket,acceptRwSnapshot,passiveRwReport,readCrimeProgress,loadCrimeProgress,refreshCrimeProgress,crimeVersion,
     disconnect,restore,setRemember,isRemembering:()=>remember,
-    isConnected:()=>Boolean(secret),companyView,workHistory,warSettlementRead,attemptBudget,fastWarEligible,factionPassiveEligible,factionAccess,checkFactionAccess,autoFactionAccess,validFactionDecision,verifyBackupOwner,refreshOnResume,idleLogSession,idleLogPage,idleEligible,cancelIdleLog:()=>idleAbort?.abort(),inventoryTypes,routeName,TTL,ROUTES};
+    isConnected:()=>Boolean(secret),attackView,companyView,workHistory,warSettlementRead,attemptBudget,fastWarEligible,factionPassiveEligible,factionAccess,checkFactionAccess,autoFactionAccess,validFactionDecision,verifyBackupOwner,refreshOnResume,idleLogSession,idleLogPage,idleEligible,cancelIdleLog:()=>idleAbort?.abort(),inventoryTypes,routeName,TTL,ROUTES};
 })();
 
 const guideSteps = [
