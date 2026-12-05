@@ -120,26 +120,26 @@ const tornJobsGuide=(()=>{
    const eta=max===null?"Unknown":max===Infinity?"Blocked":max===0?"Ready to promote":max+" daily payouts";
    return '<div class="job-promotion"><h3>Next promotion: '+esc(next[0])+' <small>'+esc(eta)+'</small></h3></div>';
  }
- function live(){
+ function live(mode="overview"){
   const d=tornGuideApi.state.data;
-  const j=d.job&&(d.job.job||d.job)||{},w=d.workstats&&(d.workstats.workstats||d.workstats)||{};
+  const raw=tornJobCompany.job(d.job),j=raw??{},v=context(),profile=v?.profile?.value,own=v?.roster?.value?.rows.find(x=>x.id===tornGuideApi.state.identity?.id),w=d.workstats&&(d.workstats.workstats||d.workstats)||{};
   const career=Object.keys(cityRanks).find(k=>[j.name,j.type,j.company_name].some(v=>norm(v)===norm(k)));
   const ranks=career?cityRanks[career]:null;
   const index=ranks?ranks.findIndex(r=>norm(r[0])===norm(j.position??j.rank??j.title)):-1;
   const rank=index>=0?ranks[index]:null;
   const points=career?corePoints(d,career):null;
   const stats=[num(w.manual_labor??w.manual??w.man),num(w.intelligence??w.intel??w.int),num(w.endurance??w.end)];
-  const rating=j.company?.rating??j.rating??j.stars;
+  const rating=profile?.rating??j.company?.rating??j.rating??j.stars;
   const stars=rating!=null&&rating!==""&&Number.isFinite(Number(rating))?Number(rating):null;
   const jobRows=[
-   ["Job / company",j.name||j.company_name||j.company?.name||j.type],
+   ["Job / company",raw===null&&d.job?"Unemployed":j.name||j.company_name||j.company?.name||j.type],
    ["Position",j.position||j.rank||j.title],
-   ...(career?[["Daily pay",rank?"$"+fmt(rank[7]):null]]:[["Company stars",stars]])
+   ...(career?[["Daily pay",rank?"$"+fmt(rank[7]):null]]:j.type==="company"?[["Company type",profile?.type?.name],["Company stars",stars],["Days employed",j.days_in_company],["Daily wage",own?.wage==null?null:money(own.wage)],["Effectiveness",own?.effectiveness?.total]]:[])
   ];
   const nextRank=rank?ranks[index+1]:null;
   const statRows=["Manual labor","Intelligence","Endurance"].map((name,i)=>[name,stats[i]===null?null:fmt(stats[i])+(rank?" (+"+rank[4+i]+"/day)":"")]);
   if(career)statRows.push(["Job points",fmt(points)+(rank?" (+"+fmt(rank[8])+"/day)":"")]);
-  else statRows.push(["Daily JP",stars]);
+  else if(j.type==="company"){statRows.push(["Total working stats",fmt(tornJobCompany.total({manual_labor:stats[0],intelligence:stats[1],endurance:stats[2]}))],["Job points",fmt(tornJobCompany.points(d.jobpoints,j.type_id??profile?.type?.id))],["Daily JP",stars]);}
   const comparisonRows=[...["Manual labor","Intelligence","Endurance"].map((name,i)=>[name,stats[i],nextRank?.[i+1],rank?.[i+4]]),["Job points",points,rank?.[9],rank?.[8]]];
   const workingStats=nextRank?'<dl class="home-stat-list job-stat-requirements">'+comparisonRows.map(([name,value,required,gain])=>{
     const status=value===null||required==null?"":value>=required?"job-stat-ready":"job-stat-short";
@@ -150,16 +150,17 @@ const tornJobsGuide=(()=>{
   const perks=d.perks&&(d.perks.perks||d.perks);
   const jobPerks=perks?.job??perks?.job_perks;
   const livePerks=Array.isArray(jobPerks)?jobPerks.map(x=>typeof x==="string"?x:x?.description??x?.effect??x?.name).filter(Boolean):[];
-  const candidates=[j.company?.type?.name,j.company?.type,j.company_type?.name,j.company_type,j.type?.name,j.type,j.name,j.company_name,j.company?.name].filter(x=>typeof x==="string");
+  const candidates=[profile?.type?.name,j.company?.type?.name,j.company?.type,j.company_type?.name,j.company_type,j.type?.name,j.type,j.name,j.company_name,j.company?.name].filter(x=>typeof x==="string");
   const company=tornCompanyCatalog.find(c=>candidates.some(n=>norm(n)===norm(c.name)));
   const specials=company?'<table class="job-special-table"><thead><tr><th>Stars</th><th>Special</th><th>JP cost</th><th>Effect</th><th>Status</th></tr></thead><tbody>'+company.specials.map(x=>'<tr><td>'+x.stars+'★</td><td>'+esc(x.name)+'</td><td>'+esc(x.cost)+'</td><td>'+esc(x.effect)+'</td><td>'+(/temporarily unavailable/i.test(x.effect)?"Unavailable":stars===null?"Unknown":stars>=x.stars?"Unlocked":"Locked")+'</td></tr>').join("")+'</tbody></table>':"";
   const perkMarkup='<div class="job-current-perks">'+(rank?coreSpecials(ranks,index):specials||'<p class="fine-print">Job specials unavailable.</p>')+'</div>'+
    (livePerks.length?'<div class="job-current-perks"><h3>API-reported career perks</h3><ul class="job-perk-list">'+livePerks.map(x=>'<li>'+esc(x)+'</li>').join("")+'</ul></div>':"");
+  if(mode==="specials")return panel("Current job specials",perkMarkup+(j.type==="company"?'<p class="fine-print">Job points: '+fmt(tornJobCompany.points(d.jobpoints,j.type_id??profile?.type?.id))+'</p>':""));
   return '<section class="panel"><div class="panel-heading"><h2>Your current job</h2></div>'+
     '<div class="panel-content"><div class="job-live-columns">'+
       '<div><h3>Job details</h3>'+list(jobRows)+'</div>'+
       '<div><h3>Working stats'+(nextRank?' <small class="job-stat-caption">Current / required</small>':"")+'</h3>'+(workingStats??list(statRows))+'</div>'+
-    '</div>'+(rank?promotion(ranks,index,points,stats):'')+perkMarkup+'</div></section>';
+    '</div>'+(rank?promotion(ranks,index,points,stats):'')+'</div></section>'+companyOverview(v)+historyPanel();
  }
  // One catalog, one filter, one set of benefit descriptions for both sections.
  const featuredNames=new Set(features.map(f=>f[0]));
@@ -214,12 +215,65 @@ const tornJobsGuide=(()=>{
   const data=filtered();
   return '<div class="job-featured-grid">'+data.map(company=>'<article class="job-featured"><h3>'+esc(company.name)+'</h3><small>'+esc(company.styles.join(" · "))+'</small><p>'+relevant(company).map(x=>esc(perkText(x))).join("<br>")+'</p></article>').join("")+'</div>';
  }
+ const tabs=[["overview","Overview"],["coworkers","Coworkers"],["specials","Specials"],["career","Career Planning"],["catalog","Company Catalog"]];
+ let tabOwner=null,tab="overview",sort="effect",descending=true,employeeTerm="",employeeId=null;
  const collapsedPanels=new Set();
+ const ownerKey=()=>String(tornGuideApi.state.identity?.id??"guest");
+ function preferences(){
+  const owner=ownerKey();if(owner===tabOwner)return;tabOwner=owner;employeeId=null;collapsedPanels.clear();
+  let p={};try{p=JSON.parse(localStorage.getItem("torn-guide:jobs-view:v1:"+owner)||"{}")??{};}catch{}
+  tab=tabs.some(x=>x[0]===p.tab)?p.tab:"overview";
+  sort=["name","position","manual_labor","intelligence","endurance","total","effect","days","activity","lastAction","wage","value"].includes(p.sort)?p.sort:"effect";
+  descending=p.descending!==false;employeeTerm=typeof p.employeeTerm==="string"?p.employeeTerm.slice(0,120):"";
+  term=typeof p.term==="string"?p.term.slice(0,120):"";recommendedOnly=p.recommendedOnly===true;
+  if(styles.includes(p.style)){selected=p.style;manualStyle=true;}
+  for(const k of Array.isArray(p.collapsed)?p.collapsed:[])if(typeof k==="string")collapsedPanels.add(k);
+ }
+ function savePreferences(){try{localStorage.setItem("torn-guide:jobs-view:v1:"+ownerKey(),JSON.stringify({tab,sort,descending,employeeTerm,term,style:selected,recommendedOnly,collapsed:[...collapsedPanels]}));}catch{}}
+ function currentTab(){preferences();return tab;}
+ const money=x=>x==null?"—":"$"+fmt(x);
+ const time=x=>Number.isFinite(x)&&x>0?new Date(x).toISOString().slice(0,16).replace("T"," ")+" TCT":"Not yet observed";
+ const pairs=rows=>'<dl class="home-stat-list">'+rows.map(([label,value])=>'<div class="home-pair"><dt>'+esc(label)+'</dt><dd>'+esc(value??"—")+'</dd></div>').join("")+'</dl>';
+ const panel=(title,body)=>'<section class="panel"><div class="panel-heading"><h2>'+esc(title)+'</h2></div><div class="panel-content">'+body+'</div></section>';
+ function context(){return tornGuideApi.isConnected()?tornGuideApi.companyView?.()??null:null;}
+ function observed(v){return '<p class="fine-print">'+(v?.roster?"Roster observed "+esc(time(v.roster.at))+(Date.now()-v.roster.at>300000?" · Stale":""):"Roster not yet observed")+(v?.error?" · "+esc(v.error):"")+(v?.storageError?" · Browser archive unavailable; latest observations may be session-only.":"")+'</p>';}
+ function companyOverview(v){
+  const p=v?.profile?.value;if(!p)return v?panel("Company performance",'<p class="fine-print">Waiting for verified company profile.</p>'+observed(v)):"";
+  return panel("Company performance",pairs([["Company type",p.type.name],["Director",p.director?.name],["Employees",p.employees.hired==null||p.employees.capacity==null?null:fmt(p.employees.hired)+" / "+fmt(p.employees.capacity)],["Daily revenue",money(p.income.daily)],["Weekly revenue",money(p.income.weekly)],["Daily customers",fmt(p.customers.daily)],["Weekly customers",fmt(p.customers.weekly)],["Company age (days)",fmt(p.days_old)]])+'<p class="fine-print">Profile observed '+esc(time(v.profile.at))+(Date.now()-v.profile.at>900000?" · Stale":"")+'</p>'+observed(v));
+ }
+ function historyPanel(){
+  const rows=tornGuideApi.workHistory?.()??[];
+  if(!rows.length)return "";
+  const first=rows[0],last=rows.at(-1),delta=tornJobCompany.total(last)-tornJobCompany.total(first);
+  return panel("Working-stat history",'<p class="fine-print">Daily retained observations · '+rows.length+' day(s) · '+(rows.length>1?(delta>=0?"+":"")+fmt(delta)+" total since "+esc(time(first.at)):"Growth available after a second daily observation.")+'</p><div class="job-roster-wrap"><table class="job-special-table"><thead><tr><th>Date (TCT)</th><th>MAN</th><th>INT</th><th>END</th><th>Total</th></tr></thead><tbody>'+rows.slice(-14).reverse().map(x=>'<tr><td>'+esc(time(x.at))+'</td>'+tornJobCompany.statsKeys.map(k=>'<td>'+fmt(x[k])+'</td>').join("")+'<td>'+fmt(tornJobCompany.total(x))+'</td></tr>').join("")+'</tbody></table></div><p class="fine-print">Latest 14 observations shown; older observations retained.</p>');
+ }
+ function coworkerDetail(r){
+  if(!r)return '<p>Select an employee to view effectiveness.</p>';
+  return '<h3>'+esc(r.name)+' · '+esc(r.position)+'</h3>'+(r.effectiveness?pairs(tornJobCompany.effectKeys.map(k=>[k.replaceAll("_"," ").replace(/^./,x=>x.toUpperCase()),r.effectiveness[k]==null?"—":(k!=="total"&&r.effectiveness[k]>0?"+":"")+fmt(r.effectiveness[k])])):'<p>Effectiveness not available with the verified API access.</p>')+'<p class="fine-print">Effectiveness is Torn’s reported score, not a percentage.</p>';
+ }
+ function coworkerRows(v){
+  const value=v?.roster?.value;if(!value)return '<p>Waiting for company roster. Refresh to request available fields.</p>';
+  const rows=tornJobCompany.sortRows(value.rows,sort,descending,employeeTerm),full=value.access==="director";
+  const columns=[["name","Employee"],["position","Position"],["manual_labor","MAN"],["intelligence","INT"],["endurance","END"],["total","Total"],["effect","Eff."],["days","Days"],["activity","Activity"],["lastAction","Last action"],...(full?[["wage","Wage/day"],["value","Value"]]:[])];
+  const valueFor=(r,k)=>k==="total"?fmt(tornJobCompany.total(r.stats)):k==="effect"?fmt(r.effectiveness?.total):tornJobCompany.statsKeys.includes(k)?fmt(r.stats?.[k]):k==="wage"?money(r.wage):k==="lastAction"?time(r.lastAction==null?null:r.lastAction*1000):r[k]==null?"—":typeof r[k]==="number"?fmt(r[k]):r[k];
+  const owner=tornGuideApi.state.identity?.id;
+  return '<p class="fine-print">'+rows.length+' / '+value.rows.length+' employees · '+esc(value.access)+' access · '+value.rows.filter(r=>tornJobCompany.total(r.stats)!==null).length+' with complete working stats'+(!v.verified?" · Restricted fields hidden until this connection verifies access.":"")+'</p><div class="job-roster-wrap"><table class="job-special-table job-roster"><thead><tr>'+columns.map(([k,label])=>'<th scope="col" '+(sort===k?'aria-sort="'+(descending?"descending":"ascending")+'"':"")+'><button type="button" data-job-sort="'+k+'">'+esc(label)+(sort===k?(descending?" ↓":" ↑"):"")+'</button></th>').join("")+'</tr></thead><tbody>'+rows.map(r=>'<tr '+(r.id===owner?'class="job-self"':"")+'>'+columns.map(([k,label])=>'<td data-label="'+esc(label)+'">'+(k==="name"?'<button type="button" class="text-button" data-job-employee="'+r.id+'">'+esc(r.name)+(r.id===owner?" (you)":"")+'</button>':esc(valueFor(r,k)))+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>';
+ }
+ function coworkers(v){
+  if(!v)return panel("Coworkers",'<p>Player-company employment required. City jobs have no company roster.</p>');
+  const rows=v.roster?.value?.rows??[],chosen=rows.find(x=>x.id===employeeId)??rows.find(x=>x.id===tornGuideApi.state.identity?.id)??rows[0];
+  return panel("Employee roster",observed(v)+'<label class="job-employee-search">Find coworker or position <input id="job-employee-search" type="search" value="'+esc(employeeTerm)+'"></label><div id="job-employee-rows">'+coworkerRows(v)+'</div>')+panel("Employee effectiveness",'<div id="job-employee-detail">'+coworkerDetail(chosen)+'</div>');
+ }
  function render(){
-  syncRoadmapStyle();
-  let out='<header class="panel topic-header"><h1 id="topic-title" tabindex="-1">Jobs & Careers</h1><p>Compare starting careers, permanent passives and all 39 player-owned company types.</p></header>';
-  if(tornGuideApi.isConnected())out+=live();
-  else out+='<section class="panel"><div class="panel-content"><p>Connect your account for current job and working stats. The catalogs below work without logging in.</p></div></section>';
+  syncRoadmapStyle();preferences();
+  const connected=tornGuideApi.isConnected(),busy=tornGuideApi.state.loading;
+  const header='<div class="jobs-docked"><div class="panel-heading faction-management-titlebar"><h1 id="topic-title" class="sr-only" tabindex="-1">Jobs &amp; Company</h1><nav class="faction-management-nav" aria-label="Jobs sections">'+tabs.map(([id,label])=>'<button type="button" data-job-tab="'+id+'" '+(id===tab?'aria-current="page"':"")+'>'+label+'</button>').join("")+'</nav><div class="faction-management-actions"><button type="button" class="nice-refresh-button faction-management-refresh" data-job-refresh aria-label="Refresh Jobs data" title="Refresh Jobs data" '+(!connected||busy||tab==="catalog"?"disabled":"")+'><svg class="refresh-symbol" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.6-4.6L3 9m0-6v6h6M4 13a8 8 0 0 0 14.6 4.6L21 15m0 6v-6h-6"/></svg></button></div></div>';
+  let out="";
+  const guest=panel("Connect your account",'<p>Connect Torn API to view personal employment data. Career Planning and Company Catalog remain available offline.</p>');
+  if(tab==="overview")out=connected?live():guest;
+  if(tab==="coworkers")out=connected?coworkers(context()):guest;
+  if(tab==="specials")out=connected?live("specials"):guest;
+  if(tab==="career"){
   out+='<section class="panel"><div class="panel-heading"><h2>Choose the right career sequence</h2></div><div class="panel-content">'+
    '<p><strong>Before joining:</strong> consider earning <em>The Affronted</em> honor by irritating all six city job interviewers. The faction guide specifically recommends planning this before seriously committing to an employer.</p>'+
    '<p><strong>New players:</strong> seek a player company that offers dependable daily training, realistic entry requirements and immediately useful stars. Ask about free training, wages, job points, addiction expectations and activity. Casino is a valid city-job stepping stone if company offers are poor.</p>'+
@@ -230,28 +284,39 @@ const tornJobsGuide=(()=>{
   out+='<section class="panel"><div class="panel-heading"><h2>Six city jobs</h2></div><div class="panel-content"><div class="job-city-grid">'+city.map(c=>
    '<article class="job-city"><h3>'+esc(c[0])+'</h3><small>'+esc(c[1])+'</small><p>'+esc(c[2])+'</p><p><strong>Career result:</strong> '+esc(c[3])+'</p></article>'
   ).join("")+'</div><p class="fine-print"><a href="https://wiki.torn.com/wiki/Joblist" target="_blank" rel="noopener noreferrer">Official job requirements and rewards</a></p></div></section>';
-  out+='<section class="panel"><div class="panel-heading"><h2>Company guidance by gameplay style</h2></div><div class="panel-content">'+
+  }
+  if(tab==="catalog"){
+  out+='<section class="panel"><div class="panel-heading"><h2>Company catalog</h2></div><div class="panel-content">'+
    '<div class="job-filters"><label>Filter by style<select id="job-style">'+styles.map(f=>'<option '+(f===selected?"selected":"")+' value="'+esc(f)+'">'+esc(f)+'</option>').join("")+'</select></label>'+
    '<label>Search perks or companies<input type="search" id="job-search" value="'+esc(term)+'" placeholder="DVD, protection, energy..."></label>'+
    '<label class="job-check"><input type="checkbox" id="job-recommended" '+(recommendedOnly?"checked":"")+'>Featured only</label></div>'+
-   '<div id="job-highlights">'+highlights()+'</div></div></section>';
-  out+='<section class="panel"><div class="panel-heading"><h2>Complete company catalog</h2></div><div class="panel-content"><div id="job-results">'+results()+'</div></div></section>';
-  return out.replace(/<section class="panel"><div class="panel-heading"><h2>(.*?)<\/h2><\/div>([\s\S]*?)<\/section>/g,(_,title,body)=>'<details class="panel job-section" data-job-panel="'+esc(title)+'" '+(collapsedPanels.has(title)?"":"open")+'><summary class="panel-heading"><h2>'+title+'</h2></summary>'+body+'</details>');
+   '<div id="job-results">'+results()+'</div></div></section>';
+  }
+  return header+'<div class="jobs-content">'+out.replace(/<section class="panel"><div class="panel-heading"><h2>(.*?)<\/h2><\/div>([\s\S]*?)<\/section>/g,(_,title,body)=>'<details class="panel job-section" data-job-panel="'+esc(title)+'" '+(collapsedPanels.has(title)?"":"open")+'><summary class="panel-heading"><h2>'+title+'</h2></summary>'+body+'</details>')+'</div></div>';
  }
  function wire(view){
   if(view.dataset.jobsBound)return;view.dataset.jobsBound="1";
-  view.addEventListener("toggle",e=>{const el=e.target;if(!el.matches?.("[data-job-panel]")||!el.isConnected)return;if(el.open)collapsedPanels.delete(el.dataset.jobPanel);else collapsedPanels.add(el.dataset.jobPanel);},true);
+  view.addEventListener("toggle",e=>{const el=e.target;if(!el.matches?.("[data-job-panel]")||!el.isConnected)return;if(location.hash!=="#jobs")return;if(el.open)collapsedPanels.delete(el.dataset.jobPanel);else collapsedPanels.add(el.dataset.jobPanel);savePreferences();},true);
+  const draw=()=>{view.innerHTML=render();};
+  view.addEventListener("click",e=>{
+   if(location.hash!=="#jobs")return;
+   const b=e.target.closest("[data-job-tab],[data-job-refresh],[data-job-sort],[data-job-employee]");if(!b)return;
+   if(b.dataset.jobTab&&tabs.some(x=>x[0]===b.dataset.jobTab)){tab=b.dataset.jobTab;savePreferences();draw();view.querySelector('[data-job-tab="'+tab+'"]')?.focus({preventScroll:true});if(tornGuideApi.isConnected()&&tab!=="catalog")void tornGuideApi.loadPage("jobs").catch(()=>{});}
+   else if(b.hasAttribute("data-job-refresh")&&!b.disabled){b.disabled=true;void tornGuideApi.loadPage("jobs",true).catch(()=>{}).finally(()=>{if(location.hash==="#jobs")draw();});}
+   else if(b.dataset.jobSort){const k=b.dataset.jobSort;descending=sort===k?!descending:!["name","position","activity"].includes(k);sort=k;savePreferences();const a=view.querySelector("#job-employee-rows");if(a)a.innerHTML=coworkerRows(context());a?.querySelector('[data-job-sort="'+sort+'"]')?.focus({preventScroll:true});}
+   else if(b.dataset.jobEmployee){employeeId=Number(b.dataset.jobEmployee);const r=context()?.roster?.value?.rows.find(x=>x.id===employeeId),el=view.querySelector("#job-employee-detail");if(el)el.innerHTML=coworkerDetail(r);}
+  });
   const redraw=()=>{
    const a=view.querySelector("#job-results"),b=view.querySelector("#job-highlights");
    if(a)a.innerHTML=results();if(b)b.innerHTML=highlights();
   };
   view.addEventListener("change",e=>{
-   if(e.target.id==="job-style"){selected=e.target.value;manualStyle=true;redraw();}
-   if(e.target.id==="job-recommended"){recommendedOnly=e.target.checked;redraw();}
+   if(e.target.id==="job-style"){selected=e.target.value;manualStyle=true;savePreferences();redraw();}
+   if(e.target.id==="job-recommended"){recommendedOnly=e.target.checked;savePreferences();redraw();}
   });
   view.addEventListener("input",e=>{
-   if(e.target.id==="job-search"){term=e.target.value.trim().toLowerCase();redraw();}
+   if(e.target.id==="job-search"){term=e.target.value.trim().toLowerCase();savePreferences();redraw();}if(e.target.id==="job-employee-search"){employeeTerm=e.target.value.slice(0,120);savePreferences();const a=view.querySelector("#job-employee-rows");if(a)a.innerHTML=coworkerRows(context());}
   });
  }
- return {render,wire,city,features,styles,catalog:tornCompanyCatalog};
+ return {render,wire,currentTab,city,features,styles,catalog:tornCompanyCatalog};
 })();

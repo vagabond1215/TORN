@@ -206,6 +206,12 @@ const tornFactionDataCache=(()=>{
    return {...record,storage:"backup"};
   }
  }
- return {liveKey,liveBackupKey,combineLiveWar,restoreLiveWar,mergeLiveWar,liveMissing,getLiveWar,putLiveWar,key,warKey,project,reusable,mergeNews,getWar,putWar,getNews,putNews,historyIndex,recoverHistory,getHistory,restorePages,getIntelHistory,putIntelHistory,mergeIntelHistory,getBalance,putBalance};
+ // Separate owner/company namespace; no credentials or raw response payloads.
+ function companyKey(owner,company){if(!valid(owner)||!valid(company))throw Error("Invalid company archive scope.");return JSON.stringify([owner,"company",company]);}
+ async function getCompany(owner,company){return read(companyKey(owner,company));}
+ async function putCompany(owner,company,kind,value,at){return update(companyKey(owner,company),old=>tornJobCompany.snapshot(old,kind,value,at));}
+ async function getWorkHistory(owner){if(!valid(owner))throw Error("Invalid work history owner.");return (await read(JSON.stringify([owner,"workstats-history"])))??[];}
+ async function putWorkHistory(owner,p,at){if(!valid(owner))throw Error("Invalid work history owner.");return update(JSON.stringify([owner,"workstats-history"]),old=>tornJobCompany.workHistory(old,p,at));}
+ return {getCompany,putCompany,getWorkHistory,putWorkHistory,companyKey,liveKey,liveBackupKey,combineLiveWar,restoreLiveWar,mergeLiveWar,liveMissing,getLiveWar,putLiveWar,key,warKey,project,reusable,mergeNews,getWar,putWar,getNews,putNews,historyIndex,recoverHistory,getHistory,restorePages,getIntelHistory,putIntelHistory,mergeIntelHistory,getBalance,putBalance};
 })();
 if(typeof module!=="undefined")module.exports=tornFactionDataCache;

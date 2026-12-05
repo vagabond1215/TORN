@@ -3233,3 +3233,16 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
  .war-live-member-full .war-live-member-table td::before{content:attr(data-label);display:block;font-size:.65rem;color:var(--muted);font-weight:400}
  .war-live-member-full .war-live-member-table tfoot tr{background:var(--raised)}
 }
+
+/* Jobs: share the docked faction navigation design without changing faction pages. */
+.layout>main:has(>#topic-view:not([hidden])>.jobs-docked){padding-top:0}
+.jobs-docked .jobs-content{padding-top:.45rem}
+#topic-view .jobs-docked .faction-management-titlebar [data-job-tab]{flex:0 1 auto;min-width:0;min-height:var(--guide-bar-height);padding:.3rem .85rem;white-space:nowrap}
+.jobs-content .job-employee-search{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}
+.job-roster-wrap{max-height:none;overflow:visible;container-type:inline-size}
+.job-roster{width:100%;table-layout:auto;font-variant-numeric:tabular-nums}
+.job-roster :is(th,td){padding:.35rem .3rem;overflow-wrap:anywhere;white-space:normal}
+.job-roster th button{border:0;background:none;color:inherit;font:inherit;cursor:pointer;padding:0}
+.job-roster .job-self{background:color-mix(in srgb,var(--accent) 9%,var(--raised));color:var(--accent-strong)}
+@container(max-width:740px){.job-roster,.job-roster tbody{display:block}.job-roster thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}.job-roster tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-bottom:1px solid var(--border);padding:.25rem;gap:.2rem}.job-roster td{display:block;text-align:left!important;border:0}.job-roster td:first-child{grid-column:1/-1}.job-roster td:before{content:attr(data-label);display:block;color:var(--muted);font-size:.7rem}}
+@media(max-width:560px){#topic-view .jobs-docked .faction-management-titlebar [data-job-tab]{flex:1 1 auto;padding:.25rem .45rem;font-size:.73rem}}

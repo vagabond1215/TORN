@@ -728,6 +728,74 @@ const tornGuideApi=(()=>{
     }
     return {list,truncated:Number.isFinite(total)&&total>list.length};
   }
+  // Company reads are sequential, scoped to the verified current employer, and
+  // run inside the same foreground batch/request budget as other selections.
+  let companySession=null,workSession=null;
+  const jobTab=()=>typeof tornJobsGuide!=="undefined"?tornJobsGuide.currentTab?.()??"overview":"overview";
+  const companyDemand=route=>route==="jobs"&&routeName()==="jobs"&&typeof tornJobCompany!=="undefined"&&["overview","coworkers","specials"].includes(jobTab())&&(typeof document==="undefined"||document.visibilityState==="visible");
+  function companyContext(){
+    const owner=state.identity?.id,company=typeof tornJobCompany!=="undefined"?tornJobCompany.companyId(state.data.job):null;
+    if(!secret||!Number.isSafeInteger(owner)||!company){companySession=null;return null;}
+    if(!companySession||companySession.epoch!==epoch||companySession.owner!==owner||companySession.company!==company)companySession={epoch,owner,company,record:null,hydrated:false,verified:false,profileTry:0,rosterTry:0,error:"",storageError:false};
+    return companySession;
+  }
+  function companyView(){
+    const s=companyContext();if(!s)return null;
+    const r=s.record,verified=s.verified&&!state.errors.job&&!state.cachedSources.job;
+    return {company:s.company,profile:r?.profile??null,roster:r?.roster?{at:r.roster.at,value:tornJobCompany.visible(r.roster.value,verified)}:null,verified,error:s.error,storageError:s.storageError};
+  }
+  function workHistory(){return workSession?.epoch===epoch&&workSession.owner===state.identity?.id?workSession.rows:[];}
+  function companyDue(force=false){
+    const s=companyContext();if(!s)return false;
+    const at=now(),due=(kind,age)=>force||at-(s[kind+"Try"]||0)>=10*mins&&(at-(s.record?.[kind]?.at||0)>=age||kind==="roster"&&!s.verified||kind==="profile"&&(!s.profileVerified||s.profileFailed));
+    return !s.hydrated||(!state.cachedSources.job&&!state.errors.job&&at-(state.fetchedAt.job??0)<15*mins&&(due("profile",15*mins)||s.profileVerified&&!s.profileFailed&&due("roster",5*mins)));
+  }
+  async function updateWorkHistory(currentEpoch){
+    if(typeof tornJobCompany==="undefined"||!Number.isSafeInteger(state.identity?.id))return;
+    const owner=state.identity.id,at=state.fetchedAt.workstats;
+    if(workSession?.epoch!==currentEpoch||workSession.owner!==owner)workSession={epoch:currentEpoch,owner,rows:[],at:0};
+    const s=workSession;if(s.at===at&&s.loaded)return;
+    try{
+      const rows=at&&!state.errors.workstats?await tornFactionDataCache.putWorkHistory(owner,state.data.workstats,at):await tornFactionDataCache.getWorkHistory(owner);
+      if(epoch===currentEpoch&&state.identity?.id===owner){s.rows=rows;s.at=at;s.loaded=true;}
+    }catch{if(epoch===currentEpoch){s.rows=tornJobCompany.workHistory(s.rows,state.data.workstats,at);s.at=at;s.loaded=true;}}
+  }
+  async function updateCompany(currentEpoch,currentKey,force){
+    const s=companyContext();if(!s)return 0;
+    const current=()=>epoch===currentEpoch&&secret===currentKey&&companyContext()===s&&companyDemand("jobs");
+    let count=0;
+    if(!s.hydrated){
+      try{const r=await tornFactionDataCache.getCompany(s.owner,s.company);if(current()&&r?.version===1)s.record=r;}
+      catch{if(current())s.storageError=true;}
+      if(!current())return count;s.hydrated=true;
+    }
+    // Cached job identity alone is not permission to fetch or reveal private rows.
+    if(!current()||state.cachedSources.job||state.errors.job||now()-(state.fetchedAt.job??0)>=15*mins){s.verified=false;return count;}
+    const due=(kind,age)=>force||now()-(s[kind+"Try"]||0)>=10*mins&&(now()-(s.record?.[kind]?.at||0)>=age||kind==="roster"&&!s.verified||kind==="profile"&&(!s.profileVerified||s.profileFailed));
+    for(const kind of ["profile","roster"]){
+      if(!current()||!due(kind,kind==="profile"?15*mins:5*mins))continue;
+      if(kind==="roster"&&(!s.profileVerified||s.profileFailed))continue;
+      s[kind+"Try"]=now();
+      try{
+        const payload=await request(kind==="profile"?"company/profile":"company/employees?striptags=true",currentKey);
+        if(!current())return count;
+        const value=kind==="profile"?tornJobCompany.profile(payload,s.company):tornJobCompany.employees(payload,s.owner,s.record?.profile?.value?.director?.id);
+        const at=now();s.record=tornJobCompany.snapshot(s.record,kind,value,at);
+        if(kind==="roster")s.verified=true;
+        else {s.profileVerified=true;s.profileFailed=false;}
+        try{await tornFactionDataCache.putCompany(s.owner,s.company,kind,value,at);s.storageError=false;}catch{s.storageError=true;}
+        if(!current())return count;
+        count++;s.error="";
+      }catch(e){
+        if(!current())return count;
+        if(kind==="profile"){s.profileFailed=true;s.verified=false;}
+        if(kind==="roster"&&([1,2,7,10,13,16,18].includes(e.tornCode)||[401,403].includes(e.httpStatus)||/membership not confirmed/i.test(String(e.message))))s.verified=false;
+        if(kind==="profile"&&/does not match/i.test(String(e.message))) {s.verified=false;s.error="Company membership changed; refresh employment.";return count;}
+        s.error=String(e.message??e)+"; previous observations retained.";
+      }
+    }
+    return count;
+  }
   async function batch(route,force=false,category=null,includeStatus=false,includeMerits=false){
     if(!secret)throw Error("Connect Torn API first.");
     const currentEpoch=epoch,currentKey=secret;
@@ -737,16 +805,17 @@ const tornGuideApi=(()=>{
     const visibleMerits=route===routeName()&&!category&&typeof tornRightRail!=="undefined"&&tornRightRail.meritsVisible();
     const meritKeys=includeMerits||visibleMerits?["honors","medals","honorCatalog","medalCatalog","battlestats","bars","gym","perks","gymCatalog"]:[];
     const visibleTimeline=route===routeName()&&!category&&timelineDemand();
-    const explicitNames=new Set([...(ROUTES[route]||ROUTES.home),...(includeStatus?ROUTES.quickStatus:[]),...meritKeys]);
+    const explicitNames=new Set([...(route==="jobs"&&jobTab()==="catalog"?[]:ROUTES[route]||ROUTES.home),...(includeStatus?ROUTES.quickStatus:[]),...meritKeys]);
     const railNames=visibleTimeline?ROUTES.calendar:[];
     // Refresh rail dependencies by TTL, not force simply because another page is refreshed.
     const railAge=name=>name==="factionWars"||name==="inventory:Drug"?4*mins:TTL[name]||15*mins;
-    const names=[...new Set([...explicitNames,...railNames])].filter(name=>stale(name,force&&explicitNames.has(name),visibleTimeline&&railNames.includes(name)?railAge(name):TTL[name]||15*mins));
+    const wantsCompany=companyDemand(route);
+    const names=[...new Set([...explicitNames,...railNames])].filter(name=>stale(name,force&&explicitNames.has(name),name==="job"&&wantsCompany?15*mins:visibleTimeline&&railNames.includes(name)?railAge(name):TTL[name]||15*mins)||name==="job"&&wantsCompany&&state.cachedSources.job&&now()-(state.failedAt.job||0)>=10*mins);
     const cats=route==="inventory"
       ?(category?[category]:Object.keys(state.inventory).filter(c=>inventoryTypes.includes(c)))
       :(route==="energy"||route==="calendar"||route==="actions")?["Candy","Drug","Booster",...(/^hospital(?:ized)?$/i.test(String((state.data.profile?.profile??state.data.profile)?.status?.state??""))?["Medical"]:[])]:route==="warPreparation"?["Drug"]:(route==="niceRefresh"||route==="merits")?["Candy"]:route==="stats"?["Candy","Drug","Booster"]:route==="home"?["Candy","Drug","Alcohol","Tool","Enhancer","Booster","Energy Drink","Medical","Material","Supply Pack","Clothing","Defensive","Temporary","Other","Special","Flower"]:route==="crime"?["Tool","Enhancer","Material"]:[];
     const selectedCats=[...new Set([...cats,...(visibleTimeline?["Candy","Drug","Booster"]:[])])].filter(cat=>inventoryTypes.includes(cat)&&stale("inventory:"+cat,force&&cats.includes(cat),visibleTimeline?railAge("inventory:"+cat):TTL["inventory:"+cat]||15*mins));
-    if(!names.length&&!selectedCats.length)return {failures:0,requested:0,skipped:true};
+    if(!names.length&&!selectedCats.length&&!(wantsCompany&&companyDue(force))&&!(route==="jobs"&&jobTab()!=="catalog"&&typeof tornJobCompany!=="undefined"&&(!workSession?.loaded||workSession.epoch!==epoch)))return {failures:0,requested:0,skipped:true};
     state.loading=true;announce();
     let succeeded=0,failures=0;
     const userNames=names.filter(name=>!name.endsWith("Catalog") && !["factionWars","factionRankedWars","personalstats","rehabStats","factionChain","warAttacks"].includes(name));
@@ -809,8 +878,11 @@ const tornGuideApi=(()=>{
     }
     await Promise.all(Array.from({length:Math.min(3,jobs.length)},()=>worker()));
     if(currentEpoch!==epoch||currentKey!==secret)return {failures,requested:jobs.length,discarded:true};
+    if(route==="jobs"&&jobTab()!=="catalog")await updateWorkHistory(currentEpoch);
+    if(wantsCompany&&companyDemand(route))succeeded+=await updateCompany(currentEpoch,currentKey,force);
+    if(currentEpoch!==epoch||currentKey!==secret)return {failures,requested:jobs.length,discarded:true};
     if(succeeded){state.updated=now();state.cached=false;}
-    if(!succeeded)state.storageWarning="No requested Torn API selections updated; last data is retained.";
+    if(!succeeded&&jobs.length)state.storageWarning="No requested Torn API selections updated; last data is retained.";
     state.loading=false;save();announce();
     if(typeof renderRoute==="function" && location.hash!=="#profile" && route!=="timers" && route!=="railTimers")renderRoute();
     return {failures,requested:jobs.length,skipped:false};
@@ -903,7 +975,7 @@ const tornGuideApi=(()=>{
   }
   return {state,connect,refresh,loadPage,loadInventory,acceptLocalSnapshot,gearUid,readGear,loadGear,checkGearDaily,readRwMarket,loadRwMarket,readPassiveRwMarket,acceptRwSnapshot,passiveRwReport,readCrimeProgress,loadCrimeProgress,refreshCrimeProgress,crimeVersion,
     disconnect,restore,setRemember,isRemembering:()=>remember,
-    isConnected:()=>Boolean(secret),warSettlementRead,attemptBudget,fastWarEligible,factionPassiveEligible,factionAccess,checkFactionAccess,autoFactionAccess,validFactionDecision,verifyBackupOwner,refreshOnResume,idleLogSession,idleLogPage,idleEligible,cancelIdleLog:()=>idleAbort?.abort(),inventoryTypes,routeName,TTL,ROUTES};
+    isConnected:()=>Boolean(secret),companyView,workHistory,warSettlementRead,attemptBudget,fastWarEligible,factionPassiveEligible,factionAccess,checkFactionAccess,autoFactionAccess,validFactionDecision,verifyBackupOwner,refreshOnResume,idleLogSession,idleLogPage,idleEligible,cancelIdleLog:()=>idleAbort?.abort(),inventoryTypes,routeName,TTL,ROUTES};
 })();
 
 const guideSteps = [
