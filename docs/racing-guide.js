@@ -58,8 +58,61 @@ const tornRacingGuide=(()=>{
     out+='<p class="fine-print">Based on 475 points earned through official racing, with no crash losses or other spending. Spending does not reduce earned points used to determine class. Company-bought points do not count toward promotion.</p>';
     return out;
   }
+  const tabs=[["overview","Overview"],["garage","Garage"],["progression","Progression"],["tracks","Tracks & Setups"],["history","Race History"]];
+  let prefs=null,owner=null,page=0;
+  function preference(){return prefs??=tornWorkspace.preference("racing",tabs,{tab:"overview",surface:"All",search:"",spend:{E:0,D:15,C:63,B:130},historyQuery:"",historyType:"all"});}
+  function currentTab(){return preference().get().tab;}
+  function restorePrefs(){
+    const p=preference().get(),id=tornGuideApi.state.identity?.id??"guest";
+    if(id!==owner){owner=id;page=0;}
+    config.filter=["All","Tarmac","Dirt"].includes(p.surface)?p.surface:"All";config.search=typeof p.search==="string"?p.search.slice(0,120):"";
+    for(const [k,v] of Object.entries({E:0,D:15,C:63,B:130}))config.spend[k]=Number.isSafeInteger(p.spend?.[k])?Math.max(0,Math.min(475,p.spend[k])):v;
+  }
+  const fmt=x=>typeof x==="number"&&Number.isFinite(x)?x.toLocaleString("en-US",{maximumFractionDigits:4}):"—";
+  const time=x=>Number.isFinite(x)&&x>0?new Date(x).toISOString().slice(0,16).replace("T"," ")+" TCT":"Not yet observed";
+  const viewData=()=>tornGuideApi.isConnected()?tornGuideApi.racingView?.()??null:null;
+  const archive=()=>viewData()?.record??null;
+  const panel=(title,body)=>tornWorkspace.panel(title,body);
+  const metrics=items=>'<div class="workspace-metrics">'+items.map(([k,v])=>'<div><small>'+esc(k)+'</small><strong>'+esc(v)+'</strong></div>').join("")+'</div>';
+  const table=(cols,rows)=>'<div class="workspace-table-wrap"><table class="rg-table workspace-table"><thead><tr>'+cols.map(x=>'<th scope="col">'+esc(x)+'</th>').join("")+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map((v,i)=>'<td data-label="'+esc(cols[i])+'">'+v+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>';
+  function status(kinds){
+    const v=viewData(),r=v?.record;
+    if(!v)return '<p class="fine-print">Connect your Torn API key to load personal racing observations. The progression and track guides are available offline.</p>';
+    if(!v.hydrated)return '<p class="fine-print">Restoring retained racing observations…</p>';
+    return '<p class="fine-print" role="status">'+kinds.map(k=>esc(k)+': '+esc(time((k==="races"?r?.head:r?.[k])?.at))).join(" · ")+(Object.entries(v.errors??{}).filter(([k])=>kinds.includes(k)).map(([k,e])=>" · "+esc(k)+": "+esc(e)+" (previous observations retained)").join(""))+(v.storageError?" · Browser archive unavailable; latest data may only be in this session.":"")+'</p>';
+  }
+  const trackName=(id,r)=>r?.tracks?.rows.find(x=>x.id===id)?.name??r?.records?.rows.find(x=>x.id===id)?.name??("Track #"+id);
+  function overview(){
+    const r=archive(),s=tornRacingModel.summary(r),head=r?.head,active=head?r.rows.filter(x=>head.activeIds.includes(x.id)&&x.status!=="finished"):[];
+    const skill=tornRacingModel.skill(tornGuideApi.state.data.skills),known=!!head;
+    const recent=r?.rows.find(x=>x.status==="finished"&&x.result?.position!=null);
+    return panel("Racing overview",metrics([["Racing skill",fmt(skill)],["Retained races",known?fmt(s.total):"—"],["Observed wins",known?fmt(s.wins):"—"],["Observed podiums",known?fmt(s.podium):"—"],["Observed crashes",known?fmt(s.crashes):"—"],["Latest finished position",fmt(recent?.result?.position)]])+status(["races"])+'<p class="fine-print">Race counts are observed archive totals, not lifetime statistics. Driver class, license and available upgrade points are not inferred from cars or past results.</p>')+panel("Current race",!head?'<p>Current race not yet observed.</p>':(active.length?table(["Race","Track","Type","Status","Laps","Start (TCT)"],active.map(x=>[esc(x.title??("#"+x.id)),esc(trackName(x.track,r)),x.official?"Official":"Custom",esc(x.status),fmt(x.laps),esc(time(x.start*1000))])):'<p>No active race in the latest observed page.</p>')+'<p class="fine-print">Latest check '+esc(time(head.at))+'; this is a snapshot, not a live race timer.</p>')+panel("Next steps",'<p>Use Garage for enlisted cars, Progression for point budgeting, Tracks &amp; Setups for recommended builds, and Race History for observed results and lap records.</p><p><a href="https://www.torn.com/loader.php?sid=racing" target="_blank" rel="noopener noreferrer">Open Torn Raceway</a> · <a href="#calendar">Activity calendar</a></p>');
+  }
+  function garage(){
+    const r=archive(),cars=r?.garage?.rows??[],parts=new Map((r?.upgrades?.rows??[]).map(x=>[x.id,x.name])),active=cars.filter(x=>!x.removed);
+    const detail=x=>'<details class="rg-garage-car" data-collapse-key="racing-car:'+x.id+'"><summary><strong>'+esc(x.nickname||x.name)+'</strong> · '+esc(x.name)+' · Class '+esc(x.class)+' · '+(x.removed?"Removed":"Enlisted")+' · '+x.parts.length+' parts</summary><div class="rg-car-detail">'+metrics([["Points spent",fmt(x.spent)],["Worth",x.worth===null?"—":"$"+fmt(x.worth)],["Races entered",fmt(x.entered)],["Races won",fmt(x.won)],...tornRacingModel.statKeys.map(k=>[k.replaceAll("_"," ").replace(/^./,x=>x.toUpperCase()),fmt(x.stats[k])])])+'<p><strong>Installed upgrades</strong></p>'+(x.parts.length?'<ul>'+x.parts.map(k=>'<li>'+esc(parts.get(k)??("Upgrade #"+k))+'</li>').join("")+'</ul>':'<p>No installed parts reported.</p>')+'</div></details>';
+    return panel("Your racing garage",status(["garage","upgrades"])+(r?.garage?metrics([["Enlisted cars",fmt(active.length)],["Removed cars",fmt(cars.length-active.length)],["Reported parts",fmt(active.reduce((n,x)=>n+x.parts.length,0))]])+(cars.length?cars.map(detail).join(""):'<p>No enlisted cars reported.</p>'):'<p>Garage has not been loaded.</p>')+'<p class="fine-print">Car class and performance ratings are reported values for each vehicle, not your driver class. Upgrade names use the official upgrade catalog; unknown names show their IDs.</p>');
+  }
+  function historyRows(){
+    const r=archive(),p=preference().get(),q=String(p.historyQuery??"").toLowerCase(),type=p.historyType??"all";
+    const list=(r?.rows??[]).filter(x=>(type==="all"||(type==="official"?x.official:!x.official))&&(!q||[x.title,trackName(x.track,r),x.result?.car,x.status,x.id].join(" ").toLowerCase().includes(q)));
+    const pages=Math.max(1,Math.ceil(list.length/50));page=Math.min(Math.max(page,0),pages-1);
+    const shown=list.slice(page*50,(page+1)*50);
+    return '<p class="fine-print">'+fmt(list.length)+' matching observed races · Page '+(page+1)+' / '+pages+'</p>'+(shown.length?table(["Start (TCT)","Track / race","Type","Status","Car","Position","Skill gain","Best lap (API)","Race time (API)"],shown.map(x=>[esc(time(x.start*1000)),esc(trackName(x.track,r))+'<small>'+esc(x.title??("#"+x.id))+'</small>',x.official?"Official":"Custom",esc(x.status)+(x.result?.crashed===true?" · Crashed":""),esc(x.result?.car??"—"),fmt(x.result?.position),fmt(x.skillGain),fmt(x.result?.bestLap),fmt(x.result?.raceTime)])):'<p>No matching observed races.</p>')+'<div class="attack-actions"><button type="button" data-rg-page="-1" '+(page===0?"disabled":"")+'>Previous</button><button type="button" data-rg-page="1" '+(page>=pages-1?"disabled":"")+'>Next</button></div>';
+  }
+  function history(){
+    const r=archive(),p=preference().get(),s=tornRacingModel.summary(r),records=r?.records?.rows??[],rows=records.flatMap(x=>x.records.map(y=>[esc(x.name),esc(y.name),fmt(y.lap)]));
+    return panel("Observed race history",status(["races","tracks"])+metrics([["Finished races",r?.head?fmt(s.finished):"—"],["Known positions",r?.head?fmt(s.positions):"—"],["Known skill gain",fmt(s.skillGain)+(s.skillGain!==null&&s.skillKnown<s.finished?" + unknown":"")]])+'<div class="attack-filters"><label>Race type<select data-rg-history="historyType">'+[["all","All"],["official","Official"],["custom","Custom"]].map(([v,k])=>'<option value="'+v+'" '+(p.historyType===v?"selected":"")+'>'+k+'</option>').join("")+'</select></label><label>Search<input type="search" data-rg-history="historyQuery" value="'+esc(p.historyQuery??"")+'" placeholder="Track, car, race ID"></label></div><div class="attack-actions"><button type="button" data-rg-older '+(!r||!tornRacingModel.canOlder(r)||tornGuideApi.state.loading?"disabled":"")+'>Load earlier races</button></div>'+(r?.older?.blocked?'<p class="fine-print">Earlier pagination stopped at an ambiguous timestamp boundary; archive may be incomplete.</p>':'')+'<div data-rg-history-results>'+historyRows()+'</div><p class="fine-print">Only your own results are retained. Time fields are displayed as reported by the API, without an unverified unit conversion. History may have gaps between collection pages.</p>')+panel("Personal lap records",status(["records"])+(rows.length?table(["Track","Car","Lap time (API)"],rows):'<p>No personal lap records loaded.</p>')+'<p class="fine-print">API personal bests are a snapshot, separate from recorded race finishes. Lap time units have not been verified against the live client.</p>');
+  }
+
   function render(){
-    let output='<header class="panel topic-header"><h1 id="topic-title" tabindex="-1">Racing guide</h1><p>Reach Class A with a competitive car, minimal early upgrades and a track-specific garage plan.</p></header>';
+    restorePrefs();const tab=currentTab();
+    const head='<div class="activity-workspace">'+tornWorkspace.navigation("racing","Racing",tabs,tab,tornGuideApi.isConnected()&&!tornGuideApi.state.loading&&["overview","garage","history"].includes(tab))+'<div class="activity-workspace-content">';
+    if(tab==="overview")return head+overview()+'</div></div>';
+    if(tab==="garage")return head+garage()+'</div></div>';
+    if(tab==="history")return head+history()+'</div></div>';
+    let output="";
+    if(tab==="progression"){
     output+='<section class="panel"><div class="panel-heading"><h2>Golden rule: spend points in the next class</h2></div><div class="panel-content">'+
       '<div class="rg-rule">E: <strong>0</strong> upgrades · Use E earnings in D · D earnings in C · C earnings in B · Save B earnings for A.</div>'+
       '<p>Racing points, not Energy, are the currency used to upgrade cars. Official races award <strong>3 / 2 / 1</strong> points for 1st / 2nd / 3rd. Race points already spent still count toward class advancement, but can no longer fund the next car.</p>'+
@@ -75,6 +128,8 @@ const tornRacingGuide=(()=>{
       output+='<label class="rg-input">Spend in class '+c.cls+'<input type="number" min="0" max="475" step="1" data-rg-spend="'+c.cls+'" value="'+config.spend[c.cls]+'"></label>';
     }
     output+='</div><div id="rg-budget">'+scoreMarkup()+'</div></div></section>';
+    }
+    if(tab==="tracks"){
     output+='<section class="panel"><div class="panel-heading"><h2>Best cars and upgrade setup for all 16 tracks</h2></div><div class="panel-content">'+
       '<p class="fine-print">Practical shared Class A setups with minimal duplicate cars, not promises of winning against drivers with higher racing skill. A dedicated Turbo 2 can perform slightly better on some tighter tracks; this plan prioritizes versatility and racing-point efficiency. For lower classes, use the one-car progression above. Tarmac uses Track Tyres, Paddle Shift Gearbox and Adjustable Coil-over Suspension; dirt uses Rally Tyres, Rally Gearbox and Group N Rally Suspension. Use Stage Three ECU Remap even on Turbo 2 builds.</p>'+
       '<div class="rg-filter"><div role="group" aria-label="Track surface">'+["All","Tarmac","Dirt"].map(surface=>'<button type="button" data-rg-filter="'+surface+'" class="rg-filter-btn '+(config.filter===surface?"is-selected":"")+'">'+surface+'</button>').join("")+'</div>'+
@@ -86,6 +141,8 @@ const tornRacingGuide=(()=>{
       '<li><strong>Edomondo NSX · Tarmac / Short / Turbo 3:</strong> one speed-focused setup for Industrial, Vector, Meltdown, Underdog, Commerce and Sewage. A second T2 NSX brings too little benefit to justify prioritizing it.</li>'+
       '<li><strong>Edomondo NSX · Dirt / Short / Turbo 3:</strong> a separate NSX configured for dirt, primarily Parkland and a practical alternative on Hammerhead and other dirt tracks.</li>'+
       '<li>Only then add specialists for individual tracks, such as a dirt Long-ratio NSX for Two Islands. Keep your Class B Colina Tanprice for Mudpit.</li></ol></div></section>';
+    }
+    if(tab==="progression"){
     output+='<section class="panel"><div class="panel-heading"><h2>Racing habits and points efficiency</h2></div><div class="panel-content"><ul class="rg-tips">'+
       '<li><strong>Race frequently:</strong> official races award points and double racing-skill gains; custom races earn skill but no upgrade points.</li>'+
       '<li><strong>Skill matters:</strong> run long multi-driver custom races when not racing official events. Higher placements and more competitors help skill gain.</li>'+
@@ -95,7 +152,8 @@ const tornRacingGuide=(()=>{
       '<li><strong>Watch timing:</strong> only one race at a time, no travel during a race, and a 15-minute wait after leaving an official race.</li>'+
       '<li><strong>Companies:</strong> some Mechanic Shops or Car Dealerships can exchange job points for racing points; those do not advance class, but can finance upgrades.</li></ul>'+
       '<p class="fine-print">References: <a target="_blank" rel="noopener noreferrer" href="https://wiki.torn.com/wiki/Raceway">Official Raceway wiki</a> · <a target="_blank" rel="noopener noreferrer" href="https://www.torn.ing/guides/racing-complete-guide">Torning 2026 racing guide</a> · <a target="_blank" rel="noopener noreferrer" href="https://tornindex.com/guides/racing/">Torn Index upgrade progression</a>. Vehicle names use Torn’s renamed catalog (Lolo 458 was Ferrari 458, Chevalier CZ06 was Corvette Z06).</p></div></section>';
-    return output;
+    }
+    return head+output+'</div></div>';
   }
   function tracksMarkup(){
     const query=config.search.trim().toLowerCase();
@@ -110,12 +168,25 @@ const tornRacingGuide=(()=>{
   function wire(view){
     if(view.dataset.rgBound)return;
     view.dataset.rgBound="yes";
+    const draw=()=>{if(location.hash==="#racing")view.innerHTML=render()+tornToolsGuide.contextLinks("racing");};
+    const request=(route="racing",force=false)=>{if(tornGuideApi.isConnected())void tornGuideApi.loadPage(route,force).catch(()=>{}).finally(draw);};
+    const updateHistory=()=>{const e=view.querySelector("[data-rg-history-results]");if(e)e.innerHTML=historyRows();};
+    view.addEventListener("click",e=>{
+      if(location.hash!=="#racing")return;
+      const b=e.target.closest('[data-workspace-route="racing"],[data-workspace-refresh="racing"],[data-rg-older],[data-rg-page]');if(!b||b.disabled)return;
+      if(b.dataset.workspaceTab&&tabs.some(x=>x[0]===b.dataset.workspaceTab)){preference().patch({tab:b.dataset.workspaceTab});page=0;draw();view.querySelector('[data-workspace-route="racing"][data-workspace-tab="'+currentTab()+'"]')?.focus({preventScroll:true});if(["overview","garage","history"].includes(currentTab()))request();}
+      else if(b.hasAttribute("data-workspace-refresh")){b.disabled=true;request("racing",true);}
+      else if(b.hasAttribute("data-rg-older")){b.disabled=true;request("raceHistory");}
+      else if(b.dataset.rgPage){page+=Number(b.dataset.rgPage);updateHistory();}
+    });
+    const historyChange=e=>{if(location.hash!=="#racing")return;const k=e.target.dataset.rgHistory;if(!["historyType","historyQuery"].includes(k))return;preference().patch({[k]:String(e.target.value).slice(0,120)});page=0;updateHistory();};
+    view.addEventListener("change",historyChange);view.addEventListener("input",historyChange);
     view.addEventListener("change",event=>{
       const el=event.target;
       if(el.dataset.rgSpend){
         const cls=el.dataset.rgSpend;
         config.spend[cls]=Math.min(475,Math.max(0,Math.floor(Number(el.value)||0)));
-        el.value=config.spend[cls];
+        el.value=config.spend[cls];preference().patch({spend:{...config.spend}});
         const target=view.querySelector("#rg-budget");
         if(target)target.innerHTML=scoreMarkup();
       }
@@ -123,15 +194,15 @@ const tornRacingGuide=(()=>{
     view.addEventListener("click",event=>{
       const el=event.target.closest("[data-rg-filter]");
       if(!el)return;
-      config.filter=el.dataset.rgFilter;
+      config.filter=el.dataset.rgFilter;preference().patch({surface:config.filter});
       for(const b of view.querySelectorAll("[data-rg-filter]"))b.classList.toggle("is-selected",b===el);
       view.querySelector("#rg-tracks").innerHTML=tracksMarkup();
     });
     view.addEventListener("input",event=>{
       if(!event.target.hasAttribute("data-rg-search"))return;
-      config.search=event.target.value;
+      config.search=event.target.value;preference().patch({search:config.search.slice(0,120)});
       view.querySelector("#rg-tracks").innerHTML=tracksMarkup();
     });
   }
-  return {render,wire,tracks,classes,config,budget,tracksMarkup};
+  return {render,wire,currentTab,tracks,classes,config,budget,tracksMarkup};
 })();

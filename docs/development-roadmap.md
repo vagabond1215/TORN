@@ -516,3 +516,6 @@ Jobs implementation committed; inventory masonry fixed. Attacking first workspac
 
 ### Crime workspace implementation (2026-12-05)
 Implemented docked Crime navigation, progress, equipment planning and shared Log history view. Next Racing: preserve points calculator, class guidance and 16 track setups while adding scoped personal observations where confirmed. Education follows with course catalog, active course and a manual queue; no unsupported prerequisite inference. Remaining debt includes durable unified Log history and exact profitability evidence, native verification for all new workspaces. No temporary design artifacts.
+
+### Racing workspace (2026-12-05)
+Implemented Overview, Garage, Progression, Tracks & Setups, Race History. Official v2 own-account races/enlistedcars/racingrecords plus public tracks/upgrade catalog; verified schema, not authenticated live responses. Uses existing batch coordinator, tab-scoped reads and IndexedDB projected own-account records, ID merge, completed result protection, earlier page boundary guard. Existing class calculator and 16-track advice retained with persistent preferences. Driver class and available racing points still unverified; lap time units not converted. Education is next, with durable manual course queue and existing catalog/discount data. Shared Log retention remains outstanding.
