@@ -218,6 +218,9 @@ const tornFactionDataCache=(()=>{
  function racingKey(owner){if(!valid(owner))throw Error("Invalid racing archive owner.");return JSON.stringify([owner,"personal-racing"]);}
  async function getRacing(owner){return tornRacingModel.restore(await read(racingKey(owner)),owner);}
  async function putRacing(owner,r){return update(racingKey(owner),old=>tornRacingModel.combine(old,r,owner));}
- return {getRacing,putRacing,racingKey,getPersonalAttacks,putPersonalAttacks,personalAttackKey,getCompany,putCompany,getWorkHistory,putWorkHistory,companyKey,liveKey,liveBackupKey,combineLiveWar,restoreLiveWar,mergeLiveWar,liveMissing,getLiveWar,putLiveWar,key,warKey,project,reusable,mergeNews,getWar,putWar,getNews,putNews,historyIndex,recoverHistory,getHistory,restorePages,getIntelHistory,putIntelHistory,mergeIntelHistory,getBalance,putBalance};
+ function moneyHistoryKey(owner){if(!valid(owner))throw Error("Invalid money archive owner.");return JSON.stringify([owner,"personal-money-history"]);}
+ async function getMoneyHistory(owner){return tornMoneyModel.merge(await read(moneyHistoryKey(owner)));}
+ async function putMoneyHistory(owner,samples){return update(moneyHistoryKey(owner),old=>tornMoneyModel.merge(old,samples));}
+ return {getMoneyHistory,putMoneyHistory,moneyHistoryKey,getRacing,putRacing,racingKey,getPersonalAttacks,putPersonalAttacks,personalAttackKey,getCompany,putCompany,getWorkHistory,putWorkHistory,companyKey,liveKey,liveBackupKey,combineLiveWar,restoreLiveWar,mergeLiveWar,liveMissing,getLiveWar,putLiveWar,key,warKey,project,reusable,mergeNews,getWar,putWar,getNews,putNews,historyIndex,recoverHistory,getHistory,restorePages,getIntelHistory,putIntelHistory,mergeIntelHistory,getBalance,putBalance};
 })();
 if(typeof module!=="undefined")module.exports=tornFactionDataCache;

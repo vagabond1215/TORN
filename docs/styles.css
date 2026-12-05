@@ -3292,3 +3292,9 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
 .edu-queue-table .attack-actions{margin:0}
 .activity-workspace .edu-panel{max-width:none}
 .activity-workspace .edu-filters input[type="search"]{min-width:0;max-width:100%}
+
+/* Money workspace: manual estimates remain separate from observed balances. */
+.money-budget-inputs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:.55rem}
+.money-budget-inputs label{display:flex;flex-direction:column;gap:.25rem;font-size:.8rem}
+.money-budget-inputs input{min-width:0;width:100%;box-sizing:border-box}
+.activity-workspace .home-networth{max-width:none}

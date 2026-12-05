@@ -252,6 +252,7 @@ function renderTopic(route) {
   if (route === "crime") { view.innerHTML = tornCrimeGuide.render()+tornToolsGuide.contextLinks("crime"); tornCrimeGuide.wireWorkspace(view); return; }
   if (route === "merits") { view.innerHTML=tornMeritGuide.render();tornMeritGuide.wire(view);return; }
   if (route === "education") { view.innerHTML = renderEducationPage(); wireEducationPage(view); return; }
+  if (route === "money") {view.innerHTML=tornMoneyGuide.render()+tornToolsGuide.contextLinks("money");tornMoneyGuide.wire(view);return;}
   if (route === "stocks") { view.innerHTML = '<h1 id="topic-title" tabindex="-1" class="sr-only">Stocks</h1>'+renderStocksPanel(); wireStocksPanel(view); return; }
   if (route === "inventory") { view.innerHTML = renderInventoryPage()+tornToolsGuide.contextLinks("inventory"); layoutInventoryTiles(view); return; }
   if (route === "jobs") { view.innerHTML = tornJobsGuide.render(); tornJobsGuide.wire(view); return; }
@@ -488,7 +489,7 @@ byId("remember-active").addEventListener("change",event=>{
 });
 window.addEventListener("torn-guide-sync",updateRefreshUI);
 window.addEventListener("torn-guide-sync",tornWarIntelligenceUi.tick);
-setInterval(()=>{syncFactionNavigation();tornGuideApi.autoFactionAccess();updateSyncCounter();updateHomeLiveBars();tornToolsGuide.tickStatus();tornRightRail.tick();tornMeritGuide.tick();tornRoadmap.tickOngoing();tornCrimeGuide.tickGrowth();tornActivityScheduler.tickTimeline();tornWarPayoutVerification.tick();tornFactionLog.tick();tornWarSettlementUi.tick();tornWarIntelligenceUi.tick();tornFactionLedger.tick();tornLogGuide.tick();updateInventoryAges();for(const el of document.querySelectorAll("[data-edu-deadline]"))el.textContent=tornTctClock.formatDuration((Number(el.dataset.eduDeadline)-Date.now())/1000);},1000); // local UI ticks; active Energy watcher independently rate-limits read-only API checks
+setInterval(()=>{syncFactionNavigation();tornGuideApi.autoFactionAccess();updateSyncCounter();updateHomeLiveBars();tornToolsGuide.tickStatus();tornRightRail.tick();tornMeritGuide.tick();tornRoadmap.tickOngoing();tornCrimeGuide.tickGrowth();tornActivityScheduler.tickTimeline();tornWarPayoutVerification.tick();tornFactionLog.tick();tornWarSettlementUi.tick();tornWarIntelligenceUi.tick();tornFactionLedger.tick();tornLogGuide.tick();updateInventoryAges();for(const el of document.querySelectorAll("[data-money-deadline]"))el.textContent=tornTctClock.formatDuration(Math.max(0,(Number(el.dataset.moneyDeadline)-Date.now())/1000));for(const el of document.querySelectorAll("[data-edu-deadline]"))el.textContent=tornTctClock.formatDuration((Number(el.dataset.eduDeadline)-Date.now())/1000);},1000); // local UI ticks; active Energy watcher independently rate-limits read-only API checks
 
 // The ellipsis is an unframed button; settings remain independent of API login.
 function syncSettingsControls(){
