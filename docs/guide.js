@@ -249,7 +249,7 @@ function renderTopic(route) {
   if (route === "log") {view.innerHTML=tornLogGuide.render();tornLogGuide.wire(view);tornLogGuide.request();return;}
   if (route === "stats") { view.innerHTML = tornStatPlanner.render()+tornToolsGuide.contextLinks("stats"); tornStatPlanner.wire(view); return; }
   if (route === "racing") { view.innerHTML = tornRacingGuide.render()+tornToolsGuide.contextLinks("racing"); tornRacingGuide.wire(view); return; }
-  if (route === "crime") { view.innerHTML = tornCrimeGuide.render()+tornToolsGuide.contextLinks("crime"); return; }
+  if (route === "crime") { view.innerHTML = tornCrimeGuide.render()+tornToolsGuide.contextLinks("crime"); tornCrimeGuide.wireWorkspace(view); return; }
   if (route === "merits") { view.innerHTML=tornMeritGuide.render();tornMeritGuide.wire(view);return; }
   if (route === "education") { view.innerHTML = renderEducationPage(); wireEducationPage(view); return; }
   if (route === "stocks") { view.innerHTML = '<h1 id="topic-title" tabindex="-1" class="sr-only">Stocks</h1>'+renderStocksPanel(); wireStocksPanel(view); return; }

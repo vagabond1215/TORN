@@ -193,7 +193,16 @@ const tornLogGuide=(()=>{
    ensureOwner();
    return '<header class="panel topic-header"><h1 id="topic-title" tabindex="-1">Log</h1><p>Your personal Torn activity history from the official Log page and authorized Torn API, in one chronological view.</p></header><section class="panel"><div class="panel-heading"><h2>Activity archive</h2></div><div class="panel-content log-guide"><div class="log-actions"><a href="'+source+'" target="_blank" rel="noopener noreferrer">Open Torn Log</a><button type="button" data-log-sync '+(!owner()?"disabled":"")+'>Sync companion archive</button><a href="./torn-companion.user.js" target="_blank" rel="noopener noreferrer">Install / update companion</a></div><small>On Torn, loaded personal log entries are captured automatically while focused unless you turn auto-capture off. Scroll or change filters manually to load more. Companion captures are scoped to your player and retain up to 2,000 newest entries; older entries may be discarded. No server upload. Unrecognized timestamps are skipped; identical events at the same second are matched by observed multiplicity, so history may be incomplete. Clear the archive from the Torn Log capture panel.</small><div class="log-filters"><label>Search log <input type="search" data-log-query value="'+esc(query)+'" placeholder="Xanax, gym, item, cash…"></label><label>UTC date <input type="date" data-log-date value="'+esc(day)+'"></label><button type="button" data-log-reset>Clear filters</button></div><div data-log-results>'+content()+'</div></div></section>';
  }
+ function crimeEvents(){
+   const id=owner();if(!id||id!==priorOwner)return [];
+   return unifiedRows(packet?.playerId===id?packet.rows:[],archive?.rows??[]).flatMap(row=>{
+     const k=row.source==="api"?apiKind(row):companionKind(row);
+     if(!k?.kind.startsWith("crime:"))return [];
+     return [{at:row.at,text:row.text,source:row.source,possibleOverlap:!!row.possibleOverlap,kind:k.kind,nerve:k.nerve??null}];
+   });
+ }
  function paint(){
+   if(location.hash==="#crime"&&typeof tornCrimeGuide!=="undefined")tornCrimeGuide.paintHistory?.();
    if(location.hash!=="#log")return;
    const view=document.getElementById("topic-view"),results=view?.querySelector("[data-log-results]");if(!results)return;results.innerHTML=content();
    const button=view.querySelector("[data-log-sync]");if(button)button.disabled=!owner();
@@ -226,5 +235,5 @@ const tornLogGuide=(()=>{
  window.addEventListener("focus",request);
  document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")request();});
  window.addEventListener("load",()=>{if(location.hash==="#log")setTimeout(request,1500);},{once:true});
- return {render,wire,request,validate,rehabHistory,rehabPayments,unifiedRows,filterRows,tick,decodeApiPage,mergeApiRows,newArchive,nextApiTask,applyApiPage,apiKind,companionKind,describeApi};
+ return {render,wire,request,validate,crimeEvents,rehabHistory,rehabPayments,unifiedRows,filterRows,tick,decodeApiPage,mergeApiRows,newArchive,nextApiTask,applyApiPage,apiKind,companionKind,describeApi};
 })();

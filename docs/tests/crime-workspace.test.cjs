@@ -1,0 +1,17 @@
+"use strict";
+const assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path");
+const read=p=>fs.readFileSync(path.join(__dirname,"..",p),"utf8");
+const api={state:{identity:{id:1},data:{bars:{bars:{nerve:{current:0,maximum:45}}}},inventory:{Tool:[],Enhancer:[]},inventoryErrors:{},fetchedAt:{}},isConnected:()=>true,crimeVersion:()=>2,readCrimeProgress:id=>id===1?{crimes:{skill:100,uniques:[]}}:null};
+const store=new Map(),ls={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v)};
+const W=new Function("tornGuideApi","localStorage",read("activity-workspace.js")+"\nreturn tornWorkspace;")(api,ls);
+const log={crimeEvents:()=>[{at:Date.UTC(2026,11,5),text:"Recognized crime",kind:"crime:ordinary:success",nerve:5,source:"api",possibleOverlap:false},{at:Date.UTC(2026,11,5),text:"Possible duplicate",kind:"crime:ordinary:success",nerve:5,source:"companion",possibleOverlap:true}]};
+const make=()=>new Function("tornGuideApi","tornWorkspace","tornLogGuide","payload","localStorage",read("crime-guide.js")+"\nreturn tornCrimeGuide;")(api,W,log,()=>null,ls);
+const tab=x=>{ls.setItem("torn-guide:workspace:v1:crime:1",JSON.stringify({tab:x}));return make().render();};
+let out=tab("overview");assert.ok(out.includes("0 / 45"));assert.ok(out.includes("How crimes and nerve work"));assert.ok(!out.includes("Crime reference</h2>"));
+out=tab("progress");assert.ok(out.includes("Search for Cash"));assert.ok(out.includes("100"));assert.ok(out.includes("0 / 34"));assert.ok(out.includes("Not loaded"));
+out=tab("planning");assert.ok(out.includes("Equipment checklist"));assert.ok(out.includes("Metal Detector"));assert.ok(out.includes("Recommended completion order"));
+out=tab("reference");assert.equal((out.match(/data-collapse-key="crime-reference:/g)||[]).length,13);
+out=tab("history");assert.ok(out.includes("Recognized crime"));assert.ok(out.includes("1 possibly overlapping"));assert.ok(out.includes("Known Nerve spent"));assert.ok(out.includes("no net profit per Nerve"));
+const p=W.preference("crime",[["overview","Overview"],["history","History"]],{tab:"overview"});assert.equal(p.get().tab,"history");p.patch({historyQuery:"test"});assert.equal(p.get().historyQuery,"test");api.state.identity.id=2;assert.equal(p.get().tab,"overview");assert.equal(p.get().historyQuery,undefined);
+api.crimeVersion=()=>1;assert.ok(make().render().includes("Crimes 1.0"));
+console.log("Crime tabs, reference coverage, log ambiguity and preference isolation passed.");

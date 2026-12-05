@@ -3271,3 +3271,18 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
 .attack-bars{display:flex;height:7px;background:var(--canvas);border-radius:3px;overflow:hidden;margin:.2rem 0}.attack-bars .attack-out{background:#7fbd83}.attack-bars .attack-in{background:#cc8a7d}
 @container(max-width:620px){.attack-table,.attack-table tbody{display:block}.attack-table thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}.attack-table tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.2rem;padding:.3rem 0;border-bottom:1px solid var(--border)}.attack-table td{display:block;text-align:left!important;border:0}.attack-table td:before{content:attr(data-label);display:block;color:var(--muted);font-size:.7rem}}
 @media(max-width:560px){#topic-view .attacking-docked .faction-management-titlebar [data-attack-tab]{flex:1 1 auto;padding:.25rem .45rem;font-size:.73rem}}
+
+/* Shared activity workspace: same docked titlebar as Faction Management. */
+.layout>main:has(>#topic-view:not([hidden])>.activity-workspace){padding-top:0}
+.activity-workspace-content{padding-top:.45rem}
+#topic-view .activity-workspace [data-workspace-tab]{flex:0 1 auto;min-width:0;min-height:var(--guide-bar-height);padding:.3rem .85rem;white-space:nowrap}
+.workspace-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:.45rem}
+.workspace-metrics>div{background:var(--raised);border:1px solid var(--border);padding:.55rem;border-radius:4px;min-width:0}
+.workspace-metrics small{display:block;color:var(--muted);font-size:.74rem}
+.workspace-metrics strong{display:block;color:var(--accent-strong);margin-top:.25rem}
+.workspace-table-wrap{container-type:inline-size;overflow:visible}
+.workspace-table{width:100%;font-variant-numeric:tabular-nums}
+.workspace-table :is(th,td){white-space:normal;overflow-wrap:anywhere;padding:.35rem}
+.workspace-progress{height:5px;background:var(--canvas);border-radius:4px;overflow:hidden;margin-top:.2rem}.workspace-progress span{display:block;background:var(--accent);height:100%}
+@container(max-width:580px){.workspace-table,.workspace-table tbody{display:block}.workspace-table thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}.workspace-table tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.2rem;border-bottom:1px solid var(--border);padding:.3rem 0}.workspace-table td{display:block;text-align:left!important;border:0}.workspace-table td:first-child{grid-column:1/-1}.workspace-table td:before{content:attr(data-label);display:block;color:var(--muted);font-size:.7rem}}
+@media(max-width:560px){#topic-view .activity-workspace [data-workspace-tab]{flex:1 1 auto;padding:.25rem .45rem;font-size:.73rem}}

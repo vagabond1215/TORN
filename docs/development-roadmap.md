@@ -513,3 +513,6 @@ Suggested sequence: Jobs native acceptance → Attacking (largest functional gap
 
 ### Workspace progress (2026-12-05)
 Jobs implementation committed; inventory masonry fixed. Attacking first workspace implemented (personal API archive, filters and analytics, manual targets, equipment/perks). Native verification and historical gap coverage remain. Next planned page: Crime; then Racing and Education. Do not confuse own personal attacks with faction war records.
+
+### Crime workspace implementation (2026-12-05)
+Implemented docked Crime navigation, progress, equipment planning and shared Log history view. Next Racing: preserve points calculator, class guidance and 16 track setups while adding scoped personal observations where confirmed. Education follows with course catalog, active course and a manual queue; no unsupported prerequisite inference. Remaining debt includes durable unified Log history and exact profitability evidence, native verification for all new workspaces. No temporary design artifacts.

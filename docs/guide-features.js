@@ -628,14 +628,14 @@ const tornGuideApi=(()=>{
   const crimeRetry=new Map();
   let crimeRefreshTask=null;
   function refreshCrimeProgress(){
-    if(!secret||document.visibilityState!=="visible"||!["home","crime"].includes(routeName()))return Promise.resolve(false);
+    if(!secret||document.visibilityState!=="visible"||!["home","crime"].includes(routeName())||routeName()==="crime"&&typeof tornCrimeGuide!=="undefined"&&!["overview","progress"].includes(tornCrimeGuide.currentTab()))return Promise.resolve(false);
     if(crimeRefreshTask)return crimeRefreshTask;
     const owner=epoch;
     if(crimeVersion()===1)return Promise.resolve(false);
     crimeRefreshTask=(async()=>{
       let changed=false;
       for(let id=1;id<=13;id++){
-        if(owner!==epoch||document.visibilityState!=="visible"||!["home","crime"].includes(routeName()))break;
+        if(owner!==epoch||document.visibilityState!=="visible"||!["home","crime"].includes(routeName())||routeName()==="crime"&&typeof tornCrimeGuide!=="undefined"&&!["overview","progress"].includes(tornCrimeGuide.currentTab()))break;
         const path="user/"+id+"/crimes",key=owner+":"+id;
         if(gearRead(path)||now()-(crimeRetry.get(key)||0)<15*mins)continue;
         try{const data=await gearRequest(path);if(data?.crimes){crimeVersionEpoch=owner;detectedCrimeVersion=2;}changed=true;crimeRetry.delete(key);}catch(error){crimeRetry.set(key,now());if(/(?:migrate|switch|upgrade).{0,50}crimes.{0,10}(?:2|v2)|crimes.{0,10}(?:2|v2).{0,50}(?:migrate|switch|upgrade)/i.test(String(error.message))){crimeVersionEpoch=owner;detectedCrimeVersion=1;changed=true;break;}}
@@ -853,8 +853,10 @@ const tornGuideApi=(()=>{
     const visibleMerits=route===routeName()&&!category&&typeof tornRightRail!=="undefined"&&tornRightRail.meritsVisible();
     const meritKeys=includeMerits||visibleMerits?["honors","medals","honorCatalog","medalCatalog","battlestats","bars","gym","perks","gymCatalog"]:[];
     const visibleTimeline=route===routeName()&&!category&&timelineDemand();
+    const crimeTab=route==="crime"&&typeof tornCrimeGuide!=="undefined"?tornCrimeGuide.currentTab():"overview";
+    const crimeNames=route==="crime"?({overview:["bars","skills"],progress:["bars","skills"],planning:["skills","itemCatalog"],reference:[],history:[]}[crimeTab]??ROUTES.crime):null;
     const attackNames=route==="attacking"?(attackTab()==="overview"?["bars","battlestats"]:attackTab()==="equipment"?["equipment","perks","battlestats"]:[]):null;
-    const explicitNames=new Set([...(attackNames??(route==="jobs"&&jobTab()==="catalog"?[]:ROUTES[route]||ROUTES.home)),...(includeStatus?ROUTES.quickStatus:[]),...meritKeys]);
+    const explicitNames=new Set([...(attackNames??crimeNames??(route==="jobs"&&jobTab()==="catalog"?[]:ROUTES[route]||ROUTES.home)),...(includeStatus?ROUTES.quickStatus:[]),...meritKeys]);
     const railNames=visibleTimeline?ROUTES.calendar:[];
     // Refresh rail dependencies by TTL, not force simply because another page is refreshed.
     const railAge=name=>name==="factionWars"||name==="inventory:Drug"?4*mins:TTL[name]||15*mins;
@@ -862,7 +864,7 @@ const tornGuideApi=(()=>{
     const names=[...new Set([...explicitNames,...railNames])].filter(name=>stale(name,force&&explicitNames.has(name),name==="job"&&wantsCompany?15*mins:visibleTimeline&&railNames.includes(name)?railAge(name):TTL[name]||15*mins)||name==="job"&&wantsCompany&&state.cachedSources.job&&now()-(state.failedAt.job||0)>=10*mins);
     const cats=route==="inventory"
       ?(category?[category]:Object.keys(state.inventory).filter(c=>inventoryTypes.includes(c)))
-      :(route==="energy"||route==="calendar"||route==="actions")?["Candy","Drug","Booster",...(/^hospital(?:ized)?$/i.test(String((state.data.profile?.profile??state.data.profile)?.status?.state??""))?["Medical"]:[])]:route==="warPreparation"?["Drug"]:(route==="niceRefresh"||route==="merits")?["Candy"]:route==="stats"?["Candy","Drug","Booster"]:route==="home"?["Candy","Drug","Alcohol","Tool","Enhancer","Booster","Energy Drink","Medical","Material","Supply Pack","Clothing","Defensive","Temporary","Other","Special","Flower"]:route==="crime"?["Tool","Enhancer","Material"]:[];
+      :(route==="energy"||route==="calendar"||route==="actions")?["Candy","Drug","Booster",...(/^hospital(?:ized)?$/i.test(String((state.data.profile?.profile??state.data.profile)?.status?.state??""))?["Medical"]:[])]:route==="warPreparation"?["Drug"]:(route==="niceRefresh"||route==="merits")?["Candy"]:route==="stats"?["Candy","Drug","Booster"]:route==="home"?["Candy","Drug","Alcohol","Tool","Enhancer","Booster","Energy Drink","Medical","Material","Supply Pack","Clothing","Defensive","Temporary","Other","Special","Flower"]:route==="crime"&&crimeTab==="planning"?["Tool","Enhancer","Material"]:[];
     const selectedCats=[...new Set([...cats,...(visibleTimeline?["Candy","Drug","Booster"]:[])])].filter(cat=>inventoryTypes.includes(cat)&&stale("inventory:"+cat,force&&cats.includes(cat),visibleTimeline?railAge("inventory:"+cat):TTL["inventory:"+cat]||15*mins));
     if(!names.length&&!selectedCats.length&&!(wantsAttacks&&attackDue(force,route==="attackHistory"))&&!(wantsCompany&&companyDue(force))&&!(route==="jobs"&&jobTab()!=="catalog"&&typeof tornJobCompany!=="undefined"&&(!workSession?.loaded||workSession.epoch!==epoch)))return {failures:0,requested:0,skipped:true};
     state.loading=true;announce();

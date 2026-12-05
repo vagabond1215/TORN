@@ -2315,11 +2315,67 @@ const tornCrimeGuide = (() => {
     });
   }
 
+  const workspaceTabs=[["overview","Overview"],["progress","Progress"],["planning","Planning"],["reference","Reference"],["history","History"]];
+  let workspacePrefs=null,historyPage=0,historyOwner=null,workspaceNotice="",workspaceBusy=false;
+  function workspace(){return workspacePrefs??=tornWorkspace.preference("crime",workspaceTabs,{tab:"overview",historyQuery:"",historyDate:"",historyOutcome:"all"});}
+  function currentTab(){return workspace().get().tab;}
+  const show=v=>v===null||v===undefined?"—":number(v);
+  const crimePanel=(title,body)=>tornWorkspace.panel(title,body);
+  const timeLabel=at=>Number.isFinite(at)&&at>0?new Date(at).toISOString().slice(0,16).replace("T"," ")+" TCT":"Not yet observed";
+  function progressRows(){
+    return crimes.map(([name,risk,tip])=>{
+      const p=crimeProgress(name),cs=skill(name)??(Number.isFinite(p?.skill)?p.skill:null),ref=reference.find(x=>x[0]===name),total=ref?.[2]??null;
+      return {name,risk,tip,cs,total,uniques:Array.isArray(p?.uniques)?new Set(p.uniques.map(u=>u.id).filter(id=>id!=null)).size:null,loaded:!!p,ref};
+    });
+  }
+  function progressMarkup(rows){
+    const known=rows.filter(x=>x.cs!==null),done=known.filter(x=>x.cs>=100).length;
+    return '<div class="workspace-metrics">'+[["Skills observed",known.length+" / "+rows.length],["CS 100",done+" / "+rows.length],["Unique details observed",rows.filter(x=>x.uniques!==null).length+" / "+rows.length]].map(([k,v])=>'<div><small>'+esc(k)+'</small><strong>'+esc(v)+'</strong></div>').join("")+'</div><p class="fine-print">Skills observed '+esc(timeLabel(tornGuideApi.state.fetchedAt?.skills))+' · Unknown values are not zero. Unique totals use the existing documented reference, not a guarantee of all available rewards.</p><div class="workspace-table-wrap"><table class="crime-table workspace-table"><thead><tr><th>Crime</th><th>Skill</th><th>Documented uniques</th><th>Detail status</th></tr></thead><tbody>'+rows.map(x=>'<tr><td data-label="Crime">'+esc(x.name)+'</td><td data-label="Skill">'+show(x.cs)+(x.cs===null?'':'<div class="workspace-progress"><span style="width:'+Math.max(0,Math.min(100,x.cs))+'%"></span></div>')+'</td><td data-label="Uniques">'+(x.total>0?show(x.uniques)+" / "+x.total:"No documented count")+'</td><td data-label="Detail status">'+(x.loaded?"Retained observation":"Not loaded")+' <button type="button" class="text-button" data-crime-load="'+crimeIds[x.name]+'" '+(!tornGuideApi.isConnected()||workspaceBusy?"disabled":"")+'>Refresh</button></td></tr>').join("")+'</tbody></table></div>';
+  }
+  function equipmentMarkup(rows){
+    const items=rows.flatMap(x=>equipment(x.ref).map(([name,cat,reason,min])=>({crime:x.name,name,cat,reason,min,cs:x.cs,owned:inventoryStatus(name,cat),price:market(name)})));
+    return '<p class="fine-print">From existing crime reference and observed personal inventory. Prices are catalog market values, not purchase quotes. Unlock conditions are shown where documented.</p><div class="workspace-table-wrap"><table class="crime-table workspace-table"><thead><tr><th>Crime</th><th>Item</th><th>Requirement / purpose</th><th>Inventory</th><th>Market value</th></tr></thead><tbody>'+items.map(x=>'<tr><td data-label="Crime">'+esc(x.crime)+'</td><td data-label="Item">'+esc(x.name)+'</td><td data-label="Purpose">'+esc(x.reason)+(x.min?' · CS '+x.min:'')+'</td><td data-label="Inventory">'+(x.owned===null?"Unknown":x.owned?"Owned":"Not owned")+'</td><td data-label="Market value">'+(x.price===null?"—":"$"+number(x.price))+'</td></tr>').join("")+'</tbody></table></div>';
+  }
+  function historyMarkup(){
+    const p=workspace().get(),all=typeof tornLogGuide!=="undefined"?tornLogGuide.crimeEvents():[],q=String(p.historyQuery??"").toLowerCase(),day=String(p.historyDate??""),outcome=String(p.historyOutcome??"all");
+    const rows=all.filter(x=>(!q||x.text.toLowerCase().includes(q))&&(!day||new Date(x.at).toISOString().slice(0,10)===day)&&(outcome==="all"||x.kind.endsWith(":"+outcome)));
+    const clean=rows.filter(x=>!x.possibleOverlap),known=clean.filter(x=>x.nerve!==null),success=clean.filter(x=>x.kind.endsWith(":success")).length,fail=clean.filter(x=>x.kind.endsWith(":fail")).length;
+    const pages=Math.max(1,Math.ceil(rows.length/50));historyPage=Math.min(Math.max(0,historyPage),pages-1);
+    return '<div class="workspace-metrics">'+[["Recognized records",number(rows.length)],["Confirmed successes",number(success)],["Confirmed failures",number(fail)],["Known Nerve spent",known.length?number(known.reduce((n,x)=>n+x.nerve,0))+(known.length<clean.length?" + unknown":""):"—"]].map(([k,v])=>'<div><small>'+esc(k)+'</small><strong>'+esc(v)+'</strong></div>').join("")+'</div><p class="fine-print">Recognized subset of the shared Log archive, not lifetime totals. '+(rows.length-clean.length)+' possibly overlapping records excluded from summary. Cash, item costs and all critical failures are not consistently available; no net profit per Nerve is calculated.</p>'+(rows.length?'<div class="workspace-table-wrap"><table class="crime-table workspace-table"><thead><tr><th>TCT</th><th>Activity</th><th>Outcome</th><th>Nerve</th><th>Source</th></tr></thead><tbody>'+rows.slice(historyPage*50,(historyPage+1)*50).map(x=>'<tr><td data-label="TCT">'+esc(timeLabel(x.at))+'</td><td data-label="Activity">'+esc(x.text)+'</td><td data-label="Outcome">'+(x.kind.endsWith(":success")?"Success":"Failure")+'</td><td data-label="Nerve">'+show(x.nerve)+'</td><td data-label="Source">'+esc(x.source)+(x.possibleOverlap?" · Possible overlap":"")+'</td></tr>').join("")+'</tbody></table></div>':'<p>No recognized crime events in the currently available archive. <a href="#log">Open Log</a> to inspect and collect sources.</p>')+'<div class="attack-actions"><button type="button" data-crime-history-page="-1" '+(historyPage===0?"disabled":"")+'>Previous</button><span>Page '+(historyPage+1)+' / '+pages+'</span><button type="button" data-crime-history-page="1" '+(historyPage>=pages-1?"disabled":"")+'>Next</button></div>';
+  }
+  function historyPanel(){
+    const p=workspace().get();
+    return crimePanel("Observed crime history",'<p class="fine-print">Uses the existing Log collector without additional API requests. The current shared archive has a bounded session view; reload persistence is a separate outstanding improvement.</p><div class="attack-filters"><label>Search<input type="search" data-crime-history="historyQuery" value="'+esc(p.historyQuery??"")+'"></label><label>UTC date<input type="date" data-crime-history="historyDate" value="'+esc(p.historyDate??"")+'"></label><label>Outcome<select data-crime-history="historyOutcome">'+[["all","All"],["success","Success"],["fail","Failure"]].map(([v,k])=>'<option value="'+v+'" '+(v===p.historyOutcome?"selected":"")+'>'+k+'</option>').join("")+'</select></label></div><div data-crime-history-results>'+historyMarkup()+'</div>');
+  }
+  function paintHistory(){if(typeof document==="undefined"||location.hash!=="#crime"||currentTab()!=="history")return;const el=document.querySelector("[data-crime-history-results]");if(el)el.innerHTML=historyMarkup();}
+  function wireWorkspace(view){
+    if(view.dataset.crimeWorkspaceBound)return;view.dataset.crimeWorkspaceBound="1";
+    const draw=()=>{if(location.hash==="#crime")view.innerHTML=render()+tornToolsGuide.contextLinks("crime");};
+    view.addEventListener("click",async e=>{
+      if(location.hash!=="#crime")return;
+      const b=e.target.closest('[data-workspace-route="crime"],[data-workspace-refresh="crime"],[data-crime-load],[data-crime-history-page]');if(!b||b.disabled)return;
+      if(b.dataset.workspaceTab&&workspaceTabs.some(x=>x[0]===b.dataset.workspaceTab)){workspace().patch({tab:b.dataset.workspaceTab});historyPage=0;draw();view.querySelector('[data-workspace-route="crime"][data-workspace-tab="'+currentTab()+'"]')?.focus({preventScroll:true});if(tornGuideApi.isConnected()&&["overview","progress","planning"].includes(currentTab()))void tornGuideApi.loadPage("crime").catch(()=>{});return;}
+      if(b.dataset.crimeHistoryPage){historyPage+=Number(b.dataset.crimeHistoryPage);paintHistory();return;}
+      if(!tornGuideApi.isConnected()||workspaceBusy)return;
+      const owner=tornGuideApi.state.identity?.id;workspaceBusy=true;workspaceNotice="";b.disabled=true;
+      try{if(b.dataset.crimeLoad)await tornGuideApi.loadCrimeProgress(Number(b.dataset.crimeLoad));else await tornGuideApi.loadPage("crime",true);if(owner===tornGuideApi.state.identity?.id)workspaceNotice="Refresh completed; existing observations retained where a read was unavailable.";}
+      catch(err){if(owner===tornGuideApi.state.identity?.id)workspaceNotice=String(err.message??err);}
+      finally{workspaceBusy=false;draw();}
+    });
+    const change=e=>{if(location.hash!=="#crime")return;const k=e.target.dataset.crimeHistory;if(!["historyQuery","historyDate","historyOutcome"].includes(k))return;workspace().patch({[k]:String(e.target.value).slice(0,120)});historyPage=0;paintHistory();};
+    view.addEventListener("input",change);view.addEventListener("change",change);
+  }
+
   function render(){
     if(tornGuideApi.crimeVersion?.()===1)return '<header class="panel topic-header"><h1 id="topic-title" tabindex="-1">Crimes 1.0</h1><p>Legacy crime system detected. Crimes 2.0 guidance and unique tracking are not applicable.</p></header><section class="panel"><div class="panel-content"><a href="https://torn.report/crimes" target="_blank" rel="noopener noreferrer">Old Crimes report</a> · <a href="https://wiki.torn.com/wiki/Crimes_1.0" target="_blank" rel="noopener noreferrer">Legacy crime reference</a></div></section>';
     const bars=tornGuideApi.state.data.bars;
     const nerve=bars && bars.bars && bars.bars.nerve;
-    let out='<header class="panel topic-header"><h1 id="topic-title" tabindex="-1">Crimes 2.0</h1><p>Build crime experience safely, raise your natural nerve bar, and unlock more reliable advanced crimes.</p></header>';
+    const tab=currentTab(),owner=tornGuideApi.state.identity?.id??"guest";if(historyOwner!==owner){historyOwner=owner;historyPage=0;workspaceNotice="";}
+    const rows=progressRows(),head='<div class="activity-workspace">'+tornWorkspace.navigation("crime","Crime",workspaceTabs,tab,tornGuideApi.isConnected()&&!workspaceBusy&&!tornGuideApi.state.loading&&["overview","progress","planning"].includes(tab))+'<div class="activity-workspace-content">';
+    let out=workspaceNotice?'<p class="fine-print" role="status">'+esc(workspaceNotice)+'</p>':"";
+    if(tab==="progress")out+=crimePanel("Crime skill and unique progression",progressMarkup(rows));
+    if(tab==="history")out+=historyPanel();
+    if(tab==="overview"){
     out+='<section class="panel"><div class="panel-heading"><h2>How crimes and nerve work</h2></div><div class="panel-content">';
     if(nerve)out+='<p class="crime-nerve">Your nerve right now: <strong>'+esc(number(nerve.current))+' / '+esc(number(nerve.maximum))+'</strong> <small>(total bar, including bonuses, not necessarily your NNB)</small></p>';
     out+='<p><strong>Crimes 2.0 is the current system.</strong> It launched in June 2023 and became the default for new players in January 2024. Many older Crimes 1.0 guides are obsolete for Crimes 2.0; existing legacy accounts may be an exception.</p>'+
@@ -2327,21 +2383,30 @@ const tornCrimeGuide = (() => {
       '<p><strong>CS = Crime Skill:</strong> your visible level <em>within each crime</em>, typically up to level 100. Skill makes that crime more effective and unlocks activities; increasing Search for Cash skill does not directly increase Burglary skill. The <em>CE you earned</em> doing safe early crimes is what prepares you for tougher crimes later.</p></div>'+
       '<p><strong>Why difficulty matters:</strong> success adds CE and CS. An ordinary (orange) fail gives no progress; a critical (red) fail can remove CE, CS and your crime-chain bonus. Safer crimes build a chain that increases later CE/CS rewards. Individual subcrimes also depend on opportunity, security, timing, equipment and your skill.</p>'+
       '<p class="fine-print">Nerve regenerates at 1 every 5 minutes below its cap. A larger displayed maximum is not itself proof that your hidden CE increased.</p></div></section>';
+    out+=crimePanel("Current progression",'<p>Skills observed: '+rows.filter(x=>x.cs!==null).length+' / '+rows.length+' · CS 100: '+rows.filter(x=>x.cs!==null&&x.cs>=100).length+'</p><p><button type="button" data-workspace-route="crime" data-workspace-tab="progress">Open progress</button> <a href="#home">Home recommendations</a> · <a href="#calendar">Activity calendar</a></p><p class="fine-print">Skill and unique observations are read-only; hidden crime experience is not estimated.</p>');
+    }
+    if(tab==="planning"){
     out+='<section class="panel"><div class="panel-heading"><h2>Recommended completion order</h2></div><div class="panel-content">'+
       '<p><strong>Safe completionist route:</strong> Search for Cash → Bootlegging → Graffiti → Shoplifting / Card Skimming → Pickpocketing / Hustling → Disposal / Burglary → Cracking → Forgery / Scamming / Arson.</p>'+
       '<p>Aim to approach <strong>CS 100</strong> in early crimes before taking on difficult targets; you can work on skimmers and time-gated Disposal jobs in parallel once safe. This is a <em>suggested</em> path, not a hard unlock order. If your goal is CE/NNB rather than every honor, a faster alternative is <strong>Graffiti → Hustling → Disposal → Cracking</strong>, once you have enough CE to avoid critical failures.</p>'+
       '<p class="fine-print">Crimes are not uniformly harder just because they appear later: the subcrime, target and current opportunity can matter more than the category. If a harder option is failing repeatedly, return to a safer option to rebuild CE and your crime chain.</p></div></section>';
+    out+=crimePanel("Equipment checklist",equipmentMarkup(rows));
+    }
+    if(tab==="reference"){
     out+='<section class="panel"><div class="panel-heading"><h2>Each crime at a glance</h2></div><div class="panel-content"><p class="fine-print">Difficulty labels are qualitative, not official success percentages; they assume a relatively new player and vary by subcrime.</p>'+
       '<div class="crime-table-scroll"><table class="crime-table"><thead><tr><th>Crime</th><th>Relative difficulty</th><th>When and how to approach it</th></tr></thead><tbody>'+
       crimes.map(([name,difficulty,tip])=>'<tr><th>'+esc(name)+'</th><td>'+esc(difficulty)+'</td><td>'+esc(tip)+'</td></tr>').join("")+
       '</tbody></table></div></div></section>';
     out+=detailSections();
+    }
+    if(tab==="planning"){
     out+='<section class="panel"><div class="panel-heading"><h2>Progress efficiently</h2></div><div class="panel-content"><ul class="crime-tips">'+
       '<li>Favor consistent success over expensive, high-risk attempts. Build CE and your crime chain before chasing difficult subcrimes.</li>'+
       '<li>Consider Crime Progression merits, your faction Criminality perks, relevant education, the Law starter career benefit and matching enhancers. They can increase CE and CS gains.</li>'+
       '<li>Use appropriate equipment and crime-specific conditions; hitting CS 100 is a milestone, not a guarantee that every target will succeed.</li></ul>'+
       '<p class="fine-print">References: <a href="https://wiki.torn.com/wiki/Crimes_2.0" target="_blank" rel="noopener noreferrer">Official Crimes 2.0 wiki</a> · <a href="https://wiki.torn.com/wiki/Nerve" target="_blank" rel="noopener noreferrer">Nerve and NNB</a> · <a href="https://www.torn.com/forums.php?p=threads&t=16385729" target="_blank" rel="noopener noreferrer">Community progression guide</a>.</p></div></section>';
-    return out;
+    }
+    return head+out+'</div></div>';
   }
   function syncNerve(){
     const bars=tornGuideApi.state.data.bars;
@@ -2349,5 +2414,5 @@ const tornCrimeGuide = (() => {
     const value=document.querySelector(".crime-nerve strong");
     if(nerve&&value)value.textContent=number(nerve.current)+" / "+number(nerve.maximum);
   }
-  return {render,renderCalendar,wireCalendar:wireActivity,liveOptimizationContext,trainingRecommendationContext,railForecastKey,railSchedule,recoveryPreview,crimes,syncNerve,recommendations,wireRecommendations,refreshRecommendations,tickGrowth};
+  return {render,wireWorkspace,currentTab,paintHistory,renderCalendar,wireCalendar:wireActivity,liveOptimizationContext,trainingRecommendationContext,railForecastKey,railSchedule,recoveryPreview,crimes,syncNerve,recommendations,wireRecommendations,refreshRecommendations,tickGrowth};
 })();
