@@ -68,6 +68,18 @@
     const combined=await tornLogExportPreview.prepareUnified(a,1,sourceState,true,yes);
     assert(combined.count===4&&combined.sourceCounts.api===1&&combined.sourceCounts.companion===3&&!combined.evictionAllowed,"combined backup preview");
     assert(JSON.stringify(await b.reviewSources(1,yes))===JSON.stringify(sourceState),"combined export did not mutate either source");
+    // Exercise the staged viewer on the same real synthetic archive, never
+    // against a connected personal account or the live database.
+    let viewerEpoch=1;
+    const viewer=tornDurableLogView.create({api:{idleLogSession:()=>{const epoch=viewerEpoch;return {playerId:"1",isCurrent:()=>epoch===viewerEpoch,isVerified:()=>true};}},openArchive:open,visible:()=>true});
+    assert((await viewer.refresh(false)).status==="review-required","viewer explicit review");
+    const shown=await viewer.refresh(true);
+    assert(shown.status==="loaded"&&shown.count===combined.count,"viewer loaded combined archive");
+    assert(viewer.view({source:"companion"}).matching===combined.sourceCounts.companion,"viewer source filter");
+    assert((await viewer.checkCurrent()).status==="current","viewer current review");
+    viewerEpoch++;
+    assert(viewer.view().rows.length===0,"viewer hides rows after epoch rotation");
+    viewer.close();
     // Simulate a reached bound with a synthetic checkpoint, not 20k real records.
     a.close();b.close();a=b=null;
     await new Promise((resolve,reject)=>{

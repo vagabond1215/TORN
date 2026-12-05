@@ -1,0 +1,64 @@
+"use strict";
+/* Staged durable viewer. Unloaded by production index until authenticated
+ * acceptance. Uses the existing exact combined snapshot reader, never writes
+ * an archive, polls Torn, resumes consent or claims unique event coverage. */
+const tornDurableLogView=(()=>{
+ const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+ const size=50;
+ function project(r){
+  if(r.source==="api-log")return {id:r.sourceId,at:r.occurredAt,source:"api",category:r.category,title:r.title,data:{...r.fields},text:tornLogRecords.text(r)};
+  if(r.source==="companion-log")return {id:r.sourceId,at:r.occurredAt,source:"companion",category:null,title:null,data:{},text:r.text};
+  throw Error("Unknown archive source");
+ }
+ function create({api,openArchive=()=>tornLogArchive.open(),visible=()=>true,preview=tornLogExportPreview.prepareUnified}){
+  let session=null,operation=null,serial=0;
+  const current=l=>!!l&&l.isCurrent()===true&&l.isVerified()===true&&visible()===true;
+  function invalidate(){serial++;session=null;operation?.store?.abortPending();}
+  function lifecycle(){if(session&&!current(session.lease)||operation&&!current(operation.lease))invalidate();}
+  async function refresh(approved){
+   lifecycle();
+   if(approved!==true)return {status:"review-required"};
+   if(operation)return {status:"busy"};
+   const lease=api.idleLogSession();if(!current(lease))return {status:"verification-required"};
+   const token=++serial,op={lease,store:null};operation=op;
+   const guard=()=>token===serial&&current(lease);
+   // A failed refresh cannot publish partial rows or expose another owner.
+   if(session?.lease.playerId!==lease.playerId)session=null;
+   try{
+    op.store=await openArchive();if(!guard())return {status:"cancelled"};
+    const review=await op.store.reviewSources(lease.playerId,guard);
+    if(!guard())return {status:"cancelled"};
+    const snapshot=await preview(op.store,lease.playerId,review,true,guard);
+    if(!guard())return {status:"cancelled"};
+    if(snapshot.playerId!==lease.playerId||snapshot.source!=="unified-log"||!equal(snapshot.review,review)||snapshot.evictionAllowed!==false)throw Error("Invalid durable preview");
+    const rows=snapshot.chunks.flatMap(c=>c.records.map(project)).sort((a,b)=>b.at-a.at||a.source.localeCompare(b.source)||b.id.localeCompare(a.id));
+    if(rows.length!==snapshot.count)throw Error("Archive count mismatch");
+    session={lease,review,rows,loadedAt:Date.now(),counts:{...snapshot.sourceCounts},coverage:snapshot.coverage};
+    return {status:"loaded",count:rows.length};
+   }catch{return {status:guard()?"storage-or-review-error":"cancelled",retained:!!session&&current(session.lease)};}
+   finally{op.store?.close();if(operation===op)operation=null;}
+  }
+  function view({query="",date="",source="all",page=0}={}){
+   lifecycle();const s=session;
+   if(!s||!current(s.lease))return {status:"not-loaded",rows:[],total:null};
+   const q=String(query).trim().toLowerCase().slice(0,200),validSource=["all","api","companion"].includes(source)?source:"all";
+   const matches=s.rows.filter(r=>(validSource==="all"||r.source===validSource)&&(!q||[r.text,r.category,r.title].join(" ").toLowerCase().includes(q))&&(!date||new Date(r.at).toISOString().slice(0,10)===date));
+   const pages=Math.max(1,Math.ceil(matches.length/size)),index=Math.min(pages-1,Math.max(0,Number.isSafeInteger(page)?page:0));
+   return {status:"snapshot",playerId:s.lease.playerId,loadedAt:s.loadedAt,total:s.rows.length,matching:matches.length,sourceCounts:{...s.counts},page:index,pages,rows:matches.slice(index*size,(index+1)*size).map(x=>({...x,data:{...x.data}})),coverage:s.coverage,blocked:s.review.api.blocked??s.review.api.checkpoint.gap??null,olderState:s.review.api.checkpoint.olderState};
+  }
+  // Explicit verification of snapshot currency before a consumer may use it.
+  // No synchronous snapshot is authoritative for finances or deletion.
+  async function checkCurrent(){
+   lifecycle();const s=session;if(!s)return {status:"not-loaded"};
+   if(operation)return {status:"busy"};
+   const token=serial,op={lease:s.lease,store:null};operation=op;
+   const guard=()=>session===s&&serial===token&&current(s.lease);
+   try{op.store=await openArchive();if(!guard())return {status:"cancelled"};const review=await op.store.reviewSources(s.lease.playerId,guard);if(!guard())return {status:"cancelled"};if(!equal(review,s.review)){invalidate();return {status:"changed"};}return {status:"current"};}
+   catch{return {status:guard()?"storage-error":"cancelled"};}
+   finally{op.store?.close();if(operation===op)operation=null;}
+  }
+  return Object.freeze({refresh,view,checkCurrent,lifecycle,close:invalidate});
+ }
+ return Object.freeze({create,project});
+})();
+if(typeof module!=="undefined"&&module.exports)module.exports=tornDurableLogView;
