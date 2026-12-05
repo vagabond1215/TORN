@@ -900,9 +900,10 @@ const tornGuideApi=(()=>{
     const visibleTimeline=route===routeName()&&!category&&timelineDemand();
     const crimeTab=route==="crime"&&typeof tornCrimeGuide!=="undefined"?tornCrimeGuide.currentTab():"overview";
     const crimeNames=route==="crime"?({overview:["bars","skills"],progress:["bars","skills"],planning:["skills","itemCatalog"],reference:[],history:[]}[crimeTab]??ROUTES.crime):null;
+    const educationNames=route==="education"&&typeof tornWorkspace!=="undefined"&&["catalog","completed"].includes(educationTab())?["education","educationCatalog"]:null;
     const racingNames=route==="racing"?(racingTab()==="overview"?["skills"]:[]):null;
     const attackNames=route==="attacking"?(attackTab()==="overview"?["bars","battlestats"]:attackTab()==="equipment"?["equipment","perks","battlestats"]:[]):null;
-    const explicitNames=new Set([...(attackNames??crimeNames??racingNames??(route==="jobs"&&jobTab()==="catalog"?[]:ROUTES[route]||ROUTES.home)),...(includeStatus?ROUTES.quickStatus:[]),...meritKeys]);
+    const explicitNames=new Set([...(attackNames??crimeNames??racingNames??educationNames??(route==="jobs"&&jobTab()==="catalog"?[]:ROUTES[route]||ROUTES.home)),...(includeStatus?ROUTES.quickStatus:[]),...meritKeys]);
     const railNames=visibleTimeline?ROUTES.calendar:[];
     // Refresh rail dependencies by TTL, not force simply because another page is refreshed.
     const railAge=name=>name==="factionWars"||name==="inventory:Drug"?4*mins:TTL[name]||15*mins;
@@ -2262,8 +2263,16 @@ function renderInventoryPage(){
 }
 
 const educationView={open:new Set(),selected:null,filter:"all",groupBy:"category",effect:"all",owner:null};
-function loadEducationPreference(){const id=String(tornGuideApi.state.identity?.id??"guest");if(educationView.owner===id)return;educationView.owner=id;educationView.groupBy="category";educationView.effect="all";educationView.selected=typeof tornDisclosureState!=="undefined"?tornDisclosureState.get(tornDisclosureState.ownKey("edu-course"),"")||null:null;educationView.open.clear();try{const p=JSON.parse(localStorage.getItem("torn-city-guide:edu-path:"+id));if(p?.groupBy==="effect")educationView.groupBy="effect";if(educationPaths.some(([name])=>name===p?.effect))educationView.effect=p.effect;}catch{}}
-function saveEducationPreference(){try{localStorage.setItem("torn-city-guide:edu-path:"+educationView.owner,JSON.stringify({groupBy:educationView.groupBy,effect:educationView.effect}));}catch{}}
+const educationTabs=[["overview","Overview"],["catalog","Course Catalog"],["planner","Planner"],["completed","Completed"]];
+let educationWorkspacePrefs=null,educationNotice="",educationNoticeOwner=null;
+function educationWorkspace(){return educationWorkspacePrefs??=tornWorkspace.preference("education",educationTabs,{tab:"overview",queue:[],manual:[],query:""});}
+function educationTab(){return educationWorkspace().get().tab;}
+function educationQueue(){return tornEducationPlanner.normalized(educationWorkspace().get().queue);}
+function educationManual(){return new Set(tornEducationPlanner.normalized(educationWorkspace().get().manual));}
+function educationUpdate(p){const ok=educationWorkspace().patch(p);educationNotice=ok?"Saved locally.":"Browser storage unavailable; change may not survive reload.";return ok;}
+function educationFacts(c){return tornEducationPlanner.facts(c,tornEducationReference[educationCode(c)]??{});}
+function loadEducationPreference(){const id=String(tornGuideApi.state.identity?.id??"guest");if(educationView.owner===id)return;educationView.owner=id;educationView.groupBy="category";educationView.effect="all";educationView.filter="all";educationView.selected=typeof tornDisclosureState!=="undefined"?tornDisclosureState.get(tornDisclosureState.ownKey("edu-course"),"")||null:null;educationView.open.clear();try{const p=JSON.parse(localStorage.getItem("torn-city-guide:edu-path:"+id));if(p?.groupBy==="effect")educationView.groupBy="effect";if(educationPaths.some(([name])=>name===p?.effect))educationView.effect=p.effect;if(["all","remaining","completed"].includes(p?.filter))educationView.filter=p.filter;}catch{}}
+function saveEducationPreference(){try{localStorage.setItem("torn-city-guide:edu-path:"+educationView.owner,JSON.stringify({groupBy:educationView.groupBy,effect:educationView.effect,filter:educationView.filter}));}catch{}}
 // Effect paths are editorial groupings, not official degree requirements.
 // A course may contribute to more than one path.
 const educationPaths=[
@@ -2282,7 +2291,7 @@ function educationCode(c){
  return /study of pistols/i.test(c.name??c.title??"")?"CBT2840":String(c.code??c.course_code??"").replace(/\s/g,"").toUpperCase();
 }
 function educationEffectText(c){
- const b=c.effects??c.benefits??c.learning_outcomes??c.outcomes??c.effect??c.results?.perks??c.results?.ability;
+ const b=c.rewards?.effect??c.effects??c.benefits??c.learning_outcomes??c.outcomes??c.effect??c.results?.perks??c.results?.ability;
  const values=typeof b==="string"?[b]:Array.isArray(b)?b:Object.values(b||{});
  const effects=values.map(v=>typeof v==="string"?v:v?.description??v?.name??v?.effect??"").filter(Boolean);
  return (effects.length?effects:(tornEducationReference[educationCode(c)]?.effects||[])).join(" · ");
@@ -2301,15 +2310,16 @@ function educationModel(){
  const root=tornGuideApi.state.data.education, data=payload("education","education"), catalog=payload("educationCatalog","education");
  const groups=(Array.isArray(catalog)?catalog:Object.values(catalog||{})).filter(g=>g&&g.courses);
  const list=g=>(Array.isArray(g.courses)?g.courses:Object.entries(g.courses||{}).map(([key,c])=>({...c,id:c.id??c.course_id??key}))).map(c=>({...c,id:c.id??c.course_id??c.code}));
- const courses=groups.flatMap(list), current=data?.current??data?.course??root?.education_current;
+ const courses=groups.flatMap(list),currentKnown=!!data&&Object.hasOwn(data,"current")||!!root&&Object.hasOwn(root,"education_current"),current=!!data&&Object.hasOwn(data,"current")?data.current:data?.course??root?.education_current;
  const id=typeof current==="object"?current?.id??current?.course_id:current;
  const completed=data?.complete??data?.completed??data?.completed_courses??data?.education_completed??root?.education_completed??root?.completed??root?.completed_courses;
  const known=completed!=null&&typeof completed==="object";
  const ids=new Set(known?Object.values(completed).map(x=>String(typeof x==="object"?x.id??x.course_id:x)):[]);
  const active=courses.find(c=>String(c.id)===String(id));
- const deadline=tornTctClock.entries().find(e=>e.id==="education")?.at;
+ const until=typeof current==="object"&&Number.isSafeInteger(current?.until)&&current.until>0?current.until*1000:null;
+ const deadline=until??tornTctClock.entries().find(e=>e.id==="education")?.at;
  const perks=meritLevel("Education Length"), positions=heldWsuShares();
- return {groups,list,courses,current,id,known,ids,active,deadline,perks,positions};
+ return {groups,list,courses,current,currentKnown,id,known,ids,active,deadline,perks,positions};
 }
 function educationReduction(m){
  const p=payload("perks","perks");
@@ -2326,55 +2336,60 @@ function educationDuration(seconds){
  const m=Math.round(Number(seconds)/60);return Math.floor(m/1440)+"d "+Math.floor(m%1440/60)+"h "+m%60+"m";
 }
 function educationCourseDetail(c,m){
- const code=String(c.code??c.course_code??"").replace(/\s/g,"").toUpperCase();
- // The wiki repeats the rifle code for pistols; match the course title explicitly.
- const wikiKey=/study of pistols/i.test(c.name??c.title??"")?"CBT2840":code;
- const fallback=tornEducationReference[wikiKey]||{};
- const numeric=v=>v!=null&&v!==""&&Number.isFinite(Number(v));
- const apiWork=c.working_stats??c.work_stats??c.workingstats??c.stats??c.gains??c.results;
- const apiDuration=c.duration??c.length??c.time;
- const apiBenefit=c.effects??c.benefits??c.learning_outcomes??c.outcomes??c.effect??c.results?.perks??c.results?.ability;
- const apiCost=c.cost??c.price??c.money_cost;
- const workIsUsable=apiWork&&typeof apiWork==="object"&&Object.entries(apiWork).some(([k,v])=>/^(manual_labor|manual|intelligence|endurance|man|int|end)$/i.test(k)&&numeric(typeof v==="object"?v?.value??v?.amount:v));
- const durationValue=typeof apiDuration==="object"?apiDuration?.seconds??apiDuration?.base:apiDuration;
- const effectIsUsable=typeof apiBenefit==="string"?Boolean(apiBenefit.trim()):Array.isArray(apiBenefit)?apiBenefit.length>0:apiBenefit&&typeof apiBenefit==="object"&&Object.keys(apiBenefit).length>0;
- const fromWiki=Boolean(fallback.source&&(!workIsUsable||!numeric(durationValue)||!effectIsUsable||!numeric(apiCost)));
-
- const values=v=>Array.isArray(v)?v:Object.values(v||{});
- const text=v=>typeof v==="string"?v:v?.description??v?.name??v?.effect??"";
- const benefit=effectIsUsable?apiBenefit:fallback.effects;
- const effects=typeof benefit==="string"?[benefit]:values(benefit).map(text).filter(Boolean);
- const work=workIsUsable?apiWork:fallback.working_stats;
- const workLabels={manual_labor:"Manual labor",manual:"Manual labor",man:"Manual labor",intelligence:"Intelligence",int:"Intelligence",endurance:"Endurance",end:"Endurance"};
- const gains=work&&typeof work==="object"?Object.entries(work).map(([k,v])=>[workLabels[k]||k,typeof v==="object"?v?.value??v?.amount:v]).filter(([,v])=>Number.isFinite(Number(v))&&Number(v)>0):[];
- const rawDuration=numeric(durationValue)?durationValue:fallback.duration;
- const duration=typeof rawDuration==="object"?rawDuration?.seconds??rawDuration?.base:rawDuration;
- const cost=numeric(apiCost)?apiCost:fallback.cost;
- const req=c.prerequisites??c.requirements;
- const prerequisites=values(req).map(v=>{const id=typeof v==="object"?v.id??v.course_id:v;return m.courses.find(x=>String(x.id)===String(id))?.name??text(v)??String(id);}).filter(Boolean);
- const reduction=educationReduction(m);
- const effective=numeric(duration)&&reduction.complete?Number(duration)*(1-reduction.total/100):null;
+ const f=educationFacts(c),reduction=educationReduction(m),effective=f.duration!==null&&reduction.complete?f.duration*(1-reduction.total/100):null;
  const pair=(label,value)=>'<span class="edu-inline-pair">'+safe(label)+' <strong>'+safe(value)+'</strong></span>';
- const gainMap=new Map(gains);
- const statValue=label=>gainMap.has(label)?"+"+formatNumber(gainMap.get(label)):workIsUsable||fallback.working_stats?"+0":"—";
+ const id=String(c.id),queue=educationQueue(),manual=educationManual(),done=m.ids.has(id),active=id===String(m.id);
+ const names=f.requirements?.map(id=>m.courses.find(x=>String(x.id)===id)?.name??("Course #"+id))??null;
+ const status=done?"API completed":manual.has(id)?"Manually marked":active?"In progress":"Not confirmed completed";
  return '<div class="edu-course-detail">'+(c.description?'<p>'+safe(c.description)+'</p>':'')+
- '<div class="edu-inline-row">'+pair("Base length",educationDuration(duration))+pair("Effective length",educationDuration(effective))+pair("Cost",cost!=null?"$"+formatNumber(cost):"Unavailable")+'</div>'+
- '<div class="edu-inline-row">'+["Manual labor","Intelligence","Endurance"].map(label=>pair(label,statValue(label))).join("")+'</div>'+
- (prerequisites.length?'<p class="edu-prerequisites">Prerequisites: '+safe(prerequisites.join(", "))+'</p>':'')+'</div>';
+ '<div class="edu-inline-row">'+pair("Base length",educationDuration(f.duration))+pair("Effective length",educationDuration(effective))+pair("Cost",f.cost!==null?"$"+formatNumber(f.cost):"Unavailable")+'</div>'+
+ '<div class="edu-inline-row">'+[["Manual labor","manual_labor"],["Intelligence","intelligence"],["Endurance","endurance"]].map(([label,k])=>pair(label,f.stats[k]===null?"—":"+"+formatNumber(f.stats[k]))).join("")+'</div>'+
+ '<p class="edu-prerequisites">Prerequisites: '+safe(names===null?"Unavailable":names.length?names.join(", "):"None reported")+'</p><p class="fine-print">'+safe(status)+'</p><div class="attack-actions">'+(!done&&!active?'<button type="button" data-edu-queue-add="'+safe(id)+'" '+(queue.includes(id)?"disabled":"")+'>'+(queue.includes(id)?"Already queued":"Add to planner")+'</button>':"")+(!done?'<button type="button" data-edu-manual="'+safe(id)+'">'+(manual.has(id)?"Remove manual mark":"Mark completed manually")+'</button>':"")+'</div></div>';
+}
+const educationPanel=(title,body)=>tornWorkspace.panel(title,body);
+const educationTime=at=>Number.isFinite(at)&&at>0?new Date(at).toISOString().slice(0,16).replace("T"," ")+" TCT":"Unavailable";
+const educationMetrics=rows=>'<div class="workspace-metrics">'+rows.map(([k,v])=>'<div><small>'+safe(k)+'</small><strong>'+safe(v)+'</strong></div>').join("")+'</div>';
+function educationOverview(m,reduction){
+ const name=m.current?.name??m.active?.name??(m.id!=null?"Course #"+m.id:m.currentKnown?"No active course":"Current course not loaded");
+ const count=m.known?m.ids.size:null,total=m.courses.length;
+ const note='<p class="fine-print">Education observed '+safe(educationTime(tornGuideApi.state.fetchedAt?.education))+' · Catalog observed '+safe(educationTime(tornGuideApi.state.fetchedAt?.educationCatalog))+'</p>';
+ return educationPanel("Current course",educationMetrics([["Course",name],["Time reduction",reduction.label],["Completed",count===null?"—":count+" / "+(total||"—")],["Remaining time",m.id!=null&&m.deadline?tornTctClock.formatDuration(Math.max(0,(m.deadline-Date.now())/1000)):"—"]])+(m.id!=null&&m.deadline?'<p>Time left: <strong data-edu-deadline="'+m.deadline+'">'+safe(tornTctClock.formatDuration((m.deadline-Date.now())/1000))+'</strong> · Expected finish '+safe(educationTime(m.deadline))+'</p>':"")+(m.active?educationCourseDetail(m.active,m):"")+note+sourceError("education"))+
+ educationPanel("Education time reduction",'<dl class="home-stat-list">'+reduction.tooltip.split("\n").map(x=>'<div class="home-pair"><dt>'+safe(x.split(": ")[0])+'</dt><dd>'+safe(x.split(": ").slice(1).join(": "))+'</dd></div>').join("")+'</dl><p class="fine-print">The existing reduction calculation is used for estimates only. Unknown components prevent precise effective-time estimates.</p>')+
+ educationPanel("Course progress",m.groups.length?'<div class="workspace-table-wrap"><table class="crime-table workspace-table"><thead><tr><th>Category</th><th>Completed</th><th>Progress</th></tr></thead><tbody>'+m.groups.map(g=>{const rows=m.list(g),n=rows.filter(x=>m.ids.has(String(x.id))).length;return '<tr><td data-label="Category">'+safe(g.name??g.title??"Courses")+'</td><td data-label="Completed">'+(m.known?n:"—")+' / '+rows.length+'</td><td data-label="Progress">'+(m.known&&rows.length?'<div class="workspace-progress"><span style="width:'+100*n/rows.length+'%"></span></div>':"—")+'</td></tr>';}).join("")+'</tbody></table></div>':'<p>Course catalog not loaded.</p>')+educationPanel("Plan next courses",'<p><button type="button" data-workspace-route="education" data-workspace-tab="planner">Open planner</button> <a href="#jobs">Career benefits</a> · <a href="#calendar">Activity calendar</a></p>');
+}
+function educationPlannerPage(m,reduction){
+ const q=educationQueue(),p=tornEducationPlanner.plan(q,m.courses,{completed:[...m.ids],known:m.known,currentKnown:m.currentKnown,current:m.id??null,deadline:m.deadline??null,reduction:reduction.complete?reduction.total:null,fallback:c=>tornEducationReference[educationCode(c)]??{}});
+ const choices=m.courses.filter(c=>!q.includes(String(c.id))&&!m.ids.has(String(c.id))&&String(c.id)!==String(m.id)).sort((a,b)=>String(a.code??a.name).localeCompare(String(b.code??b.name)));
+ const partial=(n,missing,fmt)=>missing?(n?fmt(n)+" + unknown":"Unknown"):fmt(n);
+ const controls='<form class="attack-target-form" data-edu-queue-form><label>Course<select name="course" required><option value="">Select a course</option>'+choices.map(c=>'<option value="'+safe(c.id)+'">'+safe((c.code?c.code+" · ":"")+(c.name??c.title??"Course "+c.id))+'</option>').join("")+'</select></label><button type="submit" '+(!choices.length?"disabled":"")+'>Add course</button></form>';
+ const rows=p.rows.map((r,i)=>'<tr><td data-label="Order">'+(i+1)+'</td><td data-label="Course">'+safe(r.c?.name??r.c?.title??("Course #"+r.id))+'<small>'+safe(r.c?educationEffectText(r.c):"Catalog entry retained by ID")+'</small></td><td data-label="Base duration">'+safe(educationDuration(r.f.duration))+'</td><td data-label="Cost">'+(r.f.cost===null?"—":"$"+formatNumber(r.f.cost))+'</td><td data-label="Status">'+safe(r.status)+(r.missing.length?'<small>Missing: '+safe(r.missing.map(id=>m.courses.find(c=>String(c.id)===id)?.name??("#"+id)).join(", "))+'</small>':"")+'</td><td data-label="Projected finish">'+safe(educationTime(r.finish))+'</td><td data-label="Order controls"><div class="attack-actions"><button type="button" data-edu-move="-1" data-edu-id="'+safe(r.id)+'" aria-label="Move course up" '+(i===0?"disabled":"")+'>↑</button><button type="button" data-edu-move="1" data-edu-id="'+safe(r.id)+'" aria-label="Move course down" '+(i===p.rows.length-1?"disabled":"")+'>↓</button><button type="button" data-edu-remove="'+safe(r.id)+'">Remove</button></div></td></tr>').join("");
+ return educationPanel("Saved course queue",educationMetrics([["Pending courses",String(p.pending)],["Base time (pending)",partial(p.base,p.unknownDuration,educationDuration)],["Cost (pending)",partial(p.cost,p.unknownCost,x=>"$"+formatNumber(x))],["Projected finish",educationTime(p.finish)]])+controls+(p.rows.length?'<div class="workspace-table-wrap"><table class="crime-table workspace-table edu-queue-table"><thead><tr><th>#</th><th>Course</th><th>Base duration</th><th>Cost</th><th>Status</th><th>Projected finish</th><th>Order controls</th></tr></thead><tbody>'+rows+'</tbody></table></div>':'<p>No courses queued yet. Add courses here or from Course Catalog.</p>')+'<p class="fine-print">This is a manual plan, not automatic enrollment. Completed/active entries remain in the queue until removed. Dates assume immediate sequential enrollment, verified completion, known prerequisites and the current estimated reduction. A blocked or unknown course prevents forecasting later courses. Manual completion marks do not satisfy API prerequisites.</p>');
+}
+function educationCompletedPage(m){
+ const manual=educationManual(),rows=m.courses.filter(c=>m.ids.has(String(c.id))||manual.has(String(c.id)));
+ const extras=[...new Set([...m.ids,...manual])].filter(id=>!m.courses.some(c=>String(c.id)===id));
+ const all=[...rows,...extras.map(id=>({id,name:"Course #"+id}))];
+ return educationPanel("Completed courses",educationMetrics([["API-confirmed",m.known?String(m.ids.size):"—"],["Manual only",String([...manual].filter(id=>!m.ids.has(id)).length)],["Catalog entries",String(m.courses.length)]])+(all.length?'<div class="workspace-table-wrap"><table class="crime-table workspace-table"><thead><tr><th>Course</th><th>Benefit</th><th>Evidence</th><th>Manual mark</th></tr></thead><tbody>'+all.map(c=>{const id=String(c.id),done=m.ids.has(id);return '<tr><td data-label="Course">'+safe(c.name??c.title??("Course #"+id))+'</td><td data-label="Benefit">'+safe(educationEffectText(c)||"—")+'</td><td data-label="Evidence">'+(done?"API confirmed":"Manually marked; unverified")+'</td><td data-label="Manual mark">'+(manual.has(id)?'<button type="button" data-edu-manual="'+safe(id)+'">Remove mark</button>':"—")+'</td></tr>';}).join("")+'</tbody></table></div>':'<p>No completed course evidence loaded. Manual marks can be added in Course Catalog.</p>')+'<p class="fine-print">Manual marks are separate from Torn completion data and never change verified totals or unlock prerequisites.</p>'+sourceError("education"));
 }
 function renderEducationPage(){
  loadEducationPreference();
  const m=educationModel(),reduction=educationReduction(m),name=m.current?.name??m.active?.name??(m.id!=null?"Course #"+m.id:"None active / not loaded");
+ const p=educationWorkspace().get(),tab=p.tab,owner=tornGuideApi.state.identity?.id??"guest";if(owner!==educationNoticeOwner){educationNoticeOwner=owner;educationNotice="";}
+ const head='<div class="activity-workspace">'+tornWorkspace.navigation("education","Education",educationTabs,tab,tornGuideApi.isConnected()&&!tornGuideApi.state.loading)+'<div class="activity-workspace-content">'+(educationNotice?'<p class="fine-print" role="status">'+safe(educationNotice)+'</p>':"");
+ if(tab==="overview")return head+educationOverview(m,reduction)+'</div></div>';
+ if(tab==="planner")return head+educationPlannerPage(m,reduction)+'</div></div>';
+ if(tab==="completed")return head+educationCompletedPage(m)+'</div></div>';
  const courseTooltip=m.active?(educationEffectText(m.active)||"No additional course perks listed."):"Course perks unavailable.";
  let out='<section class="panel edu-panel"><div class="panel-heading edu-compact-heading"><div class="edu-heading-status"><h2>Education:</h2><strong class="edu-active-course" tabindex="0" title="'+safe(courseTooltip)+'">'+safe(name)+'</strong><span class="edu-reduction" tabindex="0" title="'+safe(reduction.tooltip)+'">'+safe(reduction.label==="Unavailable"?"—":"-"+reduction.label)+'</span>'+(m.deadline?'<span class="edu-time-left" tabindex="0" title="'+safe(reduction.tooltip)+'" data-edu-deadline="'+m.deadline+'">'+tornTctClock.formatDuration((m.deadline-Date.now())/1000)+'</span>':'')+'</div><span class="edu-completion-count">'+(m.known?m.ids.size:"—")+' / '+m.courses.length+'</span></div><div class="panel-content">'+
- '<div class="edu-filters"><a class="edu-wiki-link" href="https://wiki.torn.com/wiki/Education" target="_blank" rel="noopener noreferrer">Wiki</a><label>Group by <select data-edu-groupby><option value="category" '+(educationView.groupBy==="category"?"selected":"")+'>Education category</option><option value="effect" '+(educationView.groupBy==="effect"?"selected":"")+'>Effect / perk</option></select></label>'+
+ '<div class="edu-filters"><label>Search <input type="search" data-edu-query value="'+safe(p.query??"")+'" placeholder="Course or benefit"></label><a class="edu-wiki-link" href="https://wiki.torn.com/wiki/Education" target="_blank" rel="noopener noreferrer">Wiki</a><label>Group by <select data-edu-groupby><option value="category" '+(educationView.groupBy==="category"?"selected":"")+'>Education category</option><option value="effect" '+(educationView.groupBy==="effect"?"selected":"")+'>Effect / perk</option></select></label>'+
  (educationView.groupBy==="effect"?'<label>Education path <select data-edu-path><option value="all">All effects</option>'+educationPaths.map(([name])=>'<option value="'+safe(name)+'" '+(educationView.effect===name?"selected":"")+'>'+safe(name)+'</option>').join("")+'</select></label>':"")+
  '<label>Show <select data-edu-filter>'+[["all","All courses"],["remaining","Remaining"],["completed","Completed"]].map(([v,l])=>'<option value="'+v+'" '+(educationView.filter===v?"selected":"")+'>'+l+'</option>').join("")+'</select></label></div>';
  for(const g of educationGroups(m)){
  const courses=m.list(g),group=String(g.name??g.title??"Courses"),count=courses.filter(c=>m.ids.has(String(c.id))).length;
- const shown=courses.filter(c=>!m.known||educationView.filter==="all"||(educationView.filter==="completed")===m.ids.has(String(c.id)));
+ const query=String(p.query??"").trim().toLowerCase();
+ const shown=courses.filter(c=>(!m.known||educationView.filter==="all"||(educationView.filter==="completed")===m.ids.has(String(c.id)))&&(!query||[c.code,c.name,c.title,educationEffectText(c)].join(" ").toLowerCase().includes(query)));
  if(!shown.length)continue;
- const opened=educationView.open.has(group)||!educationView.open.has("closed:"+group)&&(educationView.groupBy==="effect"&&educationView.effect===group||courses.some(c=>String(c.id)===String(m.id)));
+ const opened=!!query||educationView.open.has(group)||!educationView.open.has("closed:"+group)&&(educationView.groupBy==="effect"&&educationView.effect===group||courses.some(c=>String(c.id)===String(m.id)));
  out+='<details class="edu-category" data-edu-group="'+safe(group)+'" '+(opened?"open":"")+'><summary><strong>'+safe(group)+'</strong><span>'+(m.known?count:"—")+'/'+courses.length+'</span></summary><div class="edu-courses">';
  for(const c of shown){
  const id=String(c.id),done=m.ids.has(id),active=id===String(m.id),key=group+":"+String(c.code??c.id??c.name),selected=educationView.selected===key;
@@ -2382,11 +2397,27 @@ function renderEducationPage(){
  }
  out+='</div></details>';
  }
- return out+sourceError("education")+sourceError("educationCatalog")+'</div></section>';
+ return head+out+sourceError("education")+sourceError("educationCatalog")+'</div></section></div></div>';
 }
 function wireEducationPage(view){
  if(view.dataset.eduBound==="1")return;view.dataset.eduBound="1";
  const rebuild=()=>{if(location.hash==="#education")view.innerHTML=renderEducationPage();};
+ view.addEventListener("click",e=>{
+  if(location.hash!=="#education")return;
+  const b=e.target.closest('[data-workspace-route="education"],[data-workspace-refresh="education"],[data-edu-queue-add],[data-edu-move],[data-edu-remove],[data-edu-manual]');if(!b||b.disabled)return;
+  const m=educationModel(),q=educationQueue(),manual=educationManual();
+  if(b.dataset.workspaceTab&&educationTabs.some(x=>x[0]===b.dataset.workspaceTab)){educationWorkspace().patch({tab:b.dataset.workspaceTab});educationNotice="";rebuild();view.querySelector('[data-workspace-route="education"][data-workspace-tab="'+educationTab()+'"]')?.focus({preventScroll:true});if(tornGuideApi.isConnected())void tornGuideApi.loadPage("education").catch(()=>{});return;}
+  if(b.hasAttribute("data-workspace-refresh")){b.disabled=true;void tornGuideApi.loadPage("education",true).catch(()=>{}).finally(rebuild);return;}
+  const id=b.dataset.eduQueueAdd??b.dataset.eduId??b.dataset.eduRemove??b.dataset.eduManual;
+  if(!id)return;
+  if(b.dataset.eduQueueAdd&&m.courses.some(c=>String(c.id)===id)&&!m.ids.has(id)&&String(m.id)!==id)educationUpdate({queue:tornEducationPlanner.normalized([...q,id])});
+  else if(b.dataset.eduMove)educationUpdate({queue:tornEducationPlanner.move(q,id,Number(b.dataset.eduMove))});
+  else if(b.dataset.eduRemove)educationUpdate({queue:q.filter(x=>x!==id)});
+  else if(b.dataset.eduManual&&(manual.has(id)||m.courses.some(c=>String(c.id)===id&&!m.ids.has(id)))){if(manual.has(id))manual.delete(id);else manual.add(id);educationUpdate({manual:[...manual]});}
+  rebuild();
+ });
+ view.addEventListener("submit",e=>{if(location.hash!=="#education"||!e.target.matches("[data-edu-queue-form]"))return;e.preventDefault();const id=String(new FormData(e.target).get("course")??""),m=educationModel();if(m.courses.some(c=>String(c.id)===id)&&!m.ids.has(id)&&String(m.id)!==id){educationUpdate({queue:tornEducationPlanner.normalized([...educationQueue(),id])});rebuild();}});
+ view.addEventListener("input",e=>{if(location.hash!=="#education"||!e.target.matches("[data-edu-query]"))return;const text=e.target.value.slice(0,120),pos=e.target.selectionStart;educationWorkspace().patch({query:text});rebuild();const input=view.querySelector("[data-edu-query]");input?.focus({preventScroll:true});input?.setSelectionRange(pos,pos);});
  view.addEventListener("toggle",e=>{const el=e.target;if(!el.matches?.("[data-edu-group]")||!el.isConnected)return;const g=el.dataset.eduGroup;if(el.open){educationView.open.add(g);educationView.open.delete("closed:"+g);}else{educationView.open.delete(g);educationView.open.add("closed:"+g);}},true);
  view.addEventListener("click",e=>{const el=e.target.closest("[data-edu-course]");if(!el||location.hash!=="#education")return;const group=el.closest("[data-edu-group]");if(group){educationView.open.add(group.dataset.eduGroup);educationView.open.delete("closed:"+group.dataset.eduGroup);}educationView.selected=educationView.selected===el.dataset.eduCourse?null:el.dataset.eduCourse;if(typeof tornDisclosureState!=="undefined")tornDisclosureState.set(tornDisclosureState.ownKey("edu-course"),educationView.selected??"");rebuild();});
  view.addEventListener("change",e=>{if(location.hash!=="#education")return;const el=e.target;if(el.matches("[data-edu-filter]"))educationView.filter=el.value;else if(el.matches("[data-edu-groupby]")){educationView.groupBy=el.value;educationView.selected=null;}else if(el.matches("[data-edu-path]")){educationView.effect=el.value;educationView.open.add(el.value);educationView.open.delete("closed:"+el.value);educationView.selected=null;}else return;if(typeof tornDisclosureState!=="undefined"){tornDisclosureState.set(tornDisclosureState.ownKey("edu-course"),educationView.selected??"");if(el.matches("[data-edu-path]")){const group=[...view.querySelectorAll("[data-edu-group]")].find(x=>x.dataset.eduGroup===el.value);if(group)tornDisclosureState.remember(group,true);}}saveEducationPreference();rebuild();});

@@ -3286,3 +3286,9 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
 .workspace-progress{height:5px;background:var(--canvas);border-radius:4px;overflow:hidden;margin-top:.2rem}.workspace-progress span{display:block;background:var(--accent);height:100%}
 @container(max-width:580px){.workspace-table,.workspace-table tbody{display:block}.workspace-table thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}.workspace-table tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.2rem;border-bottom:1px solid var(--border);padding:.3rem 0}.workspace-table td{display:block;text-align:left!important;border:0}.workspace-table td:first-child{grid-column:1/-1}.workspace-table td:before{content:attr(data-label);display:block;color:var(--muted);font-size:.7rem}}
 @media(max-width:560px){#topic-view .activity-workspace [data-workspace-tab]{flex:1 1 auto;padding:.25rem .45rem;font-size:.73rem}}
+
+/* Education workspace keeps existing course details and adds a full-width manual queue. */
+.edu-queue-table td small{display:block;color:var(--muted);margin-top:.2rem}
+.edu-queue-table .attack-actions{margin:0}
+.activity-workspace .edu-panel{max-width:none}
+.activity-workspace .edu-filters input[type="search"]{min-width:0;max-width:100%}

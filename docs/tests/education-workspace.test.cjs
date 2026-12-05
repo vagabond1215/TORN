@@ -1,0 +1,18 @@
+"use strict";
+const assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path");
+const read=p=>fs.readFileSync(path.join(__dirname,"..",p),"utf8");
+const M=new Function(read("education-planner.js")+"\nreturn tornEducationPlanner;")();
+const courses=[{id:1,code:"BIO1340",name:"Intro",duration:100,rewards:{working_stats:{manual_labor:0,intelligence:10,endurance:5},effect:"Test benefit"},prerequisites:{cost:0,courses:[]}},{id:2,code:"BIO2350",name:"Advanced",duration:200,prerequisites:{cost:25,courses:[1]}},{id:3,name:"Unknown",duration:300}];
+const f=M.facts(courses[0]);assert.equal(f.cost,0);assert.equal(f.stats.manual_labor,0);assert.deepEqual(f.requirements,[]);assert.deepEqual(M.facts(courses[1]).requirements,["1"]);assert.equal(M.facts(courses[2]).requirements,null);
+const o={known:true,completed:[],currentKnown:true,current:null,reduction:20,now:1000};let plan=M.plan(["1","2"],courses,o);assert.equal(plan.finish,241000);assert.equal(plan.cost,25);assert.equal(plan.rows[1].status,"Projected");assert.equal(M.plan(["2","1"],courses,o).finish,null);assert.equal(M.plan(["1","3"],courses,o).finish,null);assert.equal(M.plan(["1","2"],courses,{...o,reduction:null}).finish,null);assert.equal(M.plan(["1","2"],courses,{...o,currentKnown:false}).finish,null);assert.equal(M.plan(["1","2"],courses,{...o,current:"1",deadline:2000}).finish,162000);assert.equal(M.plan(["1","2"],courses,{...o,completed:["1"]}).pending,1);assert.deepEqual(M.move(["1","2"],"2",-1),["2","1"]);assert.deepEqual(M.normalized([1,"1","bad id",2]),["1","2"]);
+const store=new Map(),ls={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v)};
+const api={state:{identity:{id:1},data:{education:{education:{current:null,complete:[1]}},educationCatalog:{education:[{id:1,name:"Biology",courses}]},perks:{perks:{job:[]}}},fetchedAt:{}},isConnected:()=>true};
+const W=new Function("tornGuideApi","localStorage",read("activity-workspace.js")+"\nreturn tornWorkspace;")(api,ls);
+const source=read("guide-features.js"),section=source.slice(source.indexOf("const educationView="),source.indexOf("function wireEducationPage("));
+const make=()=>new Function("tornGuideApi","tornWorkspace","tornEducationPlanner","tornEducationReference","localStorage","payload","tornTctClock","meritLevel","heldWsuShares","safe","formatNumber","sourceError",section+"\nreturn {renderEducationPage,educationModel};")(api,W,M,{},ls,(k,f)=>api.state.data[k]?.[f]??api.state.data[k],{entries:()=>[],formatDuration:()=>"0m"},()=>0,()=>0,W.esc,x=>Number(x).toLocaleString(),()=>"");
+const tab=(t,extra={})=>{ls.setItem("torn-guide:workspace:v1:education:1",JSON.stringify({tab:t,...extra}));return make().renderEducationPage();};
+let out=tab("overview");assert.ok(out.includes("No active course"));assert.ok(out.includes("Education time reduction"));
+out=tab("catalog",{query:"advanced"});assert.ok(out.includes("Advanced")&&!out.includes(">Intro</strong>"));
+out=tab("planner",{queue:["2"]});assert.ok(out.includes("Saved course queue")&&out.includes("Advanced"));assert.ok(out.includes("Projected"));
+out=tab("completed",{manual:["2"]});assert.ok(out.includes("API confirmed"));assert.ok(out.includes("Manually marked; unverified"));
+console.log("Education nested fields, prerequisite sequence, completion evidence and workspace passed.");
