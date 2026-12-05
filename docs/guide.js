@@ -253,7 +253,7 @@ function renderTopic(route) {
   if (route === "merits") { view.innerHTML=tornMeritGuide.render();tornMeritGuide.wire(view);return; }
   if (route === "education") { view.innerHTML = renderEducationPage(); wireEducationPage(view); return; }
   if (route === "stocks") { view.innerHTML = '<h1 id="topic-title" tabindex="-1" class="sr-only">Stocks</h1>'+renderStocksPanel(); wireStocksPanel(view); return; }
-  if (route === "inventory") { view.innerHTML = renderInventoryPage()+tornToolsGuide.contextLinks("inventory"); return; }
+  if (route === "inventory") { view.innerHTML = renderInventoryPage()+tornToolsGuide.contextLinks("inventory"); layoutInventoryTiles(view); return; }
   if (route === "jobs") { view.innerHTML = tornJobsGuide.render(); tornJobsGuide.wire(view); return; }
   if (route === "tools") { view.innerHTML = tornToolsGuide.render(); tornToolsGuide.wire(view); return; }
   view.innerHTML = `<header class="panel topic-header"><h1 id="topic-title" tabindex="-1">${topic.title}</h1><p>${topic.intro}</p></header>`;
@@ -296,6 +296,7 @@ function renderRoute() {
     if (link.hash === "#" + navRoute) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
+  if(route!=="inventory")layoutInventoryTiles(null);
   if (isTopic) renderTopic(route);
   else if (route === "home") { const view=byId("topic-view");view.innerHTML=renderDashboard();tornCrimeGuide.wireRecommendations(view); }
   tornGuideApi.autoFactionAccess();

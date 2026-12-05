@@ -1710,6 +1710,7 @@ if(typeof document!=="undefined")document.addEventListener("click",event=>{
   inventoryFilter=button.dataset.inventoryFilter;
   document.querySelectorAll("[data-inventory-filter]").forEach(el=>el.setAttribute("aria-pressed",String(el.dataset.inventoryFilter===inventoryFilter)));
   document.querySelectorAll("[data-inventory-category]").forEach(el=>el.hidden=inventoryFilter!=="All"&&el.dataset.inventoryCategory!==inventoryFilter);
+  packInventoryTiles();
 });
 let inventoryExpandedOwner=null;
 const weav3rBuyers=(()=>{
@@ -2102,6 +2103,44 @@ if(typeof document!=="undefined")document.addEventListener("click",async event=>
   }
   setStatus(message,false);
 });
+
+// Independent inventory card heights, including when item disclosures resize.
+let inventoryMasonryGrid=null,inventoryMasonryObserver=null,inventoryMasonryFrame=0;
+function inventoryMasonrySpan(height,gap){return Math.max(1,Math.ceil(height+gap));}
+function packInventoryTiles(){
+  const grid=inventoryMasonryGrid;
+  if(!grid?.isConnected)return;
+  const tiles=[...grid.querySelectorAll(":scope > .inventory-panel")];
+  const all=inventoryFilter==="All";
+  if(!all||typeof ResizeObserver==="undefined"){
+    grid.classList.remove("inventory-masonry");
+    for(const tile of tiles)tile.style.gridRowEnd="";
+    return;
+  }
+  const visible=tiles.filter(tile=>!tile.hidden);
+  if(!visible.length||grid.getBoundingClientRect().width<=0)return;
+  const gap=parseFloat(getComputedStyle(grid).columnGap)||12;
+  const heights=visible.map(tile=>tile.getBoundingClientRect().height);
+  if(heights.some(h=>h<=0))return;
+  for(let i=0;i<visible.length;i++){
+    const span="span "+inventoryMasonrySpan(heights[i],gap);
+    if(visible[i].style.gridRowEnd!==span)visible[i].style.gridRowEnd=span;
+  }
+  grid.classList.add("inventory-masonry");
+}
+function layoutInventoryTiles(view){
+  const grid=view?.querySelector(":scope > .inventory-grid")??null;
+  if(grid===inventoryMasonryGrid&&grid?.isConnected){packInventoryTiles();return;}
+  inventoryMasonryObserver?.disconnect();inventoryMasonryObserver=null;
+  if(inventoryMasonryFrame)cancelAnimationFrame(inventoryMasonryFrame);
+  inventoryMasonryFrame=0;inventoryMasonryGrid=grid;
+  if(!grid||typeof ResizeObserver==="undefined")return;
+  const schedule=()=>{if(!inventoryMasonryFrame)inventoryMasonryFrame=requestAnimationFrame(()=>{inventoryMasonryFrame=0;packInventoryTiles();});};
+  inventoryMasonryObserver=new ResizeObserver(schedule);
+  inventoryMasonryObserver.observe(grid);
+  for(const tile of grid.querySelectorAll(":scope > .inventory-panel"))inventoryMasonryObserver.observe(tile);
+  packInventoryTiles();
+}
 
 function renderInventoryPage(){
   let out=inventoryFilterBar()+'<h1 id="topic-title" tabindex="-1" class="sr-only">Inventory</h1>'+inventoryRwDiagnostics();
