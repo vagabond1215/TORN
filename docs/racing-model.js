@@ -39,7 +39,18 @@ const tornRacingModel=(()=>{
   if(!a)return b;if(!b)return a;
   if(a.status==="finished"&&b.status!=="finished")return a;
   if(b.status==="finished"&&a.status!=="finished")return b;
-  return a.at>b.at?a:{...a,...b,result:b.result??a.result};
+  const [older,newer]=a.at>b.at?[b,a]:[a,b];
+  // Do not treat omitted result fields as corrections. Only merge like
+  // states: a pre-finish position or time is not a finished result.
+  if(older.status!==newer.status)return newer;
+  const out={...newer};
+  for(const k of ["title","laps","start","end","participants","skillGain"])out[k]=newer[k]??older[k]??null;
+  if(!newer.result)out.result=older.result;
+  else if(older.result){
+   out.result={...newer.result};
+   for(const k of ["position","carId","car","carClass","crashed","bestLap","raceTime","ended"])out.result[k]=newer.result[k]??older.result[k]??null;
+  }
+  return out;
  }
  function combine(a,b,owner){
   a=restore(a,owner);b=restore(b,owner);const map=new Map();
