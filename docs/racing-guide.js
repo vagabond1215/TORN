@@ -172,34 +172,35 @@ const tornRacingGuide=(()=>{
     const request=(route="racing",force=false)=>{if(tornGuideApi.isConnected())void tornGuideApi.loadPage(route,force).catch(()=>{}).finally(draw);};
     const updateHistory=()=>{const e=view.querySelector("[data-rg-history-results]");if(e)e.innerHTML=historyRows();};
     view.addEventListener("click",e=>{
-      if(location.hash!=="#racing")return;
+      if(location.hash!=="#racing"||owner!==(tornGuideApi.state.identity?.id??"guest"))return;
       const b=e.target.closest('[data-workspace-route="racing"],[data-workspace-refresh="racing"],[data-rg-older],[data-rg-page]');if(!b||b.disabled)return;
       if(b.dataset.workspaceTab&&tabs.some(x=>x[0]===b.dataset.workspaceTab)){preference().patch({tab:b.dataset.workspaceTab});page=0;draw();view.querySelector('[data-workspace-route="racing"][data-workspace-tab="'+currentTab()+'"]')?.focus({preventScroll:true});if(["overview","garage","history"].includes(currentTab()))request();}
       else if(b.hasAttribute("data-workspace-refresh")){b.disabled=true;request("racing",true);}
       else if(b.hasAttribute("data-rg-older")){b.disabled=true;request("raceHistory");}
       else if(b.dataset.rgPage){page+=Number(b.dataset.rgPage);updateHistory();}
     });
-    const historyChange=e=>{if(location.hash!=="#racing")return;const k=e.target.dataset.rgHistory;if(!["historyType","historyQuery"].includes(k))return;preference().patch({[k]:String(e.target.value).slice(0,120)});page=0;updateHistory();};
+    const historyChange=e=>{if(location.hash!=="#racing"||owner!==(tornGuideApi.state.identity?.id??"guest"))return;const k=e.target.dataset.rgHistory;if(!["historyType","historyQuery"].includes(k))return;preference().patch({[k]:String(e.target.value).slice(0,120)});page=0;updateHistory();};
     view.addEventListener("change",historyChange);view.addEventListener("input",historyChange);
     view.addEventListener("change",event=>{
       const el=event.target;
-      if(location.hash==="#racing"&&el.dataset.rgSpend&&["E","D","C","B"].includes(el.dataset.rgSpend)){
+      if(location.hash==="#racing"&&owner===(tornGuideApi.state.identity?.id??"guest")&&el.dataset.rgSpend&&["E","D","C","B"].includes(el.dataset.rgSpend)){
         const cls=el.dataset.rgSpend;
         config.spend[cls]=Math.min(475,Math.max(0,Math.floor(Number(el.value)||0)));
         el.value=config.spend[cls];const amount=config.spend[cls];preference().update(v=>({spend:{...v.spend,[cls]:amount}}));
+        restorePrefs();for(const field of view.querySelectorAll("[data-rg-spend]"))field.value=config.spend[field.dataset.rgSpend];
         const target=view.querySelector("#rg-budget");
         if(target)target.innerHTML=scoreMarkup();
       }
     });
     view.addEventListener("click",event=>{
       const el=event.target.closest("[data-rg-filter]");
-      if(!el)return;
+      if(!el||location.hash!=="#racing"||owner!==(tornGuideApi.state.identity?.id??"guest"))return;
       config.filter=el.dataset.rgFilter;preference().patch({surface:config.filter});
       for(const b of view.querySelectorAll("[data-rg-filter]"))b.classList.toggle("is-selected",b===el);
       view.querySelector("#rg-tracks").innerHTML=tracksMarkup();
     });
     view.addEventListener("input",event=>{
-      if(!event.target.hasAttribute("data-rg-search"))return;
+      if(location.hash!=="#racing"||owner!==(tornGuideApi.state.identity?.id??"guest")||!event.target.hasAttribute("data-rg-search"))return;
       config.search=event.target.value;preference().patch({search:config.search.slice(0,120)});
       view.querySelector("#rg-tracks").innerHTML=tracksMarkup();
     });
