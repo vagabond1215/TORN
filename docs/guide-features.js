@@ -988,6 +988,24 @@ const tornGuideApi=(()=>{
       if(current()){s.rows=rows;s.loaded=true;s.error=false;s.stamp=Math.max(s.stamp,sample?.at??0);}
     }catch{if(current()){s.rows=tornStatHistory.merge(s.rows,pending);s.loaded=true;s.error=true;s.stamp=Math.max(s.stamp,sample?.at??0);}}
   }
+  // Conservative validation for documented nested response shapes. Do not
+  // merge incomplete stat snapshots or stamp old fields with a new time.
+  function validSelection(name,value){
+    if(!value||typeof value!=="object"||Array.isArray(value)||!Object.keys(value).length)return false;
+    const object=x=>x&&typeof x==="object"&&!Array.isArray(x);
+    const number=x=>typeof x==="number"&&Number.isFinite(x)&&x>=0&&x<=Number.MAX_SAFE_INTEGER;
+    const stats=(x,keys)=>object(x)&&keys.every(k=>number(object(x[k])?x[k].value:x[k]));
+    if(name==="battlestats")return stats(value.battlestats,["strength","defense","speed","dexterity"]);
+    if(name==="workstats")return stats(value.workstats,["manual_labor","intelligence","endurance"]);
+    if(name==="networth")return object(value.networth)&&Number.isSafeInteger(value.networth.total);
+    if(name==="money"){
+      const m=value.money;
+      // Partial money observations are valid for the per-field archive,
+      // provided at least one supported balance is actually observed.
+      return object(m)&&[m.wallet,m.points,m.city_bank?.amount,m.cayman_bank?.amount??m.cayman_bank,m.vault?.amount??m.vault].some(number)||object(m)&&m.city_bank===null;
+    }
+    return true;
+  }
   async function batch(route,force=false,category=null,includeStatus=false,includeMerits=false){
     if(!secret)throw Error("Connect Torn API first.");
     const currentEpoch=epoch,currentKey=secret;
@@ -1034,15 +1052,21 @@ const tornGuideApi=(()=>{
       while(cursor<jobs.length){
         if(currentEpoch!==epoch||currentKey!==secret)return;
         const index=cursor++,job=jobs[index];
-        let value=null,error=null;
-        try{value=await job.run();}catch(ex){error=String(ex.message||ex);}
+        let value=null,error=null,requestError=null;
+        try{value=await job.run();}catch(ex){requestError=ex;error=String(ex.message||ex);}
         if(currentEpoch!==epoch||currentKey!==secret)return;
         if(job.name==="multiUser"){
           const responseField=name=>name==="organizedcrime"&&Object.hasOwn(value??{},"organizedCrime")?"organizedCrime":name;
           const present=!error && value && typeof value==="object"
-            ?job.names.filter(name=>Object.prototype.hasOwnProperty.call(value,responseField(name))):[];
-          if(present.length>=2){
-            batchMode="supported";
+            ?job.names.filter(name=>Object.prototype.hasOwnProperty.call(value,responseField(name))&&value[responseField(name)]!==null&&validSelection(name,{[responseField(name)]:value[responseField(name)]})):[];
+          // A rate-limit, temporary transport failure or server error is not
+          // evidence that multi-selection is unsupported. Avoid fan-out.
+          if(requestError&&([5,8,9,14].includes(requestError.tornCode)||requestError.httpStatus===429||requestError.httpStatus>=500||!requestError.tornCode&&!requestError.httpStatus)){
+            for(const name of job.names){state.failedAt[name]=now();state.errors[name]=error;failures++;}
+            continue;
+          }
+          if(present.length){
+            if(present.length>=2)batchMode="supported";
             for(const name of job.names){
               if(present.includes(name)){
                 state.fetchedAt[name]=now();delete state.failedAt[name];delete state.cachedSources[name];
@@ -1051,13 +1075,15 @@ const tornGuideApi=(()=>{
               }else jobs.push({name,run:()=>request(endpoint(name),currentKey)});
             }
           }else{
-            batchMode="unsupported";
+            if(!error)batchMode="unsupported";
             // A changed response or per-selection failure must never blank
             // every dashboard card: retry each requested field independently.
             for(const name of job.names)jobs.push({name,run:()=>request(endpoint(name),currentKey)});
           }
           continue;
         }
+        if(!error&&!job.name.startsWith("inventory:")&&!validSelection(job.name,value))error="Unexpected or incomplete "+job.name+" response; prior observation retained where available.";
+        if(!error&&job.name.startsWith("inventory:")&&value.truncated&&Array.isArray(state.inventory[job.name.slice(10)]))error="Inventory list capped at 2,500 items; prior observation retained.";
         if(error){
           state.failedAt[job.name]=now();failures++;
           if(job.name.startsWith("inventory:"))state.inventoryErrors[job.name.slice(10)]=error;
