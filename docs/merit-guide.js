@@ -386,7 +386,7 @@ const tornMeritGuide=(()=>{
    const list=(rows,scope)=>'<ul class="crime-recommendations rec-advice">'+rows.map(x=>'<li><div><strong>'+safe(x.name)+'</strong><small>'+safe(x.detail??x.description)+' · '+safe(x.effort??x.category)+'</small></div><small>'+ (x.done===true?"Earned":x.done===false?"Not earned":"Unverified")+'</small>'+(x.link?'<a href="'+safe(x.link)+'">View</a>':"")+affrontedDetails(x.name,scope)+'</li>').join("")+'</ul>';
    const m=payload("merits","merits");
    if(typeof tornWorkspace==="undefined"||typeof tornGuideApi==="undefined")return nicePanel(awards);
-   const head='<div class="activity-workspace">'+tornWorkspace.navigation("merits","Merits & awards",meritTabs,tab,tornGuideApi.isConnected()&&!tornGuideApi.state.loading)+'<div class="activity-workspace-content">'+(meritNotice?'<p class="fine-print" role="status">'+safe(meritNotice)+'</p>':"");
+   const head='<div class="activity-workspace">'+tornWorkspace.navigation("merits","Merits & awards",meritTabs,tab,{connected:tornGuideApi.isConnected(),busy:tornGuideApi.state.loading})+'<div class="activity-workspace-content">'+(meritNotice?'<p class="fine-print" role="status">'+safe(meritNotice)+'</p>':"");
    const unknown=awards.filter(x=>x.done===null).length,remaining=awards.filter(x=>x.done===false).length;
    const summary=tornWorkspace.panel("Award progress",meritMetric([["Confirmed earned",String(earned)],["Confirmed not earned",String(remaining)],["Unverified",String(unknown)],["Catalog entries",String(awards.length)]])+'<p class="fine-print">Counts are catalog-matched observations, not a guarantee of all available or lifetime awards. Default and legacy Crimes 1.0 entries remain excluded.</p>');
    if(tab==="nice")return head+nicePanel(awards)+'</div></div>';
@@ -401,7 +401,7 @@ const tornMeritGuide=(()=>{
      if(location.hash!=="#merits")return;
      const b=e.target.closest('[data-workspace-route="merits"],[data-workspace-refresh="merits"],[data-award-page]');if(!b||b.disabled)return;
      if(b.dataset.workspaceTab&&meritTabs.some(([id])=>id===b.dataset.workspaceTab)){prefs().patch({tab:b.dataset.workspaceTab});meritNotice="";awardPage=0;view.innerHTML=render();view.querySelector('[data-workspace-route="merits"][data-workspace-tab="'+currentTab()+'"]')?.focus({preventScroll:true});if(tornGuideApi.isConnected())void tornGuideApi.loadPage("merits").catch(()=>{});}
-     else if(b.hasAttribute("data-workspace-refresh")){b.disabled=true;void tornGuideApi.loadPage("merits",true).catch(()=>{}).finally(()=>{if(location.hash==="#merits")view.innerHTML=render();});}
+     else if(b.hasAttribute("data-workspace-refresh")){tornWorkspace.beginRefresh(b);void tornGuideApi.loadPage("merits",true).catch(()=>{}).finally(()=>{if(location.hash==="#merits")view.innerHTML=render();});}
      else if(b.dataset.awardPage){awardPage+=Number(b.dataset.awardPage);view.innerHTML=render();}
    });
    view.addEventListener("submit",e=>{
