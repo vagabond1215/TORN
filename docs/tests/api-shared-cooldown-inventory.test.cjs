@@ -1,0 +1,51 @@
+"use strict";
+const assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path");
+const s=fs.readFileSync(path.join(__dirname,"..","guide-features.js"),"utf8");
+const cut=(a,b)=>s.slice(s.indexOf(a),s.indexOf(b,s.indexOf(a)));
+const storageMap=new Map(),storage={getItem:k=>storageMap.get(k)??null,setItem:(k,v)=>storageMap.set(k,String(v))};
+const make=new Function("fetch","registerAttempt","AbortController","setTimeout","clearTimeout","localStorage","navigator","owner",`
+let secret="key",epoch=1,foregroundBlockedUntil=0,idleBlockedUntil=0,activeRequests=0,idleAbort=null,lastApiEnd=0,lastForegroundEnd=0,clock=1800000000000;
+const mins=60000,hrs=3600000,now=()=>clock,state={identity:{id:owner},requests:0};
+`+cut("  function rateDelay(","  // Ordinary idle:")+`
+return {request,rateLimitUntil,sharedRateUntil,writeSharedRate,now,advance(ms){clock+=ms;},reconnect(id){epoch++;secret="key";state.identity.id=id;foregroundBlockedUntil=0;idleBlockedUntil=0;}};
+`);
+const AC=class{constructor(){this.signal={aborted:false};}abort(){this.signal.aborted=true;}};
+let locks=0,calls=0,attempts=0;
+const nav={locks:{request:async(name,options,cb)=>{locks++;return cb();}}};
+const t=(id,fail=false,store=storage)=>make(async()=>{calls++;return {ok:!fail,status:fail?429:200,json:async()=>({ok:!fail})};},async()=>{attempts++;},AC,()=>1,()=>{},store,nav,id);
+const inv=request=>new Function("request",cut("  async function fetchInventory(","  // Company reads")+"\nreturn fetchInventory;")(request);
+const page=(items,total)=>({inventory:{items},_metadata:{total}});
+async function main(){
+ const a=t(42,true),b=t(42),other=t(43);
+ await assert.rejects(a.request("user/money","key"),/HTTP 429/);
+ assert.equal(locks,1);assert.equal(storageMap.size,1);
+ assert.equal(storageMap.get("torn-city-guide:api-backoff:v1:42"),String(a.now()+600000));
+ assert.equal(b.rateLimitUntil(),a.now()+600000);
+ await assert.rejects(b.request("user/money","key"),/rate-limit backoff/);
+ assert.equal(calls,1);assert.equal(attempts,1);
+ assert.equal((await other.request("user/money","key")).ok,true);
+ assert.equal(calls,2);
+ const reload=t(42);await assert.rejects(reload.request("user/money","key"),/rate-limit backoff/);
+ assert.equal(reload.writeSharedRate(42,a.now()+1000),true);
+ assert.equal(reload.sharedRateUntil(42),a.now()+600000);
+ assert.equal(reload.writeSharedRate(42,a.now()+86400001),false);
+ assert.equal(reload.writeSharedRate(-1,a.now()+1000),false);
+ reload.advance(600000);assert.equal((await reload.request("user/money","key")).ok,true);
+ assert.equal(reload.sharedRateUntil(42),0);
+ reload.reconnect(43);assert.equal(reload.rateLimitUntil(),0);
+ const broken={getItem(){throw Error("disabled");},setItem(){throw Error("disabled");}};
+ const local=t(44,true,broken);await assert.rejects(local.request("user/money","key"),/HTTP 429/);
+ assert.equal(local.rateLimitUntil(),local.now()+600000);
+ await assert.rejects(local.request("user/money","key"),/rate-limit backoff/);
+ storageMap.set("torn-city-guide:api-backoff:v1:45","999999999999999");
+ assert.equal(t(45).rateLimitUntil(),0);
+ const rows=Array.from({length:250},(_,i)=>({id:i+1}));
+ await assert.rejects(inv(async()=>page(rows,500))("Candy","key"),/Repeated inventory page/);
+ let i=0;await assert.rejects(inv(async()=>++i===1?page(rows.map((x,j)=>({...x,uid:j+1})),251):page([{id:99,uid:"1"}],251))("Primary","key"),/Duplicate inventory UID/);
+ assert.equal((await inv(async()=>page([{id:1},{id:1}],2))("Candy","key")).list.length,2);
+ let current=true,requests=0;
+ await assert.rejects(inv(async()=>{requests++;current=false;return page(rows,500);})("Candy","key",()=>current),/Account changed/);
+ assert.equal(requests,1);
+ console.log("Shared cooldown and inventory pagination regression checks passed.");
+}
+main().catch(e=>{console.error(e);process.exitCode=1;});
