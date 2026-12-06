@@ -1,11 +1,12 @@
 "use strict";
 const fs=require("node:fs"),path=require("node:path"),assert=require("node:assert/strict");
 const read=name=>fs.readFileSync(path.join(__dirname,"..",name),"utf8");
+const bookSource=require("./helpers/training-book-source.cjs")(read);
 const source=read("stats-sequencer.js").replace("return {render,wire,simulate,weeklyPrograms,","return {projectCycles,mixedProjection,comparisonLog,comparisonWaitLabel,setContext:c=>ctx=c,render,wire,simulate,weeklyPrograms,");
 const now=Date.UTC(2026,10,30,12),H=3600;
 const state={identity:{id:1},data:{profile:{donator_status:"Donator"},itemCatalog:{items:[{id:1,name:"Xanax",market_value:900},{id:2,name:"Ecstasy",market_value:50},{id:3,name:"Erotic DVD",market_value:4000},{id:4,name:"Birthday Cupcake",market_value:20}]},pointsCatalog:{pointsmarket:[{cost:30}]},bars:{bars:{energy:{current:150,maximum:150},happy:{current:5000,maximum:5000}}},cooldowns:{cooldowns:{drug:0,booster:0}},refills:{refills:{energy_refill_used:false}}},inventory:{Candy:[{name:"Birthday Cupcake",amount:60}],Drug:[],Booster:[]},inventoryErrors:{},errors:{},fetchedAt:{bars:now,cooldowns:now,refills:now}};
 const api={state},store={getItem:()=>null,setItem:()=>{}};
-const plan=new Function("tornGuideApi","localStorage","payload","tornHappinessBook","tornBookTileStatus",source+"\nreturn tornTrainSequence;")(api,store,(name,field)=>state.data[name]?.[field]??state.data[name],()=>({active:false}),()=>"");
+const plan=new Function("tornGuideApi","localStorage","payload",bookSource+"\n"+source+"\nreturn tornTrainSequence;")(api,store,(name,field)=>state.data[name]?.[field]??state.data[name]);
 const ctx={state:{statValues:{strength:207669},compareStat:"strength",currentEnergy:150,maxEnergy:150,happy:5000,maxHappy:5000},gym:{energy:10,strength:7.3},effectsFor:()=>({multiplier:1}),trainBlock:(stat,happy,energy)=>({stat:stat+Math.floor(energy/10)*(10+happy/1000),happy:Math.max(0,happy-Math.floor(energy/2)),used:Math.floor(energy/10)*10})};
 plan.setContext(ctx);plan.settings.tornClockMin=720;plan.settings.resetAfterSec=900;plan.settings.startDrugMin=0;plan.settings.startBoosterMin=0;
 const jump=plan.projectCycles("jump",Infinity,{end:63*H,continuous:true,partialBudget:1e7});

@@ -1,11 +1,13 @@
 "use strict";
 const fs=require("node:fs"),path=require("node:path"),assert=require("node:assert/strict");
 const read=n=>fs.readFileSync(path.join(__dirname,"..",n),"utf8");
-const state={data:{profile:{donator_status:"Subscriber"},perks:{perks:{book:["Increases all gym gains by 20% for 31 days","Get Hard Or Go Home"]}}},inventory:{},inventoryErrors:{},errors:{},fetchedAt:{}};
+const bookSource=require("./helpers/training-book-source.cjs")(read);
+const now=Date.UTC(2026,10,26,12),DateFixture=class extends Date{static now(){return now;}};
+const state={identity:{id:1},data:{profile:{donator_status:"Subscriber"},perks:{perks:{book:["Increases all gym gains by 20% for 31 days","Get Hard Or Go Home"]}}},inventory:{},inventoryErrors:{},errors:{},fetchedAt:{perks:now}};
 const api={state},storage={getItem:()=>null};
-const calc=new Function("tornGuideApi","localStorage",read("stats-calculator.js")+"\nreturn tornStatPlanner;")(api,storage);
+const calc=new Function("tornGuideApi","localStorage","Date",bookSource+"\n"+read("stats-calculator.js")+"\nreturn tornStatPlanner;")(api,storage,DateFixture);
 const seqSource=read("stats-sequencer.js").replace("return {render,wire,simulate,weeklyPrograms,","return {trainingBookStatus,energyRules,applyCooldownPerks,setContext:c=>ctx=c,render,wire,simulate,weeklyPrograms,");
-const seq=new Function("tornGuideApi","localStorage","payload","tornHappinessBook",seqSource+"\nreturn tornTrainSequence;")(api,storage,(n,k)=>state.data[n]?.[k]??state.data[n],()=>({active:false,known:true}));
+const seq=new Function("tornGuideApi","localStorage","payload","Date",bookSource+"\n"+seqSource+"\nreturn tornTrainSequence;")(api,storage,(n,k)=>state.data[n]?.[k]??state.data[n],DateFixture);
 const ctx={state:{statValues:{strength:1000},compareStat:"strength",currentEnergy:55,maxEnergy:150,happy:123,maxHappy:4525},gym:{energy:10,strength:7.3},effectsFor:()=>({multiplier:1}),trainBlock:(stat,happy,energy)=>({stat:stat+energy,happy,used:energy})};
 seq.setContext(ctx);
 for(const stat of ["strength","defense","speed","dexterity"])assert.equal(calc.internal.gainPerks(stat).find(x=>x.group==="book").total,20);
@@ -17,6 +19,14 @@ state.data.perks.perks.book=["Provides +20% energy regeneration for 31 days"];as
 state.data.perks.perks.book=["Ugly Energy"];assert.equal(seq.energyRules().cap,250);
 state.data.perks.perks.book=["Self Control Is For Losers"];seq.applyCooldownPerks();assert.equal(seq.settings.candyCDMultiplier,.5);assert.equal(seq.settings.dvdCDMultiplier,.5);assert.equal(seq.settings.xanaxCDMin,420);
 state.data.perks.perks.book=["Fight Like An Asshole"];assert.equal(calc.internal.gainPerks("strength").find(x=>x.group==="book").total,0);
+// Fresh owner-bound evidence is required; no stale, failed or guest book credit.
+state.data.perks.perks.book=["Get Hard Or Go Home","Ugly Energy","Self Control Is For Losers"];
+state.fetchedAt.perks=now-3600001;
+assert.equal(calc.internal.gainPerks("strength").find(x=>x.group==="book").total,0);
+assert.equal(seq.energyRules().cap,150);seq.applyCooldownPerks();assert.equal(seq.settings.candyCDMultiplier,1);
+state.fetchedAt.perks=now;state.errors.perks="failed";assert.equal(seq.energyRules().cap,150);
+delete state.errors.perks;state.identity=null;assert.equal(seq.energyRules().cap,150);
+state.identity={id:1};assert.equal(seq.energyRules().cap,250);
 assert.ok(!read("stats-calculator.js").includes("Theoretical comparison:"));
 assert.ok(!read("stats-calculator.js").includes("data-tc-comparison"));
 assert.ok(seqSource.includes("happy:context.state.maxHappy"));

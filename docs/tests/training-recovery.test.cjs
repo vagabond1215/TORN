@@ -1,11 +1,12 @@
 "use strict";
 const fs=require("node:fs"),path=require("node:path"),assert=require("node:assert/strict");
 const read=p=>fs.readFileSync(path.join(__dirname,"..",p),"utf8");
+const bookSource=require("./helpers/training-book-source.cjs")(read);
 const recovery=new Function(read("training-recovery.js")+"\nreturn tornTrainingRecovery;")();
 const now=Date.UTC(2026,10,26,12);
 const state={identity:{id:1},data:{profile:{donator_status:"Donator"},bars:{bars:{energy:{current:540,maximum:150},happy:{current:5000,maximum:5000}}},cooldowns:{cooldowns:{drug:3600,booster:120}},refills:{refills:{energy_refill_used:false}}},fetchedAt:{bars:now,cooldowns:now,refills:now},errors:{},inventory:{},inventoryErrors:{}};
 const storage={getItem:()=>null,setItem:()=>{}};
-const optimizer=new Function("tornGuideApi","localStorage","payload","tornHappinessBook","tornBookTileStatus",read("stats-sequencer.js")+"\nreturn tornTrainSequence;")({state},storage,(name,field)=>state.data[name]?.[field]??state.data[name],()=>({active:false}),()=>"");
+const optimizer=new Function("tornGuideApi","localStorage","payload",bookSource+"\n"+read("stats-sequencer.js")+"\nreturn tornTrainSequence;")({state},storage,(name,field)=>state.data[name]?.[field]??state.data[name]);
 const live=optimizer.liveInputs(state,now,(key,bar,at,time)=>({current:bar.current,maximum:bar.maximum,observedAt:at,at:time}));
 const ctx={state:{statValues:{strength:175058},compareStat:"strength",currentEnergy:540,maxEnergy:150,happy:5000,maxHappy:5000},gym:{energy:10,strength:10},effectsFor:()=>({multiplier:1}),trainBlock:(stat,happy,energy)=>({stat:stat+Math.floor(energy/10)*(10+happy/1000),happy,used:Math.floor(energy/10)*10})};
 const p=optimizer.weeklyPrograms(ctx,0,"low",{liveInputs:live,naturalOnly:true,deadline:now+4*3600000})[0];
@@ -33,7 +34,7 @@ const data={profile:{donator_status:"Donator"},itemCatalog:{items},pointsCatalog
 const all=["natural","maxenergy","mini","low","jump","maxhappy","custom"],labels=["Natural training","Maximum Energy","Mini jump","Low-stat jump","Happy jump","99k Happy jump","Custom"];
 const sandbox={state:{data,fetchedAt:{},errors:{},inventoryErrors:{},inventory:{Candy:[{name:"Birthday Cupcake",amount:60}],Booster:[]}}};
 const renderSource=read("stats-sequencer.js").replace("return {render,wire,simulate,weeklyPrograms,","return {projectCycles,trainingExecution,render,wire,simulate,weeklyPrograms,");
-const {plan,trainBlock}=new Function("tornGuideApi","tornHappinessBook","tornBookTileStatus","localStorage","payload",read("stats-calculator.js")+"\n"+renderSource+"\nreturn {plan:tornTrainSequence,trainBlock:tornStatPlanner.internal.trainBlock};")(sandbox,()=>({active:false,known:true}),()=>"",{getItem:()=>JSON.stringify({selected:all,expanded:all,showOptimal:false})},(name,field)=>data[name]?.[field]??data[name]);
+const {plan,trainBlock}=new Function("tornGuideApi","localStorage","payload",bookSource+"\n"+read("stats-calculator.js")+"\n"+renderSource+"\nreturn {plan:tornTrainSequence,trainBlock:tornStatPlanner.internal.trainBlock};")(sandbox,{getItem:()=>JSON.stringify({selected:all,expanded:all,showOptimal:false})},(name,field)=>data[name]?.[field]??data[name]);
 plan.settings.tornClockMin=720;plan.settings.resetAfterSec=900;
 plan.render({state:{statValues:{strength:1000},compareStat:"strength",currentEnergy:150,happy:5000,maxHappy:5000},gym:{energy:10,strength:7.3},effectsFor:()=>({multiplier:1}),trainBlock},{keepClock:true});
 let paid=0,refillSeen=false;
