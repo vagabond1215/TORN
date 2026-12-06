@@ -22,9 +22,24 @@ const tornAttackModel=(()=>{
   if(x?.version!==1||x.owner!==owner||!Array.isArray(x.rows)||!x.sources||typeof x.sources!=="object")return empty(owner);
   return {...x,rows:x.rows.filter(r=>id(r?.id)&&id(r.started)&&id(r.ended)&&r.ended>=r.started&&Number.isSafeInteger(r.observedAt)&&typeof r.result==="string"&&(r.direction==="outgoing"?r.attacker?.id===owner&&id(r.defender?.id)&&r.defender.id!==owner:r.direction==="incoming"&&r.defender?.id===owner&&r.attacker?.id!==owner))};
  }
+ // New observations may be redacted or partial. Preserve known fields for
+ // the same attack ID and direction; never copy identity fields across IDs.
+ function mergeSide(older,newer){
+  if(!newer)return older;
+  if(!older||older.id!==newer.id)return newer;
+  return {...newer,name:newer.name??older.name,faction:newer.faction??older.faction};
+ }
+ function mergeAttack(a,b){
+  if(!a)return b;
+  const [older,newer]=a.observedAt>b.observedAt?[b,a]:[a,b];
+  if(older.direction!==newer.direction)return newer;
+  const merged={...newer,attacker:mergeSide(older.attacker,newer.attacker),defender:mergeSide(older.defender,newer.defender)};
+  for(const k of ["respectGain","respectLoss","ranked","territory","raid","interrupted","stealth"])merged[k]=newer[k]??older[k]??null;
+  return merged;
+ }
  function combine(a,b,owner){
   a=restore(a,owner);b=restore(b,owner);
-  const map=new Map();for(const r of [...a.rows,...b.rows]){if(!id(r?.id)||!dirs.includes(r.direction))continue;const old=map.get(r.id);if(!old||old.observedAt<=r.observedAt)map.set(r.id,r);}
+  const map=new Map();for(const r of [...a.rows,...b.rows]){if(!id(r?.id)||!dirs.includes(r.direction))continue;const old=map.get(r.id);map.set(r.id,mergeAttack(old,r));}
   const rows=[...map.values()].sort((a,b)=>b.ended-a.ended||b.id-a.id),sources={};
   for(const k of dirs){
    const x=a.sources[k]??{},y=b.sources[k]??{},head=(x.headAt??0)>(y.headAt??0)?x:y,older=(x.olderAt??0)>(y.olderAt??0)?x:y;
