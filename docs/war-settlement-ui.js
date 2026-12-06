@@ -294,6 +294,39 @@ const tornWarSettlementUi=(()=>{
   if(!persistFinancial({budgets:saved})){d.budgetNotice=saleNotice;return false;}
   d.budgetNotice="Allocation rules saved.";return true;
  }
+ // Saved rules can be provisional; local earmarks require an explicit reviewed completed-war quote.
+ function localAllocationQuote(a=allocationData(),d=draft(),c=chosen()){
+  if(!a.alloc||a.provisional||d.budgetDirty||!d.budgetsAt||!c||c.local||!Number.isSafeInteger(c.end)||c.end<=0||!Number.isSafeInteger(Number(c.id))||Number(c.id)<=0||d.xanaxBasis?.end!==c.end||d.gross===null||d.sale!==fmt(d.gross))return null;
+  if(!a.rules?.every(x=>d.savedBudgets.some(b=>b.name.toLowerCase()===x.name.toLowerCase()&&b.mode===x.mode&&b.value===x.value)))return null;
+  if(d.savedBudgets.some(b=>b.value>0&&!a.rules.some(x=>x.name.toLowerCase()===b.name.toLowerCase())))return null;
+  const rows=a.alloc.allocations.map(x=>({name:x.name,amount:x.amount})).filter(x=>x.amount>0);
+  if(!rows.length)return null;
+  return {warId:Number(c.id),end:c.end,rulesAt:d.budgetsAt,pool:a.alloc.available,rows};
+ }
+ function localApplyState(a,d){
+  const quote=localAllocationQuote(a,d);
+  const state=quote&&typeof tornFactionLedger!=="undefined"?tornFactionLedger.warAllocationStatus?.(quote):null;
+  return {quote,state,enabled:state==="new"&&typeof tornFactionLedger.applyWarAllocation==="function"};
+ }
+ async function applyLocalAllocation(){
+  const s=financialScope(),d=draft(),a=allocationData(),q=localAllocationQuote(a,d),token=seq,warId=selected;
+  if(!s||!q||typeof tornFactionLedger==="undefined"||typeof tornFactionLedger.applyWarAllocation!=="function")return;
+  const same=()=>{
+   const live=financialScope();if(!mounted()||seq!==token||selected!==warId||!live||live.owner!==s.owner||live.faction!==s.faction||live.connection!==s.connection)return false;
+   if(JSON.stringify(localAllocationQuote())!==JSON.stringify(q))return false;
+   // Re-read saved financial inputs before committing the reviewed amounts.
+   const saved=tornWarSaleStore.load(localStorage,s,warId,saleAliases.get(warId)??[]);
+   return saved?.budgetsAt===q.rulesAt&&saved.gross===d.gross&&(saved.tax??"20")===d.tax&&JSON.stringify(saved.adjustments??[])===JSON.stringify(d.adjustments)&&JSON.stringify(saved.xanaxBasis)===JSON.stringify(d.xanaxBasis);
+  };
+  try{await tornFactionLedger.applyWarAllocation(s,q,same);if(seq===token&&selected===warId)d.budgetNotice="Applied to local Ledger earmarks; no funds moved.";}
+  catch(e){if(seq===token&&selected===warId)d.budgetNotice=String(e.message??e);}
+ }
+ function localApplyMarkup(a,d){
+  if(typeof tornFactionLedger==="undefined"||typeof tornFactionLedger.applyWarAllocation!=="function")return "";
+  const {quote,state,enabled}=localApplyState(a,d);
+  const label=state==="applied"?"Already applied to local earmarks.":state==="conflict"?"Previously applied amounts differ; do not apply again.":state==="unavailable"?"Local earmark storage unavailable.":quote?"Apply these saved named amounts once, in addition to manual earmarks. No money is moved.":"Save rules and wait for verified completed-war amounts before applying.";
+  return '<div data-war-local-apply class="war-inline war-allocation-footer"><small>'+esc(label)+'</small><button type="button" data-war-apply-local '+(enabled?"":"disabled")+'>Apply to local Ledger</button></div>';
+ }
  function generalSummary(a,d){
   const x=a.alloc,basis=d.xanaxBasis?.end===chosen()?.end?d.xanaxBasis:null;
   return '<div class="war-inline war-general-cost"><span title="'+esc(basis?"Saved Xanax unit MV "+money(basis.price)+" · "+date(Math.floor(basis.at/1000)):"Estimate will be saved when complete war evidence and fresh item MV are available.")+'">Xanax provision: <strong>'+money(a.estimate)+'</strong></span><span>General Funds credit: <strong>'+money(x?.generalCredit??null)+'</strong></span><span title="After estimated or previously recorded actual Xanax cost; named accounts are unaffected.">General Funds net'+(d.actualXanax===null?" (est.)":"") +': <strong>'+money(x?.generalNet??null)+'</strong></span>'+(x?.variance==null?"":'<span title="Estimated minus actual cost; General Funds only.">Cost variance: <strong>'+money(x.variance)+'</strong></span>')+'</div>';
@@ -315,7 +348,7 @@ const tornWarSettlementUi=(()=>{
   const label=allocationStatus(a,d);
   return '<section class="war-flow-allocation"><h3>Faction allocations</h3>'+
    table(["Account","Value","Allocation"],rows,"war-budget-table war-budget-compact")+
-   '<div class="war-inline war-allocation-footer"><span data-war-reserve role="status">'+esc(label)+'</span><button type="button" data-war-budget-set title="Save allocation rules for this war; no funds are transferred" '+(!a.canSave?'disabled':'')+'>Set allocations</button></div><div data-war-general-summary>'+generalSummary(a,d)+'</div></section>';
+   '<div class="war-inline war-allocation-footer"><span data-war-reserve role="status">'+esc(label)+'</span><button type="button" data-war-budget-set title="Save allocation rules for this war; no funds are transferred" '+(!a.canSave?'disabled':'')+'>Set allocations</button></div><div data-war-general-summary>'+generalSummary(a,d)+'</div>'+localApplyMarkup(a,d)+'</section>';
  }
  function paintAllocation(force=false){
   const panel=mounted()?.querySelector("[data-war-allocation]");if(!panel)return;
@@ -326,6 +359,7 @@ const tornWarSettlementUi=(()=>{
   const set=panel.querySelector("[data-war-budget-set]");if(set)set.disabled=!a.canSave;
   const remaining=panel.querySelector("[data-war-general-remaining]");if(remaining)remaining.textContent=money(a.alloc?.reserve??null);
   const general=panel.querySelector("[data-war-general-summary]");if(general)general.innerHTML=generalSummary(a,draft());
+  const apply=panel.querySelector("[data-war-local-apply]");if(apply){const state=localApplyState(a,draft());const b=apply.querySelector("button");if(b)b.disabled=!state.enabled;}
  }
  function replace(sel,fn){const el=mounted()?.querySelector(sel);if(el)el.innerHTML=fn();}
  function paint(){const v0=mounted(),choices=JSON.stringify(M.adjustmentRecipients(roster()));if(v0&&v0.dataset.warRecipientRoster!==choices&&!v0.querySelector("[data-war-finance]")?.contains(document.activeElement)){v0.dataset.warRecipientRoster=choices;paintFinance();}replace("[data-war-adjusted]",adjustedMarkup);replace("[data-war-faction-values]",()=>branchValues("faction"));replace("[data-war-player-values]",()=>branchValues("players"));replace("[data-war-totals]",metrics);paintAllocation();replace("[data-war-members]",members);replace("[data-war-faction-members]",()=>members("faction"));replace("[data-war-verify-status]",verificationBar);const v=mounted(),detail=v?.querySelector("[data-war-diagnostics]");if(detail&&detailsOpen&&!detail.contains(document.activeElement))detail.innerHTML=diagnostics();const adj=v?.querySelector("[data-war-adj-total]");if(adj)adj.textContent=money(adjTotal());}
@@ -411,7 +445,7 @@ const tornWarSettlementUi=(()=>{
   if(view.dataset.warSettlementWired)return;view.dataset.warSettlementWired="1";
   view.addEventListener("toggle",e=>{if(e.target.matches?.("[data-war-details]")){detailsOpen=e.target.open;if(detailsOpen)paintDetails();}},true);
   view.addEventListener("click",async e=>{
-   if(!mounted()||!sync())return;const b=e.target.closest("[data-war-set-sale],[data-war-add],[data-war-remove],[data-war-refresh],[data-war-pause],[data-war-read-stock],[data-war-budget-mode],[data-war-budget-set],[data-war-fast],[data-war-verify]");if(!b)return;const d=draft();
+   if(!mounted()||!sync())return;const b=e.target.closest("[data-war-set-sale],[data-war-add],[data-war-remove],[data-war-refresh],[data-war-pause],[data-war-read-stock],[data-war-budget-mode],[data-war-budget-set],[data-war-apply-local],[data-war-fast],[data-war-verify]");if(!b)return;const d=draft();
    if(b.hasAttribute("data-war-verify")){const c=chosen();if(c&&!c.local&&c.end){const v=verification();tornWarPayoutVerification.request(c,v.record?"check":"manual");}return;}
    if(b.hasAttribute("data-war-fast")){fast=!fast;paused=false;historyFailed=false;next=0;if(fast&&chosen()?.local){forceHistory=true;}paintSelect();paint();return;}
    if(b.hasAttribute("data-war-set-sale")){if(setSale())paintFinance();paint();}
@@ -422,6 +456,7 @@ const tornWarSettlementUi=(()=>{
    else if(b.hasAttribute("data-war-read-stock")&&!busy){await task({kind:"stock"},r=>{d.stock=String(M.stockSnapshot(r).stock);});paintAllocation(true);paint();}
    else if(b.hasAttribute("data-war-budget-mode")){const [i,mode]=b.dataset.warBudgetMode.split(":");if(d.budgets[i]&&["percent","flat"].includes(mode)&&d.budgets[i].mode!==mode){d.budgets[i].mode=mode;d.budgets[i].value="0";d.budgetDirty=true;d.budgetNotice="";paintAllocation(true);mounted()?.querySelector('[data-war-budget-mode="'+i+':'+mode+'"]')?.focus({preventScroll:true});}}
    else if(b.hasAttribute("data-war-budget-set")){setAllocations();paintAllocation(true);paint();}
+   else if(b.hasAttribute("data-war-apply-local")&&!b.disabled){b.disabled=true;await applyLocalAllocation();if(mounted()){paintAllocation(true);paint();}}
   });
   view.addEventListener("change",e=>{if(!mounted()||!sync())return;const t=e.target;if(t.hasAttribute("data-war-history-select")&&!busy){selected=t.value;selectionRestored=true;fast=false;clearData();saleNotice="";restoreSale();rememberWar();paintFinance();paintSelect();paint();}else if(t.dataset.warAdjust){const [i,k]=t.dataset.warAdjust.split(":");if(k==="to"&&draft().adjustments[i]){draft().adjustments[i].to=t.value;persistFinancial({adjustments:draft().adjustments});paint();}}else if(t.dataset.warBudget){paintAllocation(true);paint();}});
   view.addEventListener("input",e=>{
