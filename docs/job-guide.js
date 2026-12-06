@@ -251,9 +251,10 @@ const tornJobsGuide=(()=>{
  }
  function historyPanel(){
   const rows=tornGuideApi.workHistory?.()??[];
-  if(!rows.length)return "";
+  const warning=tornGuideApi.workHistoryStatus?.()?.error?'<p class="fine-print" role="status">Browser archive unavailable; working-stat observations may be session-only. Saving will retry.</p>':"";
+  if(!rows.length)return warning?panel("Working-stat history",warning):"";
   const first=rows[0],last=rows.at(-1),delta=tornJobCompany.total(last)-tornJobCompany.total(first);
-  return panel("Working-stat history",'<p class="fine-print">Daily retained observations · '+rows.length+' day(s) · '+(rows.length>1?(delta>=0?"+":"")+fmt(delta)+" total since "+esc(time(first.at)):"Growth available after a second daily observation.")+'</p><div class="job-roster-wrap"><table class="job-special-table"><thead><tr><th>Date (TCT)</th><th>MAN</th><th>INT</th><th>END</th><th>Total</th></tr></thead><tbody>'+rows.slice(-14).reverse().map(x=>'<tr><td>'+esc(time(x.at))+'</td>'+tornJobCompany.statsKeys.map(k=>'<td>'+fmt(x[k])+'</td>').join("")+'<td>'+fmt(tornJobCompany.total(x))+'</td></tr>').join("")+'</tbody></table></div><p class="fine-print">Latest 14 observations shown; older observations retained.</p>');
+  return panel("Working-stat history",warning+'<p class="fine-print">Daily retained observations · '+rows.length+' day(s) · '+(rows.length>1?(delta>=0?"+":"")+fmt(delta)+" total since "+esc(time(first.at)):"Growth available after a second daily observation.")+'</p><div class="job-roster-wrap"><table class="job-special-table"><thead><tr><th>Date (TCT)</th><th>MAN</th><th>INT</th><th>END</th><th>Total</th></tr></thead><tbody>'+rows.slice(-14).reverse().map(x=>'<tr><td>'+esc(time(x.at))+'</td>'+tornJobCompany.statsKeys.map(k=>'<td>'+fmt(x[k])+'</td>').join("")+'<td>'+fmt(tornJobCompany.total(x))+'</td></tr>').join("")+'</tbody></table></div><p class="fine-print">Latest 14 observations shown; older observations retained.</p>');
  }
  function coworkerDetail(r){
   if(!r)return '<p>Select an employee to view effectiveness.</p>';
