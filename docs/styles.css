@@ -3366,3 +3366,23 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
 #topic-view .workspace-source[data-source-state="stale"],#topic-view .workspace-source[data-source-state="cached"]{border-inline-start:2px dotted var(--border);padding-inline-start:.45rem}
 #topic-view .workspace-source-detail{color:var(--muted)}
 #topic-view [data-guide-refresh-title][aria-busy="true"]{cursor:progress}
+/* Native disclosure markers: one direct summary per component, preserving
+   nested buyer/comparable disclosures and existing sidebar/faction controls. */
+#topic-view :is(.job-section,.edu-category,.tc-gym-info,.tc-total-bonus)>summary,
+#topic-view .inventory-detail-row>details>summary{list-style:none;cursor:pointer}
+#topic-view :is(.job-section,.edu-category,.tc-gym-info,.tc-total-bonus)>summary::-webkit-details-marker,
+#topic-view .inventory-detail-row>details>summary::-webkit-details-marker{display:none}
+#topic-view :is(.job-section,.edu-category,.tc-gym-info,.tc-total-bonus)>summary::before,
+#topic-view .inventory-detail-row>details>summary::before{content:"";display:inline-block;width:.42rem;height:.42rem;flex:0 0 .42rem;border-right:1px solid currentColor;border-bottom:1px solid currentColor;transform:rotate(-45deg);color:var(--muted)}
+#topic-view :is(.job-section,.edu-category,.tc-gym-info,.tc-total-bonus)[open]>summary::before,
+#topic-view .inventory-detail-row>details[open]>summary::before{transform:rotate(45deg)}
+#topic-view :is(.job-section,.edu-category,.tc-gym-info,.tc-total-bonus)>summary:focus-visible,
+#topic-view .inventory-detail-row>details>summary:focus-visible{outline:2px solid var(--accent-strong);outline-offset:-2px}
+#topic-view .job-section:not([open])>summary.panel-heading{border-bottom:0;border-radius:5px}
+#topic-view>.inventory-grid{margin-top:.5rem;gap:.75rem;min-width:0}
+#topic-view>.inventory-grid>.inventory-panel{min-width:0;overflow-wrap:anywhere}
+#topic-view .inventory-tile-head h3{min-width:0;overflow-wrap:anywhere}
+#topic-view .inventory-tile-head :is(.inventory-age,.inventory-refresh-icon){flex:0 0 auto}
+#topic-view .inventory-detail-row>details>summary>.inventory-row-title{min-width:0;overflow-wrap:anywhere}
+#topic-view .inventory-item-tabs{flex-wrap:wrap}
+#topic-view .inventory-filterbar button:focus-visible{outline-offset:-2px}
