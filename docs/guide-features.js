@@ -40,7 +40,7 @@ const tornGuideApi=(()=>{
     const daily=!factionDecision||factionDay(factionDecision.at)!==factionDay(now());
     const needsRoster=roster&&previous.snapshot&&!Array.isArray(previous.snapshot.rows);
     if(!force&&!daily&&!needsRoster)return previous;
-    if(now()<factionBackoff||now()<idleBlockedUntil)return previous;
+    if(now()<factionBackoff||now()<Math.max(idleBlockedUntil,rateLimitUntil()))return previous;
     if(inFlight||activeRequests>0||state.loading)return previous;
     const owner=state.identity.id,key=secret,connection=String(epoch),current=()=>secret===key&&String(epoch)===connection&&state.identity?.id===owner;
     const verify=force||daily;
@@ -362,7 +362,7 @@ const tornGuideApi=(()=>{
     if(cursor!==null&&(typeof cursor!=="string"||!/^\d{1,30}$/.test(cursor)))return {status:"stopped",reason:"Invalid pagination cursor"};
     if(typeof document==="undefined"||document.visibilityState!=="visible")return {status:"busy"};
     const factionFast=!!factionJob&&routeName()==="faction";
-    const eligible=()=>factionFast?routeName()==="faction"&&!activeRequests&&!inFlight&&!queued&&!state.loading&&!idleAbort&&now()>=idleBlockedUntil&&now()-lastForegroundEnd>=15000&&now()-idleLastStart>=12000:idleEligible(now(),activeRequests,lastApiEnd,idleLastStart,!!(inFlight||queued||state.loading||idleAbort),idleBlockedUntil);
+    const eligible=()=>factionFast?routeName()==="faction"&&!activeRequests&&!inFlight&&!queued&&!state.loading&&!idleAbort&&now()>=Math.max(idleBlockedUntil,rateLimitUntil())&&now()-lastForegroundEnd>=15000&&now()-idleLastStart>=12000:idleEligible(now(),activeRequests,lastApiEnd,idleLastStart,!!(inFlight||queued||state.loading||idleAbort),Math.max(idleBlockedUntil,rateLimitUntil()));
     const current=()=>epoch===accountEpoch&&secret===key&&state.identity?.id===id&&allowed();
     if(authorization?.verifyOnly&&idleVerifiedEpoch===accountEpoch)return {status:"verified"};
     if(!eligible())return {status:"busy"};
@@ -1307,11 +1307,11 @@ const tornGuideApi=(()=>{
     const wait=message=>Object.assign(Error(message),{warWait:true});
     const fast=(!intel||job.kind==="intelAttacks")&&job.fast===true&&!["stock","ledgerBalance","payoutBalance","ledgerNews"].includes(job.kind);
     if(document.visibilityState!=="visible")throw wait("Collection paused while page is hidden.");
-    if(activeRequests||state.loading||inFlight||queued||now()<idleBlockedUntil)throw wait("API coordinator busy or backing off.");
+    if(activeRequests||state.loading||inFlight||queued||now()<Math.max(idleBlockedUntil,rateLimitUntil()))throw wait("API coordinator busy or backing off.");
     if(!navigator.locks?.request)throw Error("Safe API coordination unavailable.");
     return navigator.locks.request("torn-guide-idle-log:"+owner,{ifAvailable:true},async lock=>{
       if(!current())throw Error("Faction or account changed.");
-      if(!lock||document.visibilityState!=="visible"||activeRequests||state.loading||inFlight||queued||now()<idleBlockedUntil)throw wait("Shared API slot busy.");
+      if(!lock||document.visibilityState!=="visible"||activeRequests||state.loading||inFlight||queued||now()<Math.max(idleBlockedUntil,rateLimitUntil()))throw wait("Shared API slot busy.");
       const storageKey="torn-city-guide:idle-log-at:"+owner;
       const last=Number(localStorage.getItem(storageKey))||0;
       if(fast){if(now()-last<4000||now()-lastForegroundEnd<15000)throw wait("Fast war collection waiting for shared API slot.");}
