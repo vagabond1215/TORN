@@ -210,6 +210,7 @@ const tornFactionDataCache=(()=>{
  function companyKey(owner,company){if(!valid(owner)||!valid(company))throw Error("Invalid company archive scope.");return JSON.stringify([owner,"company",company]);}
  async function getCompany(owner,company){return read(companyKey(owner,company));}
  async function putCompany(owner,company,kind,value,at){return update(companyKey(owner,company),old=>tornJobCompany.snapshot(old,kind,value,at));}
+ async function mergeCompany(owner,company,record){return update(companyKey(owner,company),old=>tornJobCompany.combineSnapshots(old,record));}
  async function getWorkHistory(owner){if(!valid(owner))throw Error("Invalid work history owner.");return (await read(JSON.stringify([owner,"workstats-history"])))??[];}
  async function putWorkHistory(owner,p,at){if(!valid(owner))throw Error("Invalid work history owner.");return update(JSON.stringify([owner,"workstats-history"]),old=>tornJobCompany.workHistory(old,p,at));}
  async function mergeWorkHistory(owner,rows){if(!valid(owner))throw Error("Invalid work history owner.");return update(JSON.stringify([owner,"workstats-history"]),old=>tornJobCompany.mergeWorkHistory(old,rows));}
@@ -225,6 +226,6 @@ const tornFactionDataCache=(()=>{
  function statHistoryKey(owner){if(!valid(owner))throw Error("Invalid stat history owner.");return JSON.stringify([owner,"personal-base-stat-history"]);}
  async function getStatHistory(owner){return tornStatHistory.merge(await read(statHistoryKey(owner)));}
  async function putStatHistory(owner,rows){return update(statHistoryKey(owner),old=>tornStatHistory.merge(old,rows));}
- return {getStatHistory,putStatHistory,statHistoryKey,getMoneyHistory,putMoneyHistory,moneyHistoryKey,getRacing,putRacing,racingKey,getPersonalAttacks,putPersonalAttacks,personalAttackKey,getCompany,putCompany,getWorkHistory,putWorkHistory,mergeWorkHistory,companyKey,liveKey,liveBackupKey,combineLiveWar,restoreLiveWar,mergeLiveWar,liveMissing,getLiveWar,putLiveWar,key,warKey,project,reusable,mergeNews,getWar,putWar,getNews,putNews,historyIndex,recoverHistory,getHistory,restorePages,getIntelHistory,putIntelHistory,mergeIntelHistory,getBalance,putBalance};
+ return {getStatHistory,putStatHistory,statHistoryKey,getMoneyHistory,putMoneyHistory,moneyHistoryKey,getRacing,putRacing,racingKey,getPersonalAttacks,putPersonalAttacks,personalAttackKey,getCompany,putCompany,mergeCompany,getWorkHistory,putWorkHistory,mergeWorkHistory,companyKey,liveKey,liveBackupKey,combineLiveWar,restoreLiveWar,mergeLiveWar,liveMissing,getLiveWar,putLiveWar,key,warKey,project,reusable,mergeNews,getWar,putWar,getNews,putNews,historyIndex,recoverHistory,getHistory,restorePages,getIntelHistory,putIntelHistory,mergeIntelHistory,getBalance,putBalance};
 })();
 if(typeof module!=="undefined")module.exports=tornFactionDataCache;
