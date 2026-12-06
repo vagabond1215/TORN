@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "productionActivation": false,
+  "legacy": "log-guide.js",
+  "orderedDependencies": [
+    "log-records.js",
+    "log-coverage.js",
+    "log-archive.js",
+    "log-export-preview.js",
+    "log-file-codec.js",
+    "log-durable-view.js",
+    "log-collector.js",
+    "log-session.js",
+    "log-worker-switch.js",
+    "log-ownership.js",
+    "log-owned-worker.js",
+    "log-owned-ui.js",
+    "log-host.js"
+  ],
+  "insertBefore": "guide.js",
+  "notes": "Review only. Do not inject into production index or toggle activation before acceptance. Existing guide-features.js and log-guide.js precede these dependencies; reuse already loaded log-host.js exactly once."
+}
