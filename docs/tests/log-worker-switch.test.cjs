@@ -1,0 +1,51 @@
+"use strict";
+const assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path");
+const read=p=>fs.readFileSync(path.join(__dirname,"..",p),"utf8");
+const Switch=new Function(read("log-worker-switch.js")+"\nreturn tornLogWorkerSwitch;")();
+const defer=()=>{let resolve;const promise=new Promise(r=>resolve=r);return {promise,resolve};};
+async function run(){
+ let epoch=1,verified=true,visible=true,legacyTicks=0,durableTicks=0,retireCalls=0,starts=0,stops=0,fail=false;
+ const api={idleLogSession:()=>{const e=epoch;return {playerId:"1",isCurrent:()=>e===epoch,isVerified:()=>e===epoch&&verified};}};
+ let hold=defer();
+ const legacy={tick:()=>{legacyTicks++;},retireApiWorker:async()=>{retireCalls++;await hold.promise;if(fail)throw Error("failed");return {status:"retired"};}};
+ const durable={tick:()=>{durableTicks++;},lifecycle:()=>{},stop:()=>{stops++;},inspect:async()=>({status:"ready"}),start:async()=>{starts++;return {status:"ready"};},pause:async()=>({status:"paused"}),inspectPurge:async()=>({status:"ready"}),purge:async()=>({status:"purged"})};
+ const s=Switch.create({api,legacy,durable,visible:()=>visible});
+ s.tick();assert.equal(legacyTicks,1);assert.equal(durableTicks,0);
+ assert.equal((await s.start({},true)).status,"not-selected");
+ assert.equal((await s.selectDurable(false)).status,"not-authorized");
+ verified=false;assert.equal((await s.selectDurable(true)).status,"verification-required");verified=true;
+ assert.equal(retireCalls,0);
+ const p=s.selectDurable(true);assert.equal(s.mode(),"retiring");
+ s.tick();assert.equal(legacyTicks,1);assert.equal(durableTicks,0);
+ assert.equal((await s.selectDurable(true)).status,"busy");
+ assert.equal((await s.inspect()).status,"not-selected");
+ epoch++;s.lifecycle();hold.resolve();assert.equal((await p).status,"cancelled");assert.equal(s.mode(),"paused");
+ s.tick();assert.equal(legacyTicks,1);assert.equal(durableTicks,0);
+ hold=defer();const q=s.selectDurable(true);visible=false;s.lifecycle();visible=true;hold.resolve();assert.equal((await q).status,"cancelled");
+ fail=true;hold=defer();const r=s.selectDurable(true);hold.resolve();assert.equal((await r).status,"retirement-error");assert.equal(s.mode(),"paused");
+ fail=false;hold=defer();const x=s.selectDurable(true);hold.resolve();assert.equal((await x).status,"selected");assert.equal(starts,0);
+ s.tick();assert.equal(durableTicks,1);assert.equal(legacyTicks,1);
+ assert.equal((await s.inspect()).status,"ready");assert.equal((await s.start({},true)).status,"ready");assert.equal(starts,1);
+ assert.equal((await s.selectDurable(true)).status,"selected");assert.equal(retireCalls,4);
+ s.stop();s.tick();assert.equal(stops,1);assert.equal(legacyTicks,1);assert.equal(durableTicks,1);
+ // Exercise the actual legacy module with a delayed response. Retire after
+ // one observed page, preserve that page, ignore late response and owner reset.
+ let requests=0,owner=1,cancels=0;const pending=defer();
+ const now=Date.UTC(2026,11,6),row=(id)=>({id,timestamp:now/1000,details:{title:"Crime success",category:"Crime"},data:{nerve:2}});
+ const page=(id)=>({status:"ok",payload:{log:[row(id)],_metadata:{nanostamp:"100"}}});
+ const tornGuideApi={isConnected:()=>true,state:{identity:{id:1}},idleLogPage:async()=>++requests===1?page("first"):pending.promise,cancelIdleLog:()=>{cancels++;}};
+ const win={addEventListener:()=>{},dispatchEvent:()=>{}},doc={visibilityState:"visible",addEventListener:()=>{},getElementById:()=>null};
+ const L=new Function("tornGuideApi","window","document","location","Event",read("log-guide.js")+"\nreturn tornLogGuide;")(tornGuideApi,win,doc,{hash:"#other"},class {});
+ await L.tick(now);assert.equal(requests,1);assert.ok(L.render().includes("API 1"));
+ const inflight=L.tick(now+600000);assert.equal(requests,2);
+ let drained=false;const retired=L.retireApiWorker().then(v=>{drained=true;return v;});
+ await Promise.resolve();assert.equal(drained,false);
+ L.tick(now+1200000);assert.equal(requests,2);
+ pending.resolve(page("late"));await inflight;assert.equal((await retired).status,"retired");
+ assert.equal(cancels,0);assert.ok(L.render().includes("API 1"));assert.ok(L.render().includes("Session API collector retired"));
+ assert.equal((await L.retireApiWorker()).status,"retired");
+ tornGuideApi.state.identity.id=2;L.tick(now+1800000);assert.equal(requests,2);
+ assert.ok(L.render().includes("API 0"));
+ console.log("Staged exclusive Log worker selection and real legacy drain passed.");
+}
+module.exports=run;if(require.main===module)run().catch(e=>{console.error(e);process.exitCode=1;});
