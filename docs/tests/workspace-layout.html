@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Guide workspace layout regression fixture</title>
+<link rel="stylesheet" href="../styles.css">
+<style>
+body{padding:1rem}#fixture{max-width:none}#topic-view{max-width:none}
+#layout-results{white-space:pre-wrap;padding:.5rem}
+</style>
+</head>
+<body>
+<h1>Workspace layout regression</h1>
+<p>Isolated markup, real Guide stylesheet, no API or account data. Run on a desktop-width browser to exercise narrow content columns.</p>
+<pre id="layout-results" role="status">Running…</pre>
+<div id="fixture"><main id="topic-view"></main></div>
+<script>
+"use strict";
+const host=document.querySelector("#topic-view"),report=document.querySelector("#layout-results"),results=[];
+function check(ok,label){results.push((ok?"PASS ":"FAIL ")+label);}
+function fit(el){return el.scrollWidth<=el.clientWidth+1;}
+const widths=[320,500,960],labels=["Overview","Coworkers","Specials","Career Planning","Company Catalog"];
+for(const width of widths){
+ host.style.width=width+"px";
+ for(const [root,attr] of [["jobs-docked","job"],["attacking-docked","attack"],["activity-workspace","workspace"]]){
+  host.innerHTML='<div class="'+root+'"><div class="panel-heading faction-management-titlebar"><nav class="faction-management-nav">'+labels.map((s,i)=>'<button type="button" data-'+attr+'-tab="'+i+'">'+s+'</button>').join("")+'</nav><div class="faction-management-actions"><button type="button" class="nice-refresh-button faction-management-refresh" aria-label="Refresh">R</button></div></div></div>';
+  const bar=host.querySelector(".faction-management-titlebar"),refresh=bar.querySelector(".faction-management-refresh"),buttons=[...bar.querySelectorAll("nav button")];
+  check(fit(bar),root+" "+width+"px navigation fits");
+  check(buttons.every(b=>b.getBoundingClientRect().right<=refresh.getBoundingClientRect().left+1),root+" "+width+"px refresh remains separate");
+  check(getComputedStyle(buttons[0]).whiteSpace==="normal",root+" "+width+"px labels can wrap");
+  if(width<=560)check(Math.abs(parseFloat(getComputedStyle(buttons[0]).fontSize)-.76*parseFloat(getComputedStyle(document.documentElement).fontSize))<.1,root+" "+width+"px compact container styling");
+ }
+ const heads=Array.from({length:10},(_,i)=>'<th scope="col"><button type="button">Sort '+i+'</button></th>').join("");
+ const cells=Array.from({length:10},(_,i)=>'<td data-label="Column '+i+'">Value '+i+'</td>').join("");
+ host.innerHTML='<div class="jobs-docked"><div class="jobs-content"><section class="panel"><div class="panel-content"><div class="job-roster-wrap"><table class="job-roster"><thead><tr>'+heads+'</tr></thead><tbody><tr>'+cells+'</tr></tbody></table></div></div></section></div></div>';
+ const header=host.querySelector("thead"),wrap=host.querySelector(".job-roster-wrap");
+ check(getComputedStyle(header).clipPath==="none"&&header.getBoundingClientRect().height>10,"Jobs "+width+"px sort controls visible");
+ check(fit(wrap),"Jobs "+width+"px roster fits");
+ if(width===320)check(getComputedStyle(host.querySelector("tbody tr")).gridTemplateColumns.split(" ").length===1,"Jobs 320px single-column rows");
+ const cards=Array.from({length:4},()=>'<div class="tc-stat-col"><div class="tc-stat-input-row"><input value="1234567890"><button type="button">R</button></div><div class="tc-stat-meta"><span>Est. final</span><strong>1234567890123456</strong></div></div>').join("");
+ host.innerHTML='<div class="tc-stat-scroll"><div class="tc-four">'+cards+'</div></div>';
+ check(fit(host.querySelector(".tc-stat-scroll")),"Stats "+width+"px cards fit");
+ check(getComputedStyle(host.querySelector(".tc-four")).gridTemplateColumns.split(" ").length==={320:1,500:2,960:4}[width],"Stats "+width+"px column count");
+}
+const failures=results.filter(x=>x.startsWith("FAIL")).length;
+report.textContent=(results.length-failures)+"/"+results.length+" passed\n"+results.join("\n");
+document.documentElement.dataset.layoutFailures=String(failures);
+host.replaceChildren();
+</script>
+</body>
+</html>
