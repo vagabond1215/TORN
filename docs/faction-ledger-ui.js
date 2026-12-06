@@ -22,9 +22,9 @@ const tornFactionLedger=(()=>{
   return new Map(rows.map(x=>[x.name.toLowerCase(),x.amount]));
  }
  function allocation(){
-  let war=new Map();
-  try{war=localWarRows();const rows=manualRows().map(x=>{const n=x.amount+(war.get(x.name.toLowerCase())??0);if(!Number.isSafeInteger(n))throw Error("Earmark exceeds safe range.");return {name:x.name,amount:n};});return {...M.earmarks(snapshot?.liquid??null,rows),war,error:""};}
-  catch(e){return {reserved:null,general:null,war,error:e.message};}
+  let war=new Map(),warKnown=false;
+  try{war=localWarRows();warKnown=true;const rows=manualRows().map(x=>{const n=x.amount+(war.get(x.name.toLowerCase())??0);if(!Number.isSafeInteger(n))throw Error("Earmark exceeds safe range.");return {name:x.name,amount:n};});return {...M.earmarks(snapshot?.liquid??null,rows),war,warKnown,error:""};}
+  catch(e){return {reserved:null,general:null,war,warKnown,error:e.message};}
  }
  function warAllocationStatus(q){
   const s=current();if(!s)return "unavailable";
@@ -49,8 +49,8 @@ const tornFactionLedger=(()=>{
  function accountRows(){
   const a=allocation();
   return table(["Account","Manual earmark (extra)","Applied war allocations","Total earmarked",""],[...accounts.map((x,i)=>{
-   const credited=a.war.get(x.name.toLowerCase())??0,n=M.parseMoney(x.value),total=n===null||!Number.isSafeInteger(n+credited)?null:n+credited;
-   return ['<strong>'+esc(x.name)+'</strong>','<input aria-label="Additional manual earmark" inputmode="numeric" data-ledger-amount="'+i+'" value="'+esc(x.value)+'">',money(credited),'<strong data-ledger-account-total="'+i+'">'+money(total)+'</strong>','<button type="button" data-ledger-remove="'+i+'" aria-label="Remove earmark" '+(n===0&&credited===0&&!a.error?"":"disabled")+' title="Only zero-value accounts without applied war earmarks can be removed">×</button>'];
+   const credited=a.warKnown?(a.war.get(x.name.toLowerCase())??0):null,n=M.parseMoney(x.value),total=credited===null||n===null||!Number.isSafeInteger(n+credited)?null:n+credited;
+   return ['<strong>'+esc(x.name)+'</strong>','<input aria-label="Additional manual earmark" inputmode="numeric" data-ledger-amount="'+i+'" value="'+esc(x.value)+'">','<span data-ledger-war-amount="'+i+'">'+money(credited)+'</span>','<strong data-ledger-account-total="'+i+'">'+money(total)+'</strong>','<button type="button" data-ledger-remove="'+i+'" aria-label="Remove earmark" '+(n===0&&credited===0&&!a.error?"":"disabled")+' title="Only zero-value accounts without applied war earmarks can be removed">×</button>'];
   }),["General (unallocated)","","",'<strong data-ledger-general>'+money(a.general)+'</strong>',""]]);
  }
  function players(){
@@ -181,7 +181,9 @@ const tornFactionLedger=(()=>{
  function updateTotals(){
   paint("[data-ledger-totals]",mode==="ledger"?totals:playerStatus);
   const a=allocation(),g=mounted()?.querySelector("[data-ledger-general]");if(g)g.textContent=money(a.general);
-  for(const n of mounted()?.querySelectorAll?.("[data-ledger-account-total]")??[]){const x=accounts[Number(n.dataset.ledgerAccountTotal)],manual=M.parseMoney(x?.value??""),credit=a.war.get(x?.name.toLowerCase())??0;n.textContent=money(manual!==null&&Number.isSafeInteger(manual+credit)?manual+credit:null);}
+  for(const n of mounted()?.querySelectorAll?.("[data-ledger-account-total]")??[]){const x=accounts[Number(n.dataset.ledgerAccountTotal)],manual=M.parseMoney(x?.value??""),credit=a.warKnown?(a.war.get(x?.name.toLowerCase())??0):null;n.textContent=money(credit!==null&&manual!==null&&Number.isSafeInteger(manual+credit)?manual+credit:null);}
+  for(const n of mounted()?.querySelectorAll?.("[data-ledger-war-amount]")??[]){const x=accounts[Number(n.dataset.ledgerWarAmount)];n.textContent=money(a.warKnown?(a.war.get(x?.name.toLowerCase())??0):null);}
+  for(const b of mounted()?.querySelectorAll?.("[data-ledger-remove]")??[]){const x=accounts[Number(b.dataset.ledgerRemove)];b.disabled=!!a.error||M.parseMoney(x?.value??"")!==0||!!a.war.get(x?.name.toLowerCase());}
 
   const b=mounted()?.querySelector("[data-ledger-refresh]");if(b){b.disabled=busy;b.setAttribute("aria-busy",String(busy));}
   updateAge();
@@ -257,9 +259,13 @@ const tornFactionLedger=(()=>{
    else return;updateTotals();
   });
  }
+ // Other tabs may apply the same local earmark journal. Do not replace a focused edit.
+ let earmarkRedraw=false;
+ window.addEventListener("storage",e=>{const s=current(),v=mounted();if(!s||!v||mode!=="ledger"||e.key!==null&&e.key!=="torn-guide:war-earmarks:v1:"+JSON.stringify([s.owner,s.faction]))return;const panel=v.querySelector("[data-ledger-accounts]");if(panel?.contains(document.activeElement)){earmarkRedraw=true;updateTotals();}else redraw();});
  function tick(){
   const was=scope,s=current();if(was!==scope&&mounted()){const v=mounted();v.innerHTML='<div class="panel-content">Faction access changed. Reopen Ledger.</div>';return;}
   if(!s||!mounted()||document.visibilityState!=="visible")return;
+  if(earmarkRedraw&&!mounted()?.querySelector("[data-ledger-accounts]")?.contains(document.activeElement)){earmarkRedraw=false;if(mode==="ledger")redraw();}
   updateAge();
   if(!historyLoaded&&!historyRestoring)void restoreHistory();
   if(!balanceLoaded&&!balanceDenied){if(!balanceRestoring)void restoreBalance();return;}
