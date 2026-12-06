@@ -1,0 +1,45 @@
+"use strict";
+const assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path"),vm=require("node:vm");
+const read=p=>fs.readFileSync(path.join(__dirname,"..",p),"utf8");
+const store=new Map();let failWrite=false,failRead=false;
+const localStorage={getItem:k=>{if(failRead)throw Error("read");return store.get(k)??null;},setItem:(k,v)=>{if(failWrite)throw Error("write");store.set(k,v);}};
+const saved=k=>JSON.parse(store.get(k));
+const jobs=id=>"torn-guide:jobs-view:v1:"+id,attack=id=>"torn-guide:attacking-view:v1:"+id,targets=id=>"torn-guide:attacking-targets:v1:"+id;
+function instance(route,id=1){
+ const handlers={},view={dataset:{},innerHTML:"",addEventListener:(type,fn)=>{handlers[type]=fn;},querySelector:()=>null};
+ const api={state:{identity:{id},data:{},loading:false},isConnected:()=>route==="attacking"};
+ const context=vm.createContext({localStorage,tornGuideApi:api,location:{hash:"#"+route},activeProfile:null,read:()=>null,tornCompanyCatalog:[],tornAttackModel:{},tornToolsGuide:{contextLinks:()=>""},FormData:class{constructor(form){this.form=form;}get(k){return this.form[k];}}});
+ vm.runInContext(read("activity-workspace.js"),context);
+ const guide=vm.runInContext(read(route==="jobs"?"job-guide.js":"attacking-guide.js")+"\n;"+(route==="jobs"?"tornJobsGuide":"tornAttackingGuide")+";",context);
+ guide.currentTab();guide.wire(view);
+ return {api,guide,view,fire:(type,target)=>handlers[type]({target,preventDefault(){}})};
+}
+const field=(k,value)=>({dataset:{attackFilter:k},value});
+const panel=(name,open)=>({matches:()=>true,isConnected:true,dataset:{jobPanel:name},open});
+const form=(id,note)=>({matches:()=>true,id:String(id),note});
+const button=dataset=>({closest:()=>({dataset,hasAttribute:()=>false,disabled:false})});
+const j1=instance("jobs"),j2=instance("jobs");
+j1.fire("input",{id:"job-search",value:"Energy"});j2.fire("change",{id:"job-recommended",checked:true});
+assert.deepEqual(saved(jobs(1)),{term:"energy",recommendedOnly:true});
+j1.fire("toggle",panel("Company performance",false));j2.fire("toggle",panel("Employee roster",false));
+assert.deepEqual(saved(jobs(1)).collapsed,["Company performance","Employee roster"]);
+j2.fire("toggle",panel("Company performance",true)); // initial open event is not an explicit user edit in this instance
+assert.deepEqual(saved(jobs(1)).collapsed,["Company performance","Employee roster"]);
+j1.fire("toggle",panel("Company performance",true));assert.deepEqual(saved(jobs(1)).collapsed,["Employee roster"]);
+j1.fire("change",{id:"job-style",value:"War"});assert.equal(saved(jobs(1)).style,"War");
+j1.api.state.identity={id:2};j1.fire("input",{id:"job-search",value:"old account"});assert.equal(store.has(jobs(2)),false);
+j1.guide.currentTab();j1.fire("change",{id:"job-recommended",checked:false});assert.deepEqual(saved(jobs(2)),{recommendedOnly:false});
+assert.equal(saved(jobs(1)).term,"energy");
+store.set(attack(1),JSON.stringify({tab:"targets"}));
+const a=instance("attacking"),b=instance("attacking");
+a.fire("input",field("direction","incoming"));b.fire("input",field("query","player"));
+assert.deepEqual(saved(attack(1)),{tab:"targets",filters:{direction:"incoming",query:"player"}});
+a.fire("submit",form(101,"first"));b.fire("submit",form(202,"second"));
+assert.deepEqual(saved(targets(1)),[{id:101,note:"first"},{id:202,note:"second"}]);
+a.fire("submit",form(101,"updated"));assert.deepEqual(saved(targets(1)),[{id:202,note:"second"},{id:101,note:"updated"}]);
+b.fire("click",button({attackRemove:"202"}));assert.deepEqual(saved(targets(1)),[{id:101,note:"updated"}]);
+failWrite=true;a.fire("submit",form(303,"unsaved"));failWrite=false;assert.match(a.view.innerHTML,/change not saved/);assert.equal(saved(targets(1)).length,1);
+failRead=true;a.fire("submit",form(303,"unsaved"));failRead=false;assert.match(a.view.innerHTML,/change not saved/);assert.equal(saved(targets(1)).length,1);
+a.api.state.identity={id:2};a.fire("submit",form(404,"stale"));assert.equal(store.has(targets(2)),false);
+store.set(targets(1),"broken JSON");b.fire("submit",form(303,"do not overwrite"));assert.equal(store.get(targets(1)),"broken JSON");assert.match(b.view.innerHTML,/change not saved/);
+console.log("Independent Jobs and Attacking retention checks passed.");
