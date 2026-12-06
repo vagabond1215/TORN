@@ -55,7 +55,7 @@ const tornCrimeGuide = (() => {
     const catalog=Array.isArray(raw)?raw:Object.entries(raw||{}).map(([id,x])=>({...x,id:x?.id??id}));
     const candidates=catalog.filter(x=>target&&normalize(x?.name)===target);
     const item=candidates.length===1?candidates[0]:null;
-    const id=v=>/^\\d+$/.test(String(v??""))&&Number.isSafeInteger(Number(v))&&Number(v)>0?Number(v):null;
+    const id=v=>/^\d+$/.test(String(v??""))&&Number.isSafeInteger(Number(v))&&Number(v)>0?Number(v):null;
     const itemId=id(item?.id);
     const match=x=>{
       const name=normalize(x?.name??x?.item?.name);
