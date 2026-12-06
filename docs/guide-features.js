@@ -741,7 +741,7 @@ const tornGuideApi=(()=>{
   }
   function companyView(){
     const s=companyContext();if(!s)return null;
-    const r=s.record,verified=s.verified&&!state.errors.job&&!state.cachedSources.job;
+    const r=s.record,verified=s.verified&&!state.errors.job&&!state.cachedSources.job&&(r?.roster?.value?.access!=="director"||r?.profile?.value?.director?.id===s.owner);
     return {company:s.company,profile:r?.profile??null,roster:r?.roster?{at:r.roster.at,value:tornJobCompany.visible(r.roster.value,verified)}:null,verified,error:s.error,storageError:s.storageError};
   }
   function workHistory(){return workHistoryContext()?.rows??[];}
@@ -749,7 +749,7 @@ const tornGuideApi=(()=>{
   function companyDue(force=false){
     const s=companyContext();if(!s)return false;
     const at=now(),due=(kind,age)=>force||at-(s[kind+"Try"]||0)>=10*mins&&(at-(s.record?.[kind]?.at||0)>=age||kind==="roster"&&!s.verified||kind==="profile"&&(!s.profileVerified||s.profileFailed));
-    return !s.hydrated||(!state.cachedSources.job&&!state.errors.job&&at-(state.fetchedAt.job??0)<15*mins&&(due("profile",15*mins)||s.profileVerified&&!s.profileFailed&&due("roster",5*mins)));
+    return archiveDue(s,force)||(!state.cachedSources.job&&!state.errors.job&&at-(state.fetchedAt.job??0)<15*mins&&(due("profile",15*mins)||s.profileVerified&&!s.profileFailed&&due("roster",5*mins)));
   }
   function workHistoryContext(){
     const lease=idleLogSession(),owner=state.identity?.id;
@@ -778,10 +778,12 @@ const tornGuideApi=(()=>{
     const s=companyContext();if(!s)return 0;
     const current=()=>epoch===currentEpoch&&secret===currentKey&&companyContext()===s&&companyDemand("jobs");
     let count=0;
-    if(!s.hydrated){
-      try{const r=await tornFactionDataCache.getCompany(s.owner,s.company);if(current()&&r?.version===1)s.record=r;}
-      catch{if(current())s.storageError=true;}
-      if(!current())return count;s.hydrated=true;
+    // Do not replace a freshly verified in-session snapshot with one read
+    // from another tab, whose access evidence may belong to another lease.
+    const recover=()=>recoverArchive(s,current,()=>tornFactionDataCache.getCompany(s.owner,s.company),r=>tornFactionDataCache.mergeCompany(s.owner,s.company,r),(local,saved)=>({...tornJobCompany.combineSnapshots(null,saved),...local}),force);
+    if(archiveDue(s,force)){
+      await recover();
+      if(!current())return count;
     }
     // Cached job identity alone is not permission to fetch or reveal private rows.
     if(!current()||state.cachedSources.job||state.errors.job||now()-(state.fetchedAt.job??0)>=15*mins){s.verified=false;return count;}
@@ -794,10 +796,11 @@ const tornGuideApi=(()=>{
         const payload=await request(kind==="profile"?"company/profile":"company/employees?striptags=true",currentKey);
         if(!current())return count;
         const value=kind==="profile"?tornJobCompany.profile(payload,s.company):tornJobCompany.employees(payload,s.owner,s.record?.profile?.value?.director?.id);
-        const at=now();s.record=tornJobCompany.snapshot(s.record,kind,value,at);
+        const at=now(),previousDirector=s.record?.profile?.value?.director?.id;
+        s.record=tornJobCompany.snapshot(s.record,kind,value,at);
         if(kind==="roster")s.verified=true;
-        else {s.profileVerified=true;s.profileFailed=false;}
-        try{await tornFactionDataCache.putCompany(s.owner,s.company,kind,value,at);s.storageError=false;}catch{s.storageError=true;}
+        else {s.profileVerified=true;s.profileFailed=false;if(value.director?.id!==previousDirector||!value.director?.id)s.verified=false;}
+        s.dirty=true;await recover();
         if(!current())return count;
         count++;s.error="";
       }catch(e){
