@@ -79,7 +79,7 @@ const tornRacingGuide=(()=>{
     const v=viewData(),r=v?.record;
     if(!v)return '<p class="fine-print">Connect your Torn API key to load personal racing observations. The progression and track guides are available offline.</p>';
     if(!v.hydrated)return '<p class="fine-print">Restoring retained racing observations…</p>';
-    return '<p class="fine-print" role="status">'+kinds.map(k=>esc(k)+': '+esc(time((k==="races"?r?.head:r?.[k])?.at))).join(" · ")+(Object.entries(v.errors??{}).filter(([k])=>kinds.includes(k)).map(([k,e])=>" · "+esc(k)+": "+esc(e)+" (previous observations retained)").join(""))+(v.storageError?" · Browser archive unavailable; latest data may only be in this session.":"")+'</p>';
+    return kinds.map(k=>tornWorkspace.sourceStatus(({races:"Race history",garage:"Garage",records:"Lap records",upgrades:"Upgrade catalog",tracks:"Track catalog"})[k]??k,{at:(k==="races"?r?.head:r?.[k])?.at,error:v.errors?.[k],maxAge:({races:300000,garage:900000,records:21600000,upgrades:604800000,tracks:604800000})[k]})).join("")+(v.storageError?'<p class="fine-print">Browser archive unavailable; latest data may only be in this session.</p>':"");
   }
   const trackName=(id,r)=>r?.tracks?.rows.find(x=>x.id===id)?.name??r?.records?.rows.find(x=>x.id===id)?.name??("Track #"+id);
   function overview(){
@@ -107,7 +107,7 @@ const tornRacingGuide=(()=>{
 
   function render(){
     restorePrefs();const tab=currentTab();
-    const head='<div class="activity-workspace">'+tornWorkspace.navigation("racing","Racing",tabs,tab,tornGuideApi.isConnected()&&!tornGuideApi.state.loading&&["overview","garage","history"].includes(tab))+'<div class="activity-workspace-content">';
+    const head='<div class="activity-workspace">'+tornWorkspace.navigation("racing","Racing",tabs,tab,{connected:tornGuideApi.isConnected(),busy:tornGuideApi.state.loading,allowed:["overview","garage","history"].includes(tab)})+'<div class="activity-workspace-content">';
     if(tab==="overview")return head+overview()+'</div></div>';
     if(tab==="garage")return head+garage()+'</div></div>';
     if(tab==="history")return head+history()+'</div></div>';
@@ -175,7 +175,7 @@ const tornRacingGuide=(()=>{
       if(location.hash!=="#racing"||owner!==(tornGuideApi.state.identity?.id??"guest"))return;
       const b=e.target.closest('[data-workspace-route="racing"],[data-workspace-refresh="racing"],[data-rg-older],[data-rg-page]');if(!b||b.disabled)return;
       if(b.dataset.workspaceTab&&tabs.some(x=>x[0]===b.dataset.workspaceTab)){preference().patch({tab:b.dataset.workspaceTab});page=0;draw();view.querySelector('[data-workspace-route="racing"][data-workspace-tab="'+currentTab()+'"]')?.focus({preventScroll:true});if(["overview","garage","history"].includes(currentTab()))request();}
-      else if(b.hasAttribute("data-workspace-refresh")){b.disabled=true;request("racing",true);}
+      else if(b.hasAttribute("data-workspace-refresh")){tornWorkspace.beginRefresh(b);request("racing",true);}
       else if(b.hasAttribute("data-rg-older")){b.disabled=true;request("raceHistory");}
       else if(b.dataset.rgPage){page+=Number(b.dataset.rgPage);updateHistory();}
     });
