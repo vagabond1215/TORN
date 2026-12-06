@@ -32,8 +32,8 @@ if(typeof document!=="undefined")(()=>{
  // log-owned-worker.test.cjs. It never sends a request in this fixture.
  const legacy={manageApiWorker:async()=>({status:"managed"}),retireApiWorker:async()=>({status:"retired"}),tick:()=>({status:"idle"})};
  const worker=tornLogOwnedWorker.create({api,legacy,openArchive,locks,visible,clock:()=>time,onStatus:s=>note("Worker",s)});
- const viewer=tornDurableLogView.create({api,openArchive,visible});
- let panel;const model=tornLogOwnedUi.create({worker,viewer,onChange:()=>panel?.render()});
+ const viewer=tornDurableLogView.create({api,openArchive,visible,encode:tornLogFileCodec.encode});
+ let panel;const model=tornLogOwnedUi.create({worker,viewer,deliver:text=>{const url=URL.createObjectURL(new Blob([text],{type:"application/json"})),a=document.createElement("a");a.href=url;a.download="synthetic-log-archive.tornlog";document.body.append(a);try{a.click();}finally{a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}},onChange:()=>panel?.render()});
  panel=tornLogOwnedUi.mount($("controls"),model);
  const observe=()=>model.lifecycle();
  document.addEventListener("visibilitychange",observe);window.addEventListener("pagehide",()=>{void worker.release();});

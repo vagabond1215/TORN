@@ -1,0 +1,37 @@
+"use strict";
+const assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path");
+const read=p=>fs.readFileSync(path.join(__dirname,"..",p),"utf8");
+const V=new Function("tornLogRecords","tornLogArchive","tornLogExportPreview",read("log-durable-view.js")+"\nreturn tornDurableLogView;")({text:r=>r.title},{},{});
+const Ui=new Function(read("log-owned-ui.js")+"\nreturn tornLogOwnedUi;")();
+async function run(){
+ let owner="owned",epoch=1,revision=1,delivered=0,encodes=0,hold=null,entered=null;
+ const state=()=>({api:{playerId:"1",count:120,checkpoint:{olderState:"more",gap:null},revision},companion:{playerId:"1",count:0}});
+ const api={idleLogSession:()=>{const e=epoch;return {playerId:"1",isCurrent:()=>e===epoch,isVerified:()=>e===epoch};}};
+ const openArchive=async()=>({reviewSources:async()=>state(),close:()=>{},abortPending:()=>{}});
+ const preview=async(s,p,r)=>({playerId:p,source:"unified-log",review:r,evictionAllowed:false,count:120,sourceCounts:{api:120,companion:0},coverage:"Stored only",chunks:[{records:Array.from({length:120},(_,i)=>({playerId:p,source:"api-log",sourceId:String(i),occurredAt:Date.UTC(2026,11,6)-i*86400000,title:"Row "+i,category:"Fixture",fields:{}}))}]});
+ const encode=async()=>{encodes++;if(hold){entered();await hold;}return "ciphertext";};
+ const viewer=V.create({api,openArchive,preview,encode});
+ const worker={ownershipStatus:()=>owner,mode:()=>"durable",active:()=>false,lifecycle:()=>{},release:async()=>{owner="idle";return {status:"released"};}};
+ const model=Ui.create({worker,viewer,deliver:text=>{assert.equal(text,"ciphertext");delivered++;}});
+ const pass={secret:"fixture-passphrase",repeat:"fixture-passphrase"};
+ assert.equal((await model.action("confirm",pass)).status,"unavailable");
+ assert.equal((await model.action("inspectLoad")).status,"ready");
+ const loadReview=model.snapshot().review.state;
+ assert.equal((await viewer.exportReviewed(loadReview,true,pass.secret,()=>{})).status,"review-required");
+ assert.equal((await model.action("confirm")).status,"loaded");
+ assert.equal(model.snapshot().archive.pages,3);
+ model.filter({page:2});assert.equal(model.snapshot().archive.rows.length,20);
+ model.filter({query:"Row 119"});assert.equal(model.snapshot().archive.page,0);assert.equal(model.snapshot().archive.matching,1);
+ model.filter({source:"companion"});assert.equal(model.snapshot().archive.matching,0);
+ model.filter({source:"all",query:"",date:"2026-12-06"});assert.equal(model.snapshot().archive.matching,1);
+ await model.action("inspectExport");assert.equal((await model.action("confirm",{secret:"short",repeat:"short"})).status,"passphrase-required");
+ assert.equal(delivered,0);assert.equal(encodes,0);
+ assert.equal((await model.action("confirm",pass)).status,"download-requested");assert.equal(delivered,1);
+ assert.equal((await model.action("confirm",pass)).status,"unavailable");
+ await model.action("inspectExport");revision++;assert.equal((await model.action("confirm",pass)).status,"review-changed");assert.equal(delivered,1);
+ await model.action("inspectExport");let resolve;hold=new Promise(r=>resolve=r);const hit=new Promise(r=>entered=r);
+ const pending=model.action("confirm",pass);await hit;await model.action("release");resolve();
+ assert.equal((await pending).status,"cancelled");assert.equal(delivered,1);assert.equal(model.snapshot().archive.status,"not-loaded");
+ assert.equal(model.snapshot().filters.query,"");assert.equal(model.snapshot().filters.date,"");
+}
+module.exports=run;if(require.main===module)run().catch(e=>{console.error(e);process.exitCode=1;});

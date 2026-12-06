@@ -10,7 +10,7 @@ const tornDurableLogView=(()=>{
   if(r.source==="companion-log")return {id:r.sourceId,at:r.occurredAt,source:"companion",category:null,title:null,data:{},text:r.text};
   throw Error("Unknown archive source");
  }
- function create({api,openArchive=()=>tornLogArchive.open(),visible=()=>true,preview=tornLogExportPreview.prepareUnified}){
+ function create({api,openArchive=()=>tornLogArchive.open(),visible=()=>true,preview=tornLogExportPreview.prepareUnified,encode=null}){
   let session=null,operation=null,reviewed=null,serial=0;
   const current=l=>!!l&&l.isCurrent()===true&&l.isVerified()===true&&visible()===true;
   function invalidate(){serial++;session=null;reviewed=null;operation?.store?.abortPending();}
@@ -18,7 +18,9 @@ const tornDurableLogView=(()=>{
   const copy=x=>JSON.parse(JSON.stringify(x));
   // Inspect only metadata before an explicit approval. The returned review
   // is detached; the internally retained review is bound to this lease.
-  async function inspect(){
+  async function inspect(purpose="load"){
+   if(!["load","export"].includes(purpose))return {status:"review-required"};
+   if(purpose==="export"&&typeof encode!=="function")return {status:"export-unavailable"};
    lifecycle();
    if(operation)return {status:"busy"};
    const lease=api.idleLogSession();if(!current(lease))return {status:"verification-required"};
@@ -30,7 +32,7 @@ const tornDurableLogView=(()=>{
     const review=await op.store.reviewSources(lease.playerId,guard);
     if(!guard())return {status:"cancelled"};
     if(review?.api?.playerId!==lease.playerId||review?.companion?.playerId!==lease.playerId)throw Error("Foreign archive review");
-    reviewed={lease,review:copy(review)};
+    reviewed={lease,purpose,review:copy(review)};
     return {status:"ready",review:copy(review)};
    }catch{return {status:guard()?"storage-or-review-error":"cancelled"};}
    finally{op.store?.close();if(operation===op)operation=null;}
@@ -41,7 +43,7 @@ const tornDurableLogView=(()=>{
    if(operation)return {status:"busy"};
    const lease=api.idleLogSession();if(!current(lease))return {status:"verification-required"};
    const selected=reviewed;
-   if(!selected||!current(selected.lease)||selected.lease.playerId!==lease.playerId||!equal(expected,selected.review))return {status:"review-required"};
+   if(!selected||selected.purpose!=="load"||!current(selected.lease)||selected.lease.playerId!==lease.playerId||!equal(expected,selected.review))return {status:"review-required"};
    reviewed=null;
    const token=++serial,op={lease,store:null};operation=op;
    const guard=()=>token===serial&&current(lease);
@@ -69,6 +71,33 @@ const tornDurableLogView=(()=>{
    }catch{return {status:guard()?"storage-or-review-error":"cancelled",retained:!!session&&current(session.lease)};}
    finally{op.store?.close();if(operation===op)operation=null;}
   }
+  // One-use export review; existing codec rechecks metadata and encrypts.
+  async function exportReviewed(expected,approved,secret,deliver,owned=()=>true){
+   lifecycle();
+   if(approved!==true)return {status:"review-required"};
+   if(operation)return {status:"busy"};
+   if(typeof encode!=="function"||typeof deliver!=="function")return {status:"export-unavailable"};
+   if(typeof secret!=="string"||secret.length<12||secret.length>1024)return {status:"passphrase-required"};
+   const lease=api.idleLogSession(),selected=reviewed;
+   if(!current(lease)||owned()!==true)return {status:"verification-required"};
+   if(!selected||selected.purpose!=="export"||!current(selected.lease)||selected.lease.playerId!==lease.playerId||!equal(expected,selected.review))return {status:"review-required"};
+   reviewed=null;
+   const token=++serial,op={lease,store:null};operation=op;
+   const guard=()=>token===serial&&current(lease)&&owned()===true;
+   try{
+    op.store=await openArchive();if(!guard())return {status:"cancelled"};
+    if(!equal(await op.store.reviewSources(lease.playerId,guard),selected.review))return {status:"review-changed"};
+    if(!guard())return {status:"cancelled"};
+    const text=await encode(op.store,lease.playerId,selected.review,true,guard,secret);
+    if(!guard())return {status:"cancelled"};
+    if(!equal(await op.store.reviewSources(lease.playerId,guard),selected.review))return {status:"review-changed"};
+    if(!guard())return {status:"cancelled"};
+    if(typeof text!=="string"||!text.length)throw Error("Invalid encrypted export");
+    deliver(text);
+    return {status:"download-requested",count:selected.review.api.count+selected.review.companion.count,evictionAllowed:false};
+   }catch{return {status:guard()?"export-error":"cancelled"};}
+   finally{op.store?.close();if(operation===op)operation=null;}
+  }
   function view({query="",date="",source="all",page=0}={}){
    lifecycle();const s=session;
    if(!s||!current(s.lease))return {status:"not-loaded",rows:[],total:null};
@@ -88,7 +117,7 @@ const tornDurableLogView=(()=>{
    catch{return {status:guard()?"storage-error":"cancelled"};}
    finally{op.store?.close();if(operation===op)operation=null;}
   }
-  return Object.freeze({inspect,refresh,view,checkCurrent,lifecycle,close:invalidate});
+  return Object.freeze({inspect,refresh,exportReviewed,view,checkCurrent,lifecycle,close:invalidate});
  }
  return Object.freeze({create,project});
 })();
