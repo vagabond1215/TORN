@@ -449,6 +449,7 @@ function updateRefreshUI(){
   top.disabled=!connected||busy;
   profile.disabled=!connected||busy;
   top.classList.toggle("is-syncing",busy);
+  tornWorkspace.syncRefreshButtons(document,connected,busy);
   byId("remember-active").checked=tornGuideApi.isRemembering();
   byId("settings-signout").disabled=!connected;
   const updated=tornGuideApi.state.updated;
