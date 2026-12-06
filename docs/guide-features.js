@@ -816,7 +816,7 @@ const tornGuideApi=(()=>{
   // Retry storage on the existing foreground coordinator, not on a new API
   // timer. A failed hydration is retried as a read, not an empty write.
   function archiveDue(s,force=false){
-    return !s.hydrated||s.storageError&&(force||now()-(s.storageTry??0)>=60000);
+    return !s.hydrated||(s.dirty||s.storageError)&&(force||now()-(s.storageTry??0)>=60000);
   }
   async function recoverArchive(s,current,read,write,combine,force=false){
     if(!current()||(!s.dirty&&!archiveDue(s,force)))return false;
