@@ -56,7 +56,7 @@ const tornDisclosureState=(()=>{
     const leaf=part(el);if(!leaf||delegated(el))return null;
     const parents=[];
     let parent=el.parentElement?.closest("details");
-    while(parent){const k=part(parent);if(k)parents.unshift(k);parent=parent.parentElement?.closest("details");}
+    while(parent){if(parent.hasAttribute("data-disclosure-transient"))return null;const k=part(parent);if(k)parents.unshift(k);parent=parent.parentElement?.closest("details");}
     const root=el.closest("#guide-right-rail")?"rail":el.closest("#backup-dialog")?"backup":el.closest("#topic-view")?"topic":"static";
     return JSON.stringify([root,...parents,leaf]);
   }
