@@ -244,7 +244,8 @@ const tornGuideApi=(()=>{
     if(!Number.isSafeInteger(owner)||owner<=0||typeof navigator==="undefined"||!navigator.locks?.request){if(mode==="war"||mode==="faction")throw Object.assign(Error("Safe shared API budget unavailable."),{warWait:true});return;}
     const k="torn-city-guide:api-attempts:"+owner;
     try{await navigator.locks.request("torn-guide-api-attempts:"+owner,{},()=>{
-      const at=now(),raw=localStorage.getItem(k);let parsed;
+      const at=now(),blocked=rateWait(sharedRateUntil(owner,at),at);if(blocked)throw blocked;
+      const raw=localStorage.getItem(k);let parsed;
       try{parsed=JSON.parse(raw??"[]");}catch{if(mode==="war"||mode==="faction")throw Object.assign(Error("Shared API budget unreadable."),{warWait:true});parsed=[];}
       if(!Array.isArray(parsed)&&(mode==="war"||mode==="faction"))throw Object.assign(Error("Shared API budget unreadable."),{warWait:true});
       const list=attemptBudget(parsed,at);
@@ -252,12 +253,47 @@ const tornGuideApi=(()=>{
       if(mode==="faction"&&!factionPassiveEligible(at,list))throw Object.assign(Error("Faction log collection waiting for shared rolling budget."),{warWait:true});
       list.push({at,mode});localStorage.setItem(k,JSON.stringify(list));
       if(mode==="war"||mode==="faction"){localStorage.setItem("torn-city-guide:idle-log-at:"+owner,String(at));idleLastStart=at;}
-    });}catch(e){if(mode==="war"||mode==="faction")throw Object.assign(Error(e.message??"Shared API budget unavailable."),{warWait:true});}
+    });}catch(e){if(e?.apiBackoff)throw e;if(mode==="war"||mode==="faction")throw Object.assign(Error(e.message??"Shared API budget unavailable."),{warWait:true});}
   }
   // Rate responses stop new transport for the current connection, including
   // manual refreshes. Existing idle-only backoff remains independent.
   function rateDelay(error){
     return error?.tornCode===14?24*hrs:[5,8,9].includes(error?.tornCode)||error?.httpStatus===429?10*mins:0;
+  }
+  // Store only an account-scoped retry deadline, never an API key or payload.
+  // This matches the existing device-local rolling attempt budget.
+  function sharedRateUntil(owner,at=now(),storage=null){
+    if(!Number.isSafeInteger(owner)||owner<=0)return 0;
+    try{
+      const store=storage??(typeof localStorage!=="undefined"?localStorage:null);
+      const raw=store?.getItem("torn-city-guide:api-backoff:v1:"+owner);
+      const until=Number(raw);
+      return Number.isSafeInteger(until)&&until>at&&until<=at+24*hrs?until:0;
+    }catch{return 0;}
+  }
+  function rateLimitUntil(){
+    if(!secret)return 0;
+    const shared=sharedRateUntil(state.identity?.id);
+    foregroundBlockedUntil=Math.max(foregroundBlockedUntil,shared);
+    return foregroundBlockedUntil;
+  }
+  function writeSharedRate(owner,until,at=now(),storage=null){
+    if(!Number.isSafeInteger(owner)||owner<=0||!Number.isSafeInteger(until)||until<=at||until>at+24*hrs)return false;
+    try{
+      const store=storage??(typeof localStorage!=="undefined"?localStorage:null);
+      if(!store)return false;
+      const next=Math.max(until,sharedRateUntil(owner,at,store));
+      store.setItem("torn-city-guide:api-backoff:v1:"+owner,String(next));return true;
+    }catch{return false;}
+  }
+  async function publishRate(owner,until,current){
+    if(!current()||!Number.isSafeInteger(owner)||owner<=0)return;
+    const write=()=>{if(current())writeSharedRate(owner,until);};
+    try{
+      if(typeof navigator!=="undefined"&&navigator.locks?.request)
+        await navigator.locks.request("torn-guide-api-attempts:"+owner,{},write);
+      else write();
+    }catch{write();}
   }
   function rateWait(until,at=now()){
     if(until<=at)return null;
@@ -268,7 +304,7 @@ const tornGuideApi=(()=>{
     // Record attempts before transport, including requests which subsequently fail.
     const scoped=key===secret,requestEpoch=epoch,owner=scoped?state.identity?.id:null;
     const current=()=>scoped&&epoch===requestEpoch&&key===secret;
-    const blocked=current()?rateWait(foregroundBlockedUntil):null;if(blocked)throw blocked;
+    const blocked=current()?rateWait(rateLimitUntil()):null;if(blocked)throw blocked;
     if(!idle)idleAbort?.abort();
     const controller=new AbortController();
     if(idle)idleAbort=controller;
@@ -278,7 +314,7 @@ const tornGuideApi=(()=>{
     try{
       if(fastWar||factionPassive||Number.isSafeInteger(owner))await registerAttempt(owner,fastWar?"war":factionPassive?"faction":idle?"passive":"normal");
       if(scoped&&!current())throw Error("Account changed before request.");
-      const wait=current()?rateWait(foregroundBlockedUntil):null;if(wait)throw wait;
+      const wait=current()?rateWait(rateLimitUntil()):null;if(wait)throw wait;
       const response=await fetch("https://api.torn.com/v2/"+path,{
         method:"GET",headers:{Authorization:"ApiKey "+key,Accept:"application/json"},
         credentials:"omit",cache:"no-store",referrerPolicy:"no-referrer",signal:controller.signal
@@ -300,6 +336,7 @@ const tornGuideApi=(()=>{
       if(delay&&current()){
         foregroundBlockedUntil=Math.max(foregroundBlockedUntil,now()+delay);
         idleBlockedUntil=Math.max(idleBlockedUntil,foregroundBlockedUntil);
+        await publishRate(owner,foregroundBlockedUntil,current);
       }
       if(error.name==="AbortError"){const failure=Error("Torn API request timed out");failure.interrupted=idle&&!timedOut&&controller.signal.aborted;throw failure;}
       if(error instanceof TypeError)throw Error("Cannot reach Torn API. Check network/CORS.");
@@ -669,14 +706,14 @@ const tornGuideApi=(()=>{
   const crimeRetry=new Map();
   let crimeRefreshTask=null;
   function refreshCrimeProgress(){
-    if(!secret||rateWait(foregroundBlockedUntil)||document.visibilityState!=="visible"||!["home","crime"].includes(routeName())||routeName()==="crime"&&typeof tornCrimeGuide!=="undefined"&&!["overview","progress"].includes(tornCrimeGuide.currentTab()))return Promise.resolve(false);
+    if(!secret||rateWait(rateLimitUntil())||document.visibilityState!=="visible"||!["home","crime"].includes(routeName())||routeName()==="crime"&&typeof tornCrimeGuide!=="undefined"&&!["overview","progress"].includes(tornCrimeGuide.currentTab()))return Promise.resolve(false);
     if(crimeRefreshTask)return crimeRefreshTask;
     const owner=epoch;
     if(crimeVersion()===1)return Promise.resolve(false);
     crimeRefreshTask=(async()=>{
       let changed=false;
       for(let id=1;id<=13;id++){
-        if(owner!==epoch||rateWait(foregroundBlockedUntil)||document.visibilityState!=="visible"||!["home","crime"].includes(routeName())||routeName()==="crime"&&typeof tornCrimeGuide!=="undefined"&&!["overview","progress"].includes(tornCrimeGuide.currentTab()))break;
+        if(owner!==epoch||rateWait(rateLimitUntil())||document.visibilityState!=="visible"||!["home","crime"].includes(routeName())||routeName()==="crime"&&typeof tornCrimeGuide!=="undefined"&&!["overview","progress"].includes(tornCrimeGuide.currentTab()))break;
         const path="user/"+id+"/crimes",key=owner+":"+id;
         if(gearRead(path)||now()-(crimeRetry.get(key)||0)<15*mins)continue;
         try{const data=await gearRequest(path);if(data?.crimes){crimeVersionEpoch=owner;detectedCrimeVersion=2;}changed=true;crimeRetry.delete(key);}catch(error){crimeRetry.set(key,now());if(/(?:migrate|switch|upgrade).{0,50}crimes.{0,10}(?:2|v2)|crimes.{0,10}(?:2|v2).{0,50}(?:migrate|switch|upgrade)/i.test(String(error.message))){crimeVersionEpoch=owner;detectedCrimeVersion=1;changed=true;break;}}
@@ -734,7 +771,7 @@ const tornGuideApi=(()=>{
     const task=(async()=>{
       let changed=false,attempted=0;
       for(const uid of candidates){
-        if(epoch!==scanEpoch||routeName()!=="inventory"||!secret||rateWait(foregroundBlockedUntil)||attempted>=25)break;
+        if(epoch!==scanEpoch||routeName()!=="inventory"||!secret||rateWait(rateLimitUntil())||attempted>=25)break;
         const path="torn/"+uid+"/itemdetails";
         if(gearRead(path))continue;
         gearAttempts.set(scanEpoch+":initial:"+uid,now());
@@ -1284,7 +1321,7 @@ const tornGuideApi=(()=>{
     state.updated=null;state.bridge=null;state.loading=false;state.cached=false;
     announce();
   }
-  return {state,connect,refresh,loadPage,loadNavigation,loadInventory,rateLimitUntil:()=>foregroundBlockedUntil,acceptLocalSnapshot,gearUid,readGear,loadGear,checkGearDaily,readRwMarket,loadRwMarket,readPassiveRwMarket,acceptRwSnapshot,passiveRwReport,readCrimeProgress,loadCrimeProgress,refreshCrimeProgress,crimeVersion,
+  return {state,connect,refresh,loadPage,loadNavigation,loadInventory,rateLimitUntil,acceptLocalSnapshot,gearUid,readGear,loadGear,checkGearDaily,readRwMarket,loadRwMarket,readPassiveRwMarket,acceptRwSnapshot,passiveRwReport,readCrimeProgress,loadCrimeProgress,refreshCrimeProgress,crimeVersion,
     disconnect,restore,setRemember,isRemembering:()=>remember,
     isConnected:()=>Boolean(secret),statHistoryView,moneyHistoryView,racingView,attackView,companyView,workHistory,workHistoryStatus,warSettlementRead,attemptBudget,fastWarEligible,factionPassiveEligible,factionAccess,checkFactionAccess,autoFactionAccess,validFactionDecision,verifyBackupOwner,refreshOnResume,idleLogSession,idleLogPage,idleEligible,cancelIdleLog:()=>idleAbort?.abort(),inventoryTypes,routeName,TTL,ROUTES};
 })();
