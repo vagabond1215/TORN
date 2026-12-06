@@ -1,0 +1,78 @@
+"use strict";
+const assert=require("node:assert/strict");
+const Ownership=require("../log-ownership.js");
+const defer=()=>{let resolve;const promise=new Promise(r=>resolve=r);return {promise,resolve};};
+async function run(){
+  const held=new Set(),calls=[];
+  const locks={async request(name,opts,cb){
+    calls.push({name,opts});
+    if(held.has(name))return cb(null);
+    held.add(name);try{return await cb({name});}finally{held.delete(name);}
+  }};
+  const tab=(id,service=locks)=>{
+    let epoch=1,verified=true,visible=true;
+    const api={idleLogSession:()=>{const e=epoch;return {playerId:id,isCurrent:()=>e===epoch,isVerified:()=>verified};}};
+    const o=Ownership.create({api,locks:service,visible:()=>visible});
+    return {o,change:()=>epoch++,verify:v=>verified=v,show:v=>visible=v};
+  };
+  const a=tab("1"),b=tab(1),c=tab("2"),missing=tab("1",{});
+  assert.equal((await a.o.acquire(false)).status,"not-authorized");
+  assert.equal((await missing.o.acquire(true)).status,"coordination-unavailable");
+  const broken=tab("1",{request:()=>Promise.reject(Error("denied"))});
+  assert.equal((await broken.o.acquire(true)).status,"coordination-unavailable");
+  assert.equal(broken.o.status(),"idle");
+  a.verify(false);assert.equal((await a.o.acquire(true)).status,"verification-required");a.verify(true);
+  assert.equal((await tab("01").o.acquire(true)).status,"verification-required");
+  assert.equal((await a.o.run(()=>{})).status,"not-owned");
+  assert.equal((await a.o.acquire(true)).status,"acquired");
+  assert.equal(a.o.status(),"owned");
+  assert.equal((await a.o.acquire(true)).status,"owned");
+  assert.equal((await b.o.acquire(true)).status,"occupied");
+  assert.equal(b.o.status(),"idle");
+  assert.equal((await c.o.acquire(true)).status,"acquired");
+  assert.equal(held.size,2);
+  assert.equal(calls[0].name,"torn-guide-log-worker:1");
+  assert.equal(calls[0].opts.ifAvailable,true);
+  assert.equal(calls[0].opts.mode,"exclusive");
+  const pending=defer();let ticket,published=false;
+  const work=a.o.run(async t=>{ticket=t;await pending.promise;if(t.isCurrent())published=true;return {status:"saved"};});
+  await Promise.resolve();
+  assert.equal(ticket.playerId,"1");
+  assert.equal(ticket.isCurrent(),true);
+  assert.equal((await a.o.run(()=>{})).status,"busy");
+  a.show(false);a.o.lifecycle();a.show(true);
+  assert.equal(ticket.isCurrent(),false);
+  assert.equal(a.o.status(),"draining");
+  assert.equal((await a.o.run(()=>{})).status,"not-owned");
+  assert.equal((await b.o.acquire(true)).status,"occupied");
+  assert.equal((await a.o.acquire(true)).status,"busy");
+  const released=a.o.release();pending.resolve();
+  assert.equal((await work).status,"cancelled");
+  assert.equal(published,false);
+  assert.equal((await released).status,"released");
+  assert.equal(a.o.status(),"idle");
+  assert.equal((await b.o.acquire(true)).status,"acquired");
+  assert.equal((await b.o.run(t=>({status:t.isCurrent()?"saved":"wrong"}))).status,"saved");
+  assert.equal((await b.o.run(()=>{throw Error("fail");})).status,"worker-error");
+  const later=defer();let stale;
+  const old=b.o.run(async t=>{stale=t;await later.promise;return {status:"saved"};});
+  await Promise.resolve();b.change();b.o.lifecycle();
+  assert.equal(stale.isCurrent(),false);
+  assert.equal((await a.o.acquire(true)).status,"occupied");
+  later.resolve();assert.equal((await old).status,"cancelled");
+  await b.o.release();
+  assert.equal((await a.o.acquire(true)).status,"acquired");
+  const immediate=a.o.run(()=>{throw Error("must not execute");});
+  const stop=a.o.release();
+  assert.equal((await immediate).status,"cancelled");await stop;
+  assert.equal((await c.o.release()).status,"released");
+  assert.equal(held.size,0);
+  // Simulate a delayed lock grant after a connection change.
+  const grant=defer();
+  const d=tab("3",{async request(name,opts,cb){await grant.promise;return cb({name});}});
+  const acquisition=d.o.acquire(true);d.change();d.o.lifecycle();grant.resolve();
+  assert.equal((await acquisition).status,"cancelled");
+  assert.equal(d.o.status(),"idle");
+  console.log("Staged Log ownership tests passed.");
+}
+module.exports=run;if(require.main===module)run().catch(e=>{console.error(e);process.exitCode=1;});
