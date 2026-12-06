@@ -31,6 +31,9 @@ async function run(){
  assert.ok(guide.includes("tornFactionLedger.tick();logHost.tick();"));
  assert.ok(guide.includes("logHost.beforeRoute(route);"));
  assert.ok(guide.includes("logHost.mount(view);"));
+ assert.ok(guide.includes('DURABLE_LOG_ENABLED&&logHost.state?.()!=="staged"'));
+ // Pagehide retains route so the same document can resume on pageshow.
+ on.lifecycle();await on.tick();assert.equal(ownedTicks,2);
  assert.ok(index.indexOf("./log-host.js")<index.indexOf("./guide.js"));
  for(const name of ["log-owned-worker","log-owned-ui","log-ownership","log-session","log-file-codec","log-archive","log-durable-view"])assert.ok(!index.includes("./"+name+".js"));
 }

@@ -275,7 +275,12 @@ function renderTopic(route) {
   if (route === "faction-management") {view.innerHTML=tornFactionManagement.render();tornFactionManagement.wire(view);return;}
   if (route === "checklist") { view.innerHTML = tornRoadmap.render(); tornRoadmap.wire(view); return; }
   if (route === "calendar") {view.innerHTML=tornCrimeGuide.renderCalendar();tornCrimeGuide.wireCalendar(view);return;}
-  if (route === "log") {view.innerHTML=tornLogGuide.render();tornLogGuide.wire(view);tornLogGuide.request();logHost.mount(view);return;}
+  if (route === "log") {
+    if(DURABLE_LOG_ENABLED&&logHost.state?.()!=="staged"){
+      view.innerHTML=chapter("Activity archive","<p>Durable Log integration unavailable. Collection is stopped; reload the complete reviewed build.</p>");return;
+    }
+    view.innerHTML=tornLogGuide.render();tornLogGuide.wire(view);tornLogGuide.request();logHost.mount(view);return;
+  }
   if (route === "stats") { view.innerHTML = tornStatPlanner.render()+tornToolsGuide.contextLinks("stats"); tornStatPlanner.wire(view); return; }
   if (route === "racing") { view.innerHTML = tornRacingGuide.render()+tornToolsGuide.contextLinks("racing"); tornRacingGuide.wire(view); return; }
   if (route === "crime") { view.innerHTML = tornCrimeGuide.render()+tornToolsGuide.contextLinks("crime"); tornCrimeGuide.wireWorkspace(view); return; }

@@ -9,7 +9,7 @@ const tornLogHost=(()=>{
     if(enabled!==true)return Object.freeze({
       tick:now=>legacy.tick(now),beforeRoute:()=>{},mount:()=>{},lifecycle:()=>{},pageHide:()=>{},state:()=>"disabled"
     });
-    let bundle=null,panel=null,root=null,route=null,serial=0,verification=null,verificationStatus="",signature=null;
+    let bundle=null,panel=null,root=null,route=null,serial=0,verification=null,verificationStatus="",verificationLease=null,signature=null;
     // Never fall back to legacy after starting managed attachment.
     try{bundle=build(change);}catch{
       try{void Promise.resolve(legacy.manageApiWorker()).catch(()=>{});}catch{}
@@ -27,6 +27,7 @@ const tornLogHost=(()=>{
       const button=root.querySelector("[data-log-host-verify]"),status=root.querySelector("[data-log-host-verification]");
       if(!button||!status)return;
       const l=lease(),verified=valid(l)&&l.isVerified()===true;
+      if(verificationLease&&!valid(verificationLease)){verificationStatus="";verificationLease=null;}
       button.disabled=!!verification||!valid(l)||verified;
       status.textContent=verificationStatus||(verified?"Account verified.":!valid(l)?"Connect a visible account first.":"Verify the restored account before acquiring ownership.");
     }
@@ -34,7 +35,7 @@ const tornLogHost=(()=>{
       if(!bundle||route!=="log"||verification)return {status:"unavailable"};
       const l=lease();if(!valid(l))return {status:"verification-required"};
       if(l.isVerified())return {status:"verified"};
-      const token=serial,op={};verification=op;verificationStatus="Verifying account…";renderVerification();
+      const token=serial,op={};verification=op;verificationLease=l;verificationStatus="Verifying account…";renderVerification();
       const current=()=>serial===token&&route==="log"&&valid(l);
       try{
         // Verification-only uses existing idle request slot and cooldown.
@@ -83,7 +84,13 @@ const tornLogHost=(()=>{
       if(!visible()){serial++;verificationStatus="";}
       bundle?.model.lifecycle();renderVerification();
     }
-    function pageHide(){leave();}
+    function pageHide(){
+      // BFCache may restore the same DOM without a route render. Release and
+      // clear private state but retain the mounted controls for pageshow.
+      serial++;verificationStatus="";verificationLease=null;
+      if(bundle)void bundle.model.leave();
+      renderVerification();
+    }
     function tick(now){
       if(!bundle||route!=="log")return result("idle");
       return bundle.model.tick(now);
