@@ -183,10 +183,10 @@ const tornRacingGuide=(()=>{
     view.addEventListener("change",historyChange);view.addEventListener("input",historyChange);
     view.addEventListener("change",event=>{
       const el=event.target;
-      if(el.dataset.rgSpend){
+      if(location.hash==="#racing"&&el.dataset.rgSpend&&["E","D","C","B"].includes(el.dataset.rgSpend)){
         const cls=el.dataset.rgSpend;
         config.spend[cls]=Math.min(475,Math.max(0,Math.floor(Number(el.value)||0)));
-        el.value=config.spend[cls];preference().patch({spend:{...config.spend}});
+        el.value=config.spend[cls];const amount=config.spend[cls];preference().update(v=>({spend:{...v.spend,[cls]:amount}}));
         const target=view.querySelector("#rg-budget");
         if(target)target.innerHTML=scoreMarkup();
       }
