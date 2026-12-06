@@ -26,7 +26,7 @@ async function main(){
  await assert.rejects(inventory(async()=>page(2,3))("Candy","key"),/incomplete/);
  await assert.rejects(inventory(async()=>page(2,2,"next"))("Candy","key"),/incomplete/);
  calls=0;await assert.rejects(inventory(async()=>++calls===1?page(250,251):page(1,252))("Candy","key"),/count changed/);
- calls=0;const full=await inventory(async()=>{calls++;return page(250,undefined);})("Candy","key");assert.equal(full.truncated,true);assert.equal(calls,10);
+ calls=0;const full=await inventory(async()=>{calls++;const p=page(250,undefined);p.inventory.items.forEach(x=>x.id+=(calls-1)*250);return p;})("Candy","key");assert.equal(full.truncated,true);assert.equal(calls,10);
  calls=0;const empty=await inventory(async()=>{calls++;return page(250,250);})("Candy","key");assert.equal(empty.truncated,false);assert.equal(calls,1);
  const waits=[],started=[];
  const queue=new Function("batch","refreshCrimeProgress","announce","let secret='key',epoch=1,inFlight=null,queued=null,state={loading:false};const routeName=()=> 'home';"+cut("  function discardQueued(","  async function warSettlementRead")+"\nreturn {refresh,disconnect(){epoch++;secret=null;discardQueued();},reconnect(){epoch++;secret='key';discardQueued();}};")((route,force,category)=>{started.push(category);return new Promise(resolve=>waits.push(resolve));},async()=>{},()=>{});
