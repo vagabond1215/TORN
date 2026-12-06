@@ -1,13 +1,16 @@
 "use strict";
 const fs=require("node:fs"),path=require("node:path"),assert=require("node:assert/strict");
 const read=name=>fs.readFileSync(path.join(__dirname,"..",name),"utf8");
-const seqSrc=read("stats-sequencer.js").replace("return {render,wire,simulate,weeklyPrograms,","return {projectCycles,mixedProjection,render,wire,simulate,weeklyPrograms,");
+const bookSource=require("./helpers/training-book-source.cjs")(read);
+const seqSrc=read("stats-sequencer.js").replace("return {render,wire,simulate,weeklyPrograms,","return {projectCycles,mixedProjection,setContext:c=>ctx=c,render,wire,simulate,weeklyPrograms,");
 const state={identity:{id:1},data:{},inventory:{Candy:[{name:"Lollipop",amount:3000}],Booster:[{name:"Erotic DVD",amount:100}],Drug:[{name:"Xanax",amount:100},{name:"Ecstasy",amount:100}]},inventoryErrors:{},errors:{},fetchedAt:{}};
 const storage=new Map(),store={getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)};
 storage.set("torn-city-guide:plan-view:1",JSON.stringify({showOptimal:false,selected:["mini"]}));
 const ctx={state:{statValues:{strength:175058},compareStat:"strength",currentEnergy:150,maxEnergy:150,happy:5000,maxHappy:5000},gym:{energy:10,strength:10},effectsFor:()=>({multiplier:1}),trainBlock:(stat,happy,energy)=>({stat:stat+Math.floor(energy/10)*(10+happy/1000),happy,used:Math.floor(energy/10)*10})};
-const seq=new Function("tornGuideApi","localStorage","payload","tornHappinessBook","tornBookTileStatus",seqSrc+"\nreturn tornTrainSequence;")({state},store,()=>null,()=>({active:false}),()=>"");
+const seq=new Function("tornGuideApi","localStorage","payload",bookSource+"\n"+seqSrc+"\nreturn tornTrainSequence;")({state},store,()=>null);
 seq.render(ctx,{keepClock:true});
+// render() deliberately sets comparisonPlanner; live projections must use the live context.
+seq.setContext(ctx);
 for(const id of ["jump","maxhappy"])for(const energy of [0,150,250,280,500,540,750,790,1000,257]){
  ctx.state.currentEnergy=energy; const d=seq.mixedProjection([id],Infinity,{respectOffset:false});
  assert.equal(d.initial.energy,energy);assert.equal(d.errors.length,0);assert.equal(d.costs.xanax,4-Math.floor(energy/250));

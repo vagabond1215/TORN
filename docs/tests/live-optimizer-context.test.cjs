@@ -1,7 +1,8 @@
 "use strict";
 const fs=require("node:fs"),path=require("node:path"),assert=require("node:assert/strict");
 const read=name=>fs.readFileSync(path.join(__dirname,"..",name),"utf8");
-const seq=new Function(read("stats-sequencer.js")+"\nreturn tornTrainSequence;")();
+const bookSource=require("./helpers/training-book-source.cjs")(read);
+const seq=new Function(bookSource+"\n"+read("stats-sequencer.js")+"\nreturn tornTrainSequence;")();
 const now=Date.UTC(2026,10,26,12),stamp=now-60000;
 const state={fetchedAt:{bars:stamp,cooldowns:stamp,refills:stamp},errors:{},data:{bars:{bars:{energy:{current:540,maximum:150},happy:{current:5000,maximum:5000}}},cooldowns:{cooldowns:{drug:{remaining:3600},booster:120}},refills:{refills:{energy_refill_used:false}}}};
 const project=(key,bar,at,time)=>({current:bar.current,maximum:bar.maximum,observedAt:at,at:time});
@@ -17,7 +18,7 @@ state.fetchedAt.refills=now;delete state.data.refills.refills.energy_refill_used
 const calc=read("stats-calculator.js"),crime=read("crime-guide.js");
 assert.ok(!calc.includes("data-tc-comparison"));
 assert.ok(calc.includes("tornTrainSequence.render({state,gym,trainBlock,effectsFor})"));
-assert.ok(crime.includes("const context=liveOptimizationContext(prefs,now)"));
+assert.ok(crime.includes("const context=provided??liveOptimizationContext(prefs,now,{reviewOnly})"));
 assert.ok(crime.includes("liveInputs:inputs"));
 assert.ok(crime.includes("tornStatPlanner.homeTrainingAdvice(budget,prefs.risk,options)"));
 console.log("Live snapshot freshness, field-specific bridge, cooldown/refill unknowns and shared entrypoint assertions passed.");
@@ -27,7 +28,7 @@ console.log("Live snapshot freshness, field-specific bridge, cooldown/refill unk
 const liveState={identity:{id:1},data:{profile:{donator_status:"Donator"},bars:{bars:{energy:{current:540,maximum:150},happy:{current:5000,maximum:5000}}},cooldowns:{cooldowns:{drug:3600,booster:120}},refills:{refills:{energy_refill_used:false}}},fetchedAt:{bars:now,cooldowns:now,refills:now},errors:{},inventory:{},inventoryErrors:{}};
 const storage={getItem:()=>null,setItem:()=>{}};
 const api={state:liveState};
-const optimizer=new Function("tornGuideApi","localStorage","payload","tornHappinessBook","tornBookTileStatus",read("stats-sequencer.js")+"\nreturn tornTrainSequence;")(api,storage,(name,field)=>liveState.data[name]?.[field]??liveState.data[name],()=>({active:false}),()=>"");
+const optimizer=new Function("tornGuideApi","localStorage","payload",bookSource+"\n"+read("stats-sequencer.js")+"\nreturn tornTrainSequence;")(api,storage,(name,field)=>liveState.data[name]?.[field]??liveState.data[name],()=>({active:false}),()=>"");
 const live=optimizer.liveInputs(liveState,now,project);
 const ctx={state:{statValues:{strength:175058},compareStat:"strength",currentEnergy:540,maxEnergy:150,happy:5000,maxHappy:5000},gym:{energy:10,strength:10},effectsFor:()=>({multiplier:1}),trainBlock:(stat,happy,energy)=>({stat:stat+Math.floor(energy/10)*(10+happy/1000),happy,used:Math.floor(energy/10)*10})};
 const options={liveInputs:live,naturalOnly:true,deadline:now+4*3600000};
@@ -63,7 +64,7 @@ const costsSource=read("stats-sequencer.js").replace("return {render,wire,simula
 liveState.data.pointsCatalog={pointsmarket:[{cost:30}]};
 liveState.data.itemCatalog={items:[{name:"Xanax",id:1,market_value:900}]};
 liveState.inventory.Drug=[{name:"Xanax",amount:5}];
-const costSeq=new Function("tornGuideApi","payload",costsSource+"\nreturn tornTrainSequence;")(api,(name,field)=>liveState.data[name]?.[field]??liveState.data[name]);
+const costSeq=new Function("tornGuideApi","payload",bookSource+"\n"+costsSource+"\nreturn tornTrainSequence;")(api,(name,field)=>liveState.data[name]?.[field]??liveState.data[name]);
 costSeq.marketInputs();
 const purchases=costSeq.trainingPurchases(30,{reserveXanax:4});
 assert.equal(purchases({refill:1,xanax:1}).cost,0);
@@ -88,7 +89,7 @@ assert.equal(optimizer.weeklyPrograms(ctx,0,"low",{...options,liveInputs:{...liv
 const bridgeState={...liveState,bridge:{playerId:999,timestamp:now+1000,fields:["energy"]}};
 assert.equal(optimizer.liveInputs(bridgeState,now+1000,project).energy,null);
 const strictSrc=read("stats-sequencer.js").replace("return {render,wire,simulate,weeklyPrograms,","return {trainingPurchases,marketInputs,candyStock,setContext:v=>ctx=v,render,wire,simulate,weeklyPrograms,");
-const strict=new Function("tornGuideApi","payload",strictSrc+"\nreturn tornTrainSequence;")({state:sourceState},(name,field)=>sourceState.data[name]?.[field]??sourceState.data[name]);
+const strict=new Function("tornGuideApi","payload",bookSource+"\n"+strictSrc+"\nreturn tornTrainSequence;")({state:sourceState},(name,field)=>sourceState.data[name]?.[field]??sourceState.data[name]);
 function checkStock(){
   const snapshot=strict.liveInputs(sourceState,now+20000,project);
   strict.setContext({liveSources:snapshot.sources});strict.marketInputs();

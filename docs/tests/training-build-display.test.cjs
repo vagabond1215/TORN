@@ -1,11 +1,12 @@
 "use strict";
 const fs=require("node:fs"),path=require("node:path"),assert=require("node:assert/strict");
 const read=p=>fs.readFileSync(path.join(__dirname,"..",p),"utf8");
+const bookSource=require("./helpers/training-book-source.cjs")(read);
 const calc=read("stats-calculator.js"),src=read("crime-guide.js");
 const state={identity:{id:1},data:{battlestats:{battlestats:{strength:100,defense:200,speed:300,dexterity:400}}},errors:{}};
 const values={"torn-city-guide:build:1":JSON.stringify({choice:"pair-off",total:2000}),"torn-city-guide:build:2":JSON.stringify({choice:"pair-def",total:3000})};
 const storage={getItem:k=>values[k]??null,setItem:()=>{throw Error("Read-only build display wrote storage");}};
-const planner=new Function("tornGuideApi","localStorage",calc+"\nreturn tornStatPlanner;")({state},storage);
+const planner=new Function("tornGuideApi","localStorage",bookSource+"\n"+calc+"\nreturn tornStatPlanner;")({state},storage);
 const progress=planner.homeBuildProgress();
 assert.equal(progress.build,"Two-stat – Str + Spd");assert.equal(progress.stats.length,4);
 assert.deepEqual(progress.stats.map(x=>[x.label,x.current,x.target]),[["STR",100,560],["DEF",200,440],["SPD",300,560],["DEX",400,440]]);

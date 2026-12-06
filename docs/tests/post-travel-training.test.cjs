@@ -1,10 +1,11 @@
 "use strict";
 const fs=require("node:fs"),path=require("node:path"),assert=require("node:assert/strict");
 const source=fs.readFileSync(path.join(__dirname,"..","crime-guide.js"),"utf8");
-const start=source.indexOf("  function sessionSchedule("),end=source.indexOf("  const sessionTime=",start);
+const start=source.indexOf("  function observedSessionBooster("),end=source.indexOf("  const sessionTime=",start);
 assert.ok(start>=0&&end>start);
 const now=Date.UTC(2026,10,30,8),H=3600000;
-const st={fetchedAt:{bars:now,cooldowns:now}},data={bars:{energy:{current:100,maximum:150}},cooldowns:{drug:0,booster:0}};
+const data={bars:{energy:{current:100,maximum:150}},cooldowns:{drug:0,booster:0}};
+const st={fetchedAt:{bars:now,cooldowns:now},data,errors:{}};
 const fn=new Function("tornGuideApi","payload","tornBarProjection","tornTrainSequence","tornHappinessBook",source.slice(start,end)+"\nreturn sessionSchedule;")({state:st},k=>data[k],()=>({current:100,maximum:150,until:600,interval:600,step:5}),{energyRefillUsedToday:()=>false,happyResetWait:()=>0},()=>({active:false}));
 const session={started:now-H,lastConfirmed:now-30*60000,index:1,actions:[{type:"train",energy:10,at:0},{type:"train",energy:30,at:1800},{type:"xanax",at:1800,quantity:1},{type:"train",energy:100,at:2400}],completed:{0:now-30*60000},timing:{xanaxCD:25200},maxEnergy:150,gym:{energy:10}};
 const bytes=JSON.stringify(session);
