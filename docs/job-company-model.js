@@ -37,12 +37,19 @@ const tornJobCompany=(()=>{
   if((r[kind]?.at??0)>at)return r;
   return {...r,[kind]:{at,value}};
  }
+ function mergeWorkHistory(old,added=[]){
+  const byDay=new Map();
+  for(const x of [...(Array.isArray(old)?old:[]),...(Array.isArray(added)?added:[])]){
+   const values=fields(x,statsKeys,nonneg),at=x?.at;
+   if(total(values)===null||!Number.isSafeInteger(at)||at<=0)continue;
+   const day=Math.floor(at/86400000);
+   if((byDay.get(day)?.at??0)<=at)byDay.set(day,{at,...values});
+  }
+  return [...byDay.values()].sort((a,b)=>a.at-b.at);
+ }
  function workHistory(old,p,at){
   const w=p?.workstats??p,values=fields(w,statsKeys,nonneg);
-  if(total(values)===null||!Number.isSafeInteger(at)||at<=0)return old??[];
-  const byDay=new Map((Array.isArray(old)?old:[]).map(x=>[Math.floor(x.at/86400000),x])),day=Math.floor(at/86400000);
-  if((byDay.get(day)?.at??0)<=at)byDay.set(day,{at,...values});
-  return [...byDay.values()].sort((a,b)=>a.at-b.at);
+  return mergeWorkHistory(old,[{at,...values}]);
  }
  function sortRows(rows,sort,desc=true,term=""){
   const get=x=>sort==="total"?total(x.stats):sort==="effect"?x.effectiveness?.total:statsKeys.includes(sort)?x.stats?.[sort]:x[sort];
@@ -51,6 +58,6 @@ const tornJobCompany=(()=>{
    return (desc?-1:1)*(typeof x==="number"&&typeof y==="number"?x-y:String(x).localeCompare(String(y)))||a.id-b.id;
   });
  }
- return {job,companyId,profile,employees,visible,total,points,snapshot,workHistory,sortRows,statsKeys,effectKeys};
+ return {job,companyId,profile,employees,visible,total,points,snapshot,workHistory,mergeWorkHistory,sortRows,statsKeys,effectKeys};
 })();
 if(typeof module!=="undefined")module.exports=tornJobCompany;
