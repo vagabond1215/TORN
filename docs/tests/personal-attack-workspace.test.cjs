@@ -23,7 +23,8 @@ const stall=M.apply(a,owner,"outgoing",M.decode({attacks:[raw(1,"outgoing")],_me
 assert.ok(stall.sources.outgoing.olderBlocked);assert.ok(!M.canOlder(stall,"outgoing"));
 const store=new Map(),ls={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v)};
 const api={state:{identity:{id:1},data:{equipment:{equipment:[{name:"Example item",type:"Primary"}]},bars:{bars:{energy:{current:50,maximum:150}}}},fetchedAt:{}},isConnected:()=>true,attackView:()=>({record:a,hydrated:true,errors:{}})};
-const make=()=>new Function("tornAttackModel","tornGuideApi","localStorage",read("attacking-guide.js")+"\nreturn tornAttackingGuide;")(M,api,ls);
+const W=new Function("tornGuideApi","localStorage",read("activity-workspace.js")+"\nreturn tornWorkspace;")(api,ls);
+const make=()=>new Function("tornWorkspace","tornAttackModel","tornGuideApi","localStorage",read("attacking-guide.js")+"\nreturn tornAttackingGuide;")(W,M,api,ls);
 let out=make().render();assert.ok(out.includes("Combat readiness")&&out.includes("Outgoing attempts")&&!out.includes("Attack history"));
 const tab=t=>{ls.setItem("torn-guide:attacking-view:v1:1",JSON.stringify({tab:t}));return make().render()};
 out=tab("log");assert.ok(out.includes("Other")&&out.includes("Attacked")&&out.includes("Ranked war")&&out.includes("Load earlier attacks")&&out.includes("Unknown / hidden"));

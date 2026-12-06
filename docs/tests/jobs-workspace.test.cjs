@@ -20,7 +20,8 @@ assert.equal(M.snapshot(M.snapshot(null,"roster",rows,200),"roster",basic,300).r
 assert.equal(M.workHistory([], {workstats:raw.stats},100).length,1);
 const store=new Map(),ls={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v)};
 const api={state:{identity:{id:1},data:{job,workstats:{workstats:raw.stats},jobpoints:{jobpoints:{companies:[{company:{id:3},points:0}]}}}},isConnected:()=>true,companyView:()=>({company:9,verified:true,profile:{at:Date.now(),value:profile},roster:{at:Date.now(),value:rows}}),workHistory:()=>[]};
-const make=()=>new Function("tornGuideApi","tornJobCompany","tornCompanyCatalog","localStorage","activeProfile","read","activeKey","tornRoadmap",read("job-guide.js")+"\nreturn tornJobsGuide;")(api,M,C,ls,"1",()=>null,x=>x,{selectedStyles:()=>[]});
+const W=new Function("tornGuideApi","localStorage",read("activity-workspace.js")+"\nreturn tornWorkspace;")(api,ls);
+const make=()=>new Function("tornWorkspace","tornGuideApi","tornJobCompany","tornCompanyCatalog","localStorage","activeProfile","read","activeKey","tornRoadmap",read("job-guide.js")+"\nreturn tornJobsGuide;")(W,api,M,C,ls,"1",()=>null,x=>x,{selectedStyles:()=>[]});
 const tab=t=>{ls.setItem("torn-guide:jobs-view:v1:1",JSON.stringify({tab:t}));return make().render()};
 let out=tab("overview");assert.ok(out.includes("Your current job")&&out.includes("Company performance")&&out.includes("Fitness Center"));assert.ok(!out.includes("Employee roster"));
 out=tab("coworkers");assert.ok(out.includes("Me (you)")&&out.includes("Other")&&out.includes("130")&&out.includes("data-job-sort"));assert.ok(!out.includes("Wage/day"));
