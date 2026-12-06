@@ -73,7 +73,12 @@
     let viewerEpoch=1;
     const viewer=tornDurableLogView.create({api:{idleLogSession:()=>{const epoch=viewerEpoch;return {playerId:"1",isCurrent:()=>epoch===viewerEpoch,isVerified:()=>true};}},openArchive:open,visible:()=>true});
     assert((await viewer.refresh(false)).status==="review-required","viewer explicit review");
-    const shown=await viewer.refresh(true);
+    assert((await viewer.refresh(true)).status==="review-required","viewer rejects unreviewed load");
+    const inspected=await viewer.inspect();
+    assert(inspected.status==="ready"&&viewer.view().total===null,"viewer metadata-only inspect");
+    const altered=JSON.parse(JSON.stringify(inspected.review));altered.api.generation++;
+    assert((await viewer.refresh(true,altered)).status==="review-required","viewer rejects altered review");
+    const shown=await viewer.refresh(true,inspected.review);
     assert(shown.status==="loaded"&&shown.count===combined.count,"viewer loaded combined archive");
     assert(viewer.view({source:"companion"}).matching===combined.sourceCounts.companion,"viewer source filter");
     assert((await viewer.checkCurrent()).status==="current","viewer current review");
