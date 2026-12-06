@@ -3309,7 +3309,7 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
 #topic-view > :is(.activity-workspace,.jobs-docked,.attacking-docked) > .faction-management-titlebar{flex-wrap:nowrap;min-width:0}
 #topic-view > :is(.activity-workspace,.jobs-docked,.attacking-docked) > .faction-management-titlebar > .faction-management-nav{flex:1 1 0;flex-wrap:wrap;min-width:0}
 #topic-view > :is(.activity-workspace,.jobs-docked,.attacking-docked) > .faction-management-titlebar > .faction-management-actions{flex:0 0 auto;align-self:stretch;align-items:flex-start}
-#topic-view > :is(.activity-workspace,.jobs-docked,.attacking-docked) :is([data-workspace-tab],[data-job-tab],[data-attack-tab]){min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;line-height:1.25}
+#topic-view > :is(.activity-workspace,.jobs-docked,.attacking-docked) > .faction-management-titlebar :is([data-workspace-tab],[data-job-tab],[data-attack-tab]){min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;line-height:1.25}
 #topic-view > :is(.activity-workspace,.jobs-docked,.attacking-docked) :is(.activity-workspace-content,.jobs-content,.attacking-content){display:flex;flex-direction:column;align-items:stretch;gap:.5rem;min-width:0;padding-top:.5rem}
 #topic-view > :is(.activity-workspace,.jobs-docked,.attacking-docked) :is(.activity-workspace-content,.jobs-content,.attacking-content) > .panel{margin:0;max-width:100%}
 #topic-view > :is(.activity-workspace,.jobs-docked,.attacking-docked) .panel-content{min-width:0}
@@ -3322,14 +3322,14 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
 #topic-view > :is(.activity-workspace,.jobs-docked,.attacking-docked) :is(.attack-filters,.attack-target-form,.job-filters,.edu-filters) label{min-width:0;max-width:100%}
 #topic-view > :is(.activity-workspace,.jobs-docked,.attacking-docked) :is(.attack-filters,.attack-target-form,.job-filters,.edu-filters) :is(input,select){min-width:0;max-width:100%}
 @container guide-workspace (max-width:560px){
- #topic-view > :is(.activity-workspace,.jobs-docked,.attacking-docked) :is([data-workspace-tab],[data-job-tab],[data-attack-tab]){flex:1 1 auto;min-height:var(--guide-bar-height);padding:.3rem .45rem;font-size:.76rem}
+ #topic-view > :is(.activity-workspace,.jobs-docked,.attacking-docked) > .faction-management-titlebar :is([data-workspace-tab],[data-job-tab],[data-attack-tab]){flex:1 1 auto;min-height:var(--guide-bar-height);padding:.3rem .45rem;font-size:.76rem}
  #topic-view > :is(.activity-workspace,.jobs-docked,.attacking-docked) .panel-content{padding:.6rem}
  #topic-view > :is(.activity-workspace,.jobs-docked,.attacking-docked) .panel-heading:not(.faction-management-titlebar){padding:.45rem .6rem}
  #topic-view > :is(.activity-workspace,.jobs-docked,.attacking-docked) :is(.attack-filters,.attack-target-form,.job-filters,.edu-filters) label{flex:1 1 min(100%,9rem);min-width:0}
  #topic-view .activity-workspace .edu-filters label{flex-wrap:wrap}
 }
 @container guide-workspace (max-width:350px){
- #topic-view > :is(.activity-workspace,.jobs-docked,.attacking-docked) :is([data-workspace-tab],[data-job-tab],[data-attack-tab]){flex:1 1 45%}
+ #topic-view > :is(.activity-workspace,.jobs-docked,.attacking-docked) > .faction-management-titlebar :is([data-workspace-tab],[data-job-tab],[data-attack-tab]){flex:1 1 45%}
  #topic-view > :is(.activity-workspace,.jobs-docked,.attacking-docked) :is(.attack-filters,.attack-target-form,.job-filters,.edu-filters) label{flex-basis:100%}
 }
 /* Stacked table rows keep native data and controls accessible. The Jobs
@@ -3343,4 +3343,18 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
 }
 @container (max-width:350px){
  :is(.workspace-table,.attack-table,.job-roster) tbody tr{grid-template-columns:minmax(0,1fr)}
+}
+
+/* Four calculator cards reflow with the actual available width; preserve
+   all inputs and comparisons without the previous 848px minimum strip. */
+#topic-view .tc-stat-scroll{container:guide-stat-cards / inline-size;min-width:0;max-width:100%}
+#topic-view .tc-four{min-width:0;grid-template-columns:repeat(4,minmax(0,1fr));align-items:start}
+#topic-view .tc-four .tc-stat-col{min-width:0;max-width:100%}
+#topic-view .tc-four :is(.tc-stat-meta,.tc-mod-row){flex-wrap:wrap;gap:.2rem .4rem;overflow-wrap:anywhere}
+#topic-view .tc-four :is(.tc-stat-meta,.tc-mod-row) strong{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+@container guide-stat-cards (max-width:847px){
+ #topic-view .tc-four{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container guide-stat-cards (max-width:419px){
+ #topic-view .tc-four{grid-template-columns:minmax(0,1fr)}
 }
