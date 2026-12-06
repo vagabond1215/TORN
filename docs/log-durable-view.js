@@ -55,8 +55,15 @@ const tornDurableLogView=(()=>{
     const snapshot=await preview(op.store,lease.playerId,selected.review,true,guard);
     if(!guard())return {status:"cancelled"};
     if(snapshot.playerId!==lease.playerId||snapshot.source!=="unified-log"||!equal(snapshot.review,review)||snapshot.evictionAllowed!==false)throw Error("Invalid durable preview");
-    const rows=snapshot.chunks.flatMap(c=>c.records.map(project)).sort((a,b)=>b.at-a.at||a.source.localeCompare(b.source)||b.id.localeCompare(a.id));
-    if(rows.length!==snapshot.count)throw Error("Archive count mismatch");
+    const seen=new Set(),counts={api:0,companion:0},rows=[];
+    for(const chunk of snapshot.chunks)for(const r of chunk.records){
+     if(r.playerId!==lease.playerId)throw Error("Foreign archive row");
+     const row=project(r),key=JSON.stringify([row.source,row.id]);
+     if(seen.has(key))throw Error("Duplicate archive identity");
+     seen.add(key);counts[row.source]++;rows.push(row);
+    }
+    if(rows.length!==snapshot.count||counts.api!==snapshot.sourceCounts?.api||counts.companion!==snapshot.sourceCounts?.companion)throw Error("Archive count mismatch");
+    rows.sort((a,b)=>b.at-a.at||a.source.localeCompare(b.source)||b.id.localeCompare(a.id));
     session={lease,review,rows,loadedAt:Date.now(),counts:{...snapshot.sourceCounts},coverage:snapshot.coverage};
     return {status:"loaded",count:rows.length};
    }catch{return {status:guard()?"storage-or-review-error":"cancelled",retained:!!session&&current(session.lease)};}
