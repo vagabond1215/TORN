@@ -64,7 +64,11 @@ const tornCrimeGuide = (() => {
     };
     const canonical=cat=>tornGuideApi.inventoryTypes?.find(x=>normalize(x)===normalize(cat))??null;
     const category=canonical(item?.type)||canonical(item?.category);
-    const info=cat=>tornGuideApi.sourceInfo?.("inventory:"+cat)??{error:st.inventoryErrors?.[cat],coverage:"unknown",cached:!!st.cachedSources?.["inventory:"+cat]};
+    const info=cat=>{
+      const key="inventory:"+cat,source=tornGuideApi.sourceInfo?.(key)??{error:st.inventoryErrors?.[cat],coverage:"unknown",cached:!!st.cachedSources?.[key],at:st.fetchedAt?.[key]};
+      const ttl=tornGuideApi.TTL?.[key]??900000;
+      return {...source,stale:Number.isFinite(source.at)&&Date.now()-source.at>=ttl};
+    };
     let retained=null,uncertain=false;
     for(const [cat,rows] of Object.entries(st.inventory??{})){
       if(!Array.isArray(rows))continue;
@@ -75,7 +79,7 @@ const tornCrimeGuide = (() => {
         const count=qty==null||qty===""?null:Number(qty);
         if(!Number.isSafeInteger(count)||count<0){uncertain=true;continue;}
         if(count===0)continue;
-        const result={status:"owned",category:cat,retained:!!(source.error||source.cached),partial:source.coverage==="partial"};
+        const result={status:"owned",category:cat,retained:!!(source.error||source.cached||source.stale),partial:source.coverage==="partial"};
         if(!result.retained)return result;
         retained=result;
       }
@@ -84,7 +88,7 @@ const tornCrimeGuide = (() => {
     // Only a complete observed catalog category can establish absence.
     // Old, partial, failed or unavailable observations cannot establish it.
     const source=category?info(category):null;
-    return {status:!uncertain&&category&&Array.isArray(st.inventory?.[category])&&source?.coverage==="page-end"&&!source.error&&!source.cached?"missing":"unknown",category,retained:false,partial:false};
+    return {status:!uncertain&&category&&Array.isArray(st.inventory?.[category])&&source?.coverage==="page-end"&&!source.error&&!source.cached&&!source.stale?"missing":"unknown",category,retained:false,partial:false};
   }
   function inventoryStatus(name,cat){
     const evidence=crimeInventoryEvidence(name);
