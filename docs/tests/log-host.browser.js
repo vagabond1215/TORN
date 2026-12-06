@@ -34,6 +34,8 @@
    metadata:()=>read(s=>s.reviewSources("1",()=>true)),
    seedCompanion:()=>read(async s=>{const before=await s.reviewSources("1",()=>true),now=Date.now();return s.importCompanion(1,before,{version:1,playerId:1,capturedAt:now,rows:[{at:now,text:"Synthetic companion observation"}]},true,()=>true,{now});}),
    decode:(pass)=>tornLogFileCodec.decode(encrypted,"1",pass,true,()=>true),
+   decodeSaved:(text,pass)=>tornLogFileCodec.decode(text,"1",pass,true,()=>true),
+   exactRows:()=>read(async s=>({api:(await s.readPage("1",()=>true)).records,companion:(await s.readCompanionPage("1",()=>true)).records})),
    deliveries:()=>deliveryCount,clearCiphertext:()=>{encrypted=null;},
    pageHide:host.pageHide,pageShow:host.lifecycle,release:()=>model.leave(),
    cleanup:async()=>{T.resume();await model.leave();viewer.close();encrypted=null;}

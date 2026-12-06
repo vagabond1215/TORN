@@ -61,14 +61,20 @@ async function main(){
   await a.locator("[data-owned-password]").fill(pass);await a.locator("[data-owned-repeat]").fill(pass);
   const downloadEvent=a.waitForEvent("download",{timeout:20000});
   await a.locator('[data-owned-action="confirm"]').click();
-  const download=await downloadEvent;await download.saveAs(join(dir,"synthetic-host.tornlog"));
-  await wait(a,()=>logHostFixture.deliveries()===1);
-  const decoded=await call(a,"decode",pass);assert.equal(decoded.count,2);assert.equal(decoded.evictionAllowed,false);
-  await assert.rejects(()=>call(a,"decode","wrong-synthetic-passphrase"));
+  const download=await downloadEvent,savedPath=join(dir,"synthetic-host.tornlog");await download.saveAs(savedPath);
+  await wait(a,()=>logHostFixture.deliveries()===1&&!logHostFixture.state().busy);
+  const saved=await readFile(savedPath,"utf8");
+  const decoded=await call(a,"decodeSaved",saved,pass);assert.equal(decoded.count,2);assert.equal(decoded.evictionAllowed,false);
+  assert.deepEqual(decoded.review,meta);
+  const exact=await call(a,"exactRows");
+  assert.deepEqual(decoded.chunks.filter(c=>c.source==="api-log").flatMap(c=>c.records),exact.api);
+  assert.deepEqual(decoded.chunks.filter(c=>c.source==="companion-log").flatMap(c=>c.records),exact.companion);
+  await assert.rejects(()=>call(a,"decodeSaved",saved,"wrong-synthetic-passphrase"));
+  await call(a,"clearCiphertext");
   assert.equal(await a.locator("[data-owned-password]").inputValue(),"");
   assert.deepEqual(await call(a,"metadata"),meta);
   // Remount on the same route retains ownership but removes old credentials.
-  await action(a,"inspectExport");await a.locator("[data-owned-password]").fill(pass);
+  assert.equal((await action(a,"inspectExport")).status,"ready");await a.locator("[data-owned-password]").fill(pass);
   await call(a,"route","log");assert.equal(await a.locator("[data-owned-password]").inputValue(),"");
   assert.equal((await call(a,"state")).ownership,"owned");await action(a,"cancelReview");
   // Hold network, leave route; successor cannot acquire until drain completes.
