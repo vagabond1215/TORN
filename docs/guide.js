@@ -570,17 +570,15 @@ window.addEventListener("torn-guide-preferences",()=>{
 
 byId("topic-view").addEventListener("click",async event=>{
   const button=event.target.closest("[data-inventory-load]");
-  if(!button)return;
+  if(!button||button.disabled||location.hash!=="#inventory"||!tornGuideApi.isConnected()||inventoryOwner()!==inventoryFilterOwner)return;
   const category=button.dataset.inventoryLoad;
   if(!tornGuideApi.inventoryTypes.includes(category))return;
+  const token=beginInventoryRefresh(category);if(!token)return;
   const alreadyLoaded=Object.hasOwn(tornGuideApi.state.inventory,category);
-  button.disabled=true;button.setAttribute("aria-busy","true");
-  try{await tornGuideApi.loadInventory(category,alreadyLoaded);await tornGuideApi.checkGearDaily();}
-  catch(error){byId("refresh-status").textContent=String(error.message||error);}
-  finally{
-    // A successful request rerenders Inventory, replacing this button.
-    if(button.isConnected){button.disabled=false;button.removeAttribute("aria-busy");}
-  }
+  button.disabled=true;button.setAttribute("aria-busy","true");button.title="Refreshing "+category;button.setAttribute("aria-label",button.title);
+  try{await tornGuideApi.loadInventory(category,alreadyLoaded);if(token.owner===inventoryOwner()&&tornGuideApi.isConnected())await tornGuideApi.checkGearDaily();}
+  catch(error){if(token.owner===inventoryOwner())byId("refresh-status").textContent=String(error.message||error);}
+  finally{finishInventoryRefresh(token);}
 });
 
 
