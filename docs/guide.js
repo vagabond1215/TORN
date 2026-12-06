@@ -314,7 +314,7 @@ function renderRoute() {
   // A route change only loads selections required by that page. Each endpoint
   // has its own TTL and failure-backoff; navigating within cached pages is free.
   if(tornGuideApi.isConnected() && route !== "profile")
-    tornGuideApi.loadPage(route).then(()=>{if(route==="inventory")return tornGuideApi.checkGearDaily();}).catch(error=>{
+    tornGuideApi.loadNavigation(route).then(result=>{if(!result.discarded&&route==="inventory")return tornGuideApi.checkGearDaily();}).catch(error=>{
       byId("refresh-status").textContent=String(error.message||error);
     });
 }
@@ -422,7 +422,8 @@ function updateSyncCounter(){
   const connected=tornGuideApi.isConnected(),stamp=state.updated;
   byId("refresh-age").textContent=connected?sinceSync(stamp):"--:--";
   const when=stamp?tornGuidePreferences.formatDate(stamp):"Not yet synchronized";
-  const label=!connected?"Connect Torn API to refresh":state.loading?"Synchronizing Torn account":
+  const blocked=tornGuideApi.rateLimitUntil();
+  const label=!connected?"Connect Torn API to refresh":blocked>Date.now()?"Torn API rate-limit backoff until "+tornGuidePreferences.formatDate(blocked):state.loading?"Synchronizing Torn account":
     "Refresh this page's Torn data. Last sync: "+when+
     (state.cached?" (restored cache)":"");
   top.title=label;
@@ -453,7 +454,8 @@ function updateRefreshUI(){
   byId("remember-active").checked=tornGuideApi.isRemembering();
   byId("settings-signout").disabled=!connected;
   const updated=tornGuideApi.state.updated;
-  byId("refresh-status").textContent=busy?"Refreshing Torn data":connected
+  const blocked=tornGuideApi.rateLimitUntil();
+  byId("refresh-status").textContent=connected&&blocked>Date.now()?"Torn API rate-limit backoff until "+tornGuidePreferences.formatDate(blocked):busy?"Refreshing Torn data":connected
     ? (updated?"Last Torn refresh "+tornGuidePreferences.formatDate(updated):"Connected; waiting for data")
     : "Torn API disconnected";
   updateSyncCounter();
