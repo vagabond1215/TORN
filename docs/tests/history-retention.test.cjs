@@ -1,0 +1,16 @@
+"use strict";
+const assert=require("node:assert/strict"),A=require("../attack-model.js"),R=require("../racing-model.js"),J=require("../job-company-model.js");
+const owner=12,at=1800000000000;
+const page=(patch,t=at)=>A.decode({attacks:[{id:101,started:1799999900,ended:1799999910,attacker:{id:23,name:"Enemy",faction:{id:44}},defender:{id:12,name:"Self",faction:{id:55}},result:"Hospitalized",respect_gain:1,respect_loss:2,is_ranked_war:true,is_territory_war:false,is_raid:false,is_interrupted:false,is_stealthed:false,...patch}]},owner,"incoming",t);
+const first=A.apply(A.empty(owner),owner,"incoming",page({})),next=A.apply(A.empty(owner),owner,"incoming",page({attacker:null,respect_loss:null,is_ranked_war:null,is_stealthed:true},at+1000));
+for(const [a,b] of [[first,next],[next,first]]){const r=A.combine(a,b,owner).rows[0];assert.equal(r.attacker.id,23);assert.equal(r.attacker.faction,44);assert.equal(r.respectLoss,2);assert.equal(r.ranked,true);assert.equal(r.stealth,true);assert.equal(r.observedAt,at+1000);}
+const correction=A.apply(first,owner,"incoming",page({attacker:{id:24,name:null},respect_loss:0,is_ranked_war:false},at+2000)).rows[0];assert.deepEqual(correction.attacker,{id:24,name:null,faction:null});assert.equal(correction.respectLoss,0);assert.equal(correction.ranked,false);assert.equal(A.combine(first,A.empty(owner),owner).rows.length,1);assert.equal(A.combine(A.empty(99),first,99).rows.length,0);
+const row={id:12,title:"Race",track:4,status:"finished",official:true,laps:10,start:1799999000,end:1799999900,participants:10,skillGain:.1,result:{position:1,carId:30,car:"Car",carClass:"A",crashed:false,bestLap:60,raceTime:610,ended:1799999900},at};
+const rec=r=>({...R.empty(owner),rows:[r]});
+const partial={...row,at:at+1000,skillGain:null,result:{...row.result,position:null,car:null,bestLap:null}};
+for(const [a,b] of [[row,partial],[partial,row]]){const r=R.combine(rec(a),rec(b),owner).rows[0];assert.equal(r.result.position,1);assert.equal(r.result.bestLap,60);assert.equal(r.result.car,"Car");assert.equal(r.skillGain,.1);assert.equal(r.at,at+1000);}
+const updated=R.combine(rec(row),rec({...partial,skillGain:0,result:{...partial.result,position:2,crashed:true,bestLap:61}}),owner).rows[0];assert.equal(updated.result.position,2);assert.equal(updated.result.crashed,true);assert.equal(updated.skillGain,0);assert.equal(updated.result.bestLap,61);
+const active={...row,status:"in_progress",at:at+2000};assert.equal(R.combine(rec(row),rec(active),owner).rows[0].status,"finished");assert.equal(R.combine(rec(active),rec({...partial,result:null}),owner).rows[0].result,null);assert.equal(R.combine(R.empty(2),rec(row),2).rows.length,0);
+const w=(n,t=at)=>({at:t,manual_labor:n,intelligence:n,endurance:n});
+const rows=J.mergeWorkHistory([w(1,at-86400000),w(2)],[w(3,at+1000),w(9,at-1000),{at:at+2000,manual_labor:100}]);assert.equal(rows.length,2);assert.equal(rows[1].manual_labor,3);assert.equal(rows[0].manual_labor,1);assert.deepEqual(J.mergeWorkHistory(rows,[]),rows);assert.equal(J.workHistory(rows,{workstats:{manual_labor:0,intelligence:0,endurance:0}},at+3000).at(-1).manual_labor,0);assert.equal(J.mergeWorkHistory(rows,[w(4,at+86400000)]).length,3);
+console.log("Historical observation retention regressions passed.");
