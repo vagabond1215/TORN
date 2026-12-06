@@ -521,7 +521,35 @@ const tornStatPlanner = (() => {
   }
   // Theoretical settings stay in the existing sequencer. Live uses precisely
   // the same build, constraints and weekly recommendation as Home/Calendar.
+  const statsTabs=[["gym","Gym"],["calc","Calc"],["compare","Plan"],["history","History"]];
+  let statsPrefs=null,statsViewOwner=null,statsHistoryPage=0;
+  function restoreStatsTab(){
+    if(typeof tornWorkspace==="undefined")return;
+    const owner=String(tornGuideApi.state.identity?.id??"guest");
+    if(owner===statsViewOwner)return;
+    statsViewOwner=owner;statsHistoryPage=0;
+    statsPrefs??=tornWorkspace.preference("stats",statsTabs,{tab:"gym"});
+    state.subpage=statsPrefs.get().tab;
+  }
+  function historyPanel(){
+    const v=tornGuideApi.statHistoryView?.(),M=typeof tornStatHistory==="undefined"?null:tornStatHistory;
+    const rows=v?.rows??[],pages=Math.max(1,Math.ceil(rows.length/30));
+    statsHistoryPage=Math.max(0,Math.min(statsHistoryPage,pages-1));
+    const day=at=>new Date(at).toISOString().slice(0,16).replace("T"," ")+" TCT";
+    const number=x=>x===null||x===undefined?"—":nice(x,2),signed=x=>x==null?"—":(x>0?"+":"")+number(x);
+    const delta=M?.change(rows),week=M?.change(rows,7);
+    const metrics=[["Days observed",v?.loaded?String(rows.length):"—"],["Latest total",number(M?.total(rows[0]))],["Observed total change",signed(delta?.total)],["Change since ≥7 days earlier",signed(week?.total)]];
+    let out='<section class="panel tc-calc-panel"><div class="panel-heading"><h2>Observed battle-stat history</h2></div><div class="panel-content"><div class="workspace-metrics">'+metrics.map(([k,x])=>'<div><small>'+esc(k)+'</small><strong>'+esc(x)+'</strong></div>').join("")+'</div>';
+    out+='<p class="fine-print">'+(!v?.verified?"Verified Torn connection required for saved history.":!v.loaded?"Restoring retained observations.":v.error?"Browser archive unavailable; latest observations may only be held in memory.":"IndexedDB · latest complete API base-stat observation per TCT day.")+'</p>';
+    if(delta)out+='<p class="fine-print">Observed interval: '+esc(day(delta.from))+' to '+esc(day(delta.to))+'</p>';
+    if(week)out+='<p class="fine-print">Longer interval: '+esc(day(week.from))+' to '+esc(day(week.to))+' (at least seven days, not necessarily exactly seven).</p>';
+    if(delta)out+='<div class="workspace-metrics">'+statNames.map(k=>'<div><small>'+readable[k]+' change</small><strong>'+esc(signed(delta.values[k]))+'</strong></div>').join("")+'</div>';
+    if(rows.length&&M)out+='<div class="workspace-table-wrap"><table class="crime-table workspace-table"><thead><tr>'+["Observed TCT",...statNames.map(k=>readable[k]),"Total"].map(x=>'<th scope="col">'+esc(x)+'</th>').join("")+'</tr></thead><tbody>'+rows.slice(statsHistoryPage*30,(statsHistoryPage+1)*30).map(r=>'<tr><td data-label="Observed TCT">'+esc(day(r.at))+'</td>'+statNames.map(k=>'<td data-label="'+readable[k]+'">'+esc(number(r.values[k]))+'</td>').join("")+'<td data-label="Total">'+esc(number(M.total(r)))+'</td></tr>').join("")+'</tbody></table></div>';
+    else out+='<p>No complete saved battle-stat observations yet.</p>';
+    return out+'<div class="attack-actions"><button type="button" data-tc-history-page="-1" '+(statsHistoryPage===0?"disabled":"")+'>Previous</button><span>Page '+(statsHistoryPage+1)+' / '+pages+'</span><button type="button" data-tc-history-page="1" '+(statsHistoryPage>=pages-1?"disabled":"")+'>Next</button></div><p class="fine-print">Actual observed base stats only. Training forecasts, manual simulator values and temporary battle modifiers never enter this archive. Dates without complete observations remain gaps. Stat changes are not necessarily attributable to gym training.</p></div></section>';
+  }
   function render() {
+    restoreStatsTab();
     hydrateFromApi();
     const gym=selectedGym();
     const active=activeGym();
@@ -529,9 +557,11 @@ const tornStatPlanner = (() => {
     let markup='<h1 id="topic-title" tabindex="-1" class="sr-only">Battle stats</h1><div class="tc-subbar"><nav class="tc-subnav" aria-label="Stats sections">'+
       '<button type="button" data-tc-view="gym" class="tc-subtab '+(state.subpage==="gym"?"is-current":"")+'" aria-current="'+(state.subpage==="gym"?"page":"false")+'">Gym</button>'+
       '<button type="button" data-tc-view="calc" class="tc-subtab '+(state.subpage==="calc"?"is-current":"")+'" aria-current="'+(state.subpage==="calc"?"page":"false")+'">Calc</button>'+
-      '<button type="button" data-tc-view="compare" class="tc-subtab '+(state.subpage==="compare"?"is-current":"")+'" aria-current="'+(state.subpage==="compare"?"page":"false")+'">Plan</button></nav>'+
+      '<button type="button" data-tc-view="compare" class="tc-subtab '+(state.subpage==="compare"?"is-current":"")+'" aria-current="'+(state.subpage==="compare"?"page":"false")+'">Plan</button>'+
+      '<button type="button" data-tc-view="history" class="tc-subtab '+(state.subpage==="history"?"is-current":"")+'" aria-current="'+(state.subpage==="history"?"page":"false")+'">History</button></nav>'+
       '<div class="tc-overview"><div class="tc-stat-overview">'+statNames.map(stat=>
-      '<div class="tc-overview-item"><small title="'+readable[stat]+'">'+shorthand[stat]+'</small><strong>'+nice(apiStatValue(stat)??state.statValues[stat])+'</strong></div>').join("")+'</div>'+effectiveOverview()+'</div></div>';
+      '<div class="tc-overview-item"><small title="'+readable[stat]+'">'+shorthand[stat]+'</small><strong>'+nice(available?apiStatValue(stat):state.statValues[stat])+'</strong></div>').join("")+'</div>'+effectiveOverview()+'</div></div>';
+    if(state.subpage==="history")return markup+historyPanel();
     if(state.subpage==="gym"){
     const catalog=gyms();
     const ordered=[...catalog].sort((a,b)=>{
@@ -603,12 +633,15 @@ const tornStatPlanner = (() => {
       if(event.target.closest("[data-tc-build-reset]")){loadBuild();buildTotal=0;saveBuild();view.innerHTML=render();return;}
       const tab=event.target.closest("[data-tc-view]");
       if(tab){
-        if(["gym","calc","compare"].includes(tab.dataset.tcView)){
-          state.subpage=tab.dataset.tcView;
+        if(statsTabs.some(([id])=>id===tab.dataset.tcView)){
+          state.subpage=tab.dataset.tcView;statsPrefs?.patch({tab:state.subpage});statsHistoryPage=0;
           view.innerHTML=render();
+          view.querySelector('[data-tc-view="'+state.subpage+'"]')?.focus({preventScroll:true});
+          if(state.subpage==="history"&&tornGuideApi.isConnected())void tornGuideApi.loadPage("stats").catch(()=>{});
         }
         return;
       }
+      const historyButton=event.target.closest("[data-tc-history-page]");if(historyButton&&!historyButton.disabled){statsHistoryPage+=Number(historyButton.dataset.tcHistoryPage);view.innerHTML=render();return;}
       const gymButton=event.target.closest("[data-tc-gym]");
       if(gymButton){const active=activeGym();state.selectedGym=active&&active.name===gymButton.dataset.tcGym?null:gymButton.dataset.tcGym;if(state.selectedGym!==null&&active){state.gymInfoOpen=true;if(typeof tornDisclosureState!=="undefined")tornDisclosureState.remember(view.querySelector(".tc-gym-info"),true);}view.innerHTML=render();return;}
       const reset=event.target.closest("[data-tc-reset]");

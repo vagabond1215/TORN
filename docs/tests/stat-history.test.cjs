@@ -1,0 +1,12 @@
+"use strict";
+const assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path");
+const M=require("../stat-history.js"),t=Date.UTC(2026,11,5),row=(at,v)=>M.sample({battlestats:{strength:{value:v},defense:2,speed:3,dexterity:4}},at);
+assert.equal(row(t,0).values.strength,0);assert.equal(row(t,1.25).values.strength,1.25);assert.equal(row(t,"5"),null);
+assert.equal(M.sample({battlestats:{strength:1}},t),null);assert.equal(M.sample({battlestats:{strength:1,defense:2,speed:3,dexterity:4}},0),null);
+let rows=M.merge([], [row(t,10),row(t+1000,20),row(t-86400000,5)]);assert.equal(rows.length,2);assert.equal(rows[0].values.strength,20);assert.equal(M.total(rows[0]),29);assert.equal(M.merge(rows,[row(t,100)])[0].values.strength,20);assert.equal(M.change(rows).total,15);assert.equal(M.change(rows,7),null);
+rows=M.merge(rows,[row(t-9*86400000,1)]);assert.equal(M.change(rows,7).values.strength,19);
+const stats=fs.readFileSync(path.join(__dirname,"..","stats-calculator.js"),"utf8"),s=stats.slice(stats.indexOf("  function historyPanel(){"),stats.indexOf("  function render() {",stats.indexOf("  function historyPanel(){")));
+const render=new Function("tornGuideApi","tornStatHistory","statNames","readable","nice","esc","statsHistoryPage",s+"\nreturn historyPanel();"),labels=Object.fromEntries(M.names.map(k=>[k,k]));
+let out=render({statHistoryView:()=>({verified:true,loaded:true,rows})},M,M.names,labels,x=>String(x),String,0);assert.ok(out.includes("Observed battle-stat history")&&out.includes("2026-12-05")&&out.includes("+19"));
+out=render({statHistoryView:()=>({verified:false,loaded:false,rows:[]})},M,M.names,labels,x=>String(x),String,0);assert.ok(out.includes("Verified Torn connection required")&&out.includes("No complete saved"));
+console.log("Daily base stats, complete observations, merge and history rendering passed.");

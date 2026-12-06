@@ -3298,3 +3298,6 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
 .money-budget-inputs label{display:flex;flex-direction:column;gap:.25rem;font-size:.8rem}
 .money-budget-inputs input{min-width:0;width:100%;box-sizing:border-box}
 .activity-workspace .home-networth{max-width:none}
+
+/* Keep the existing Stats docking and calculator geometry. History is a separate panel. */
+@media(max-width:420px){#topic-view .tc-subbar .tc-subtab{flex:1 1 auto;padding:0 .45rem}}

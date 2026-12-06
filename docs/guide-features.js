@@ -919,6 +919,29 @@ const tornGuideApi=(()=>{
       if(current()){s.rows=rows;s.loaded=true;s.error=false;s.signature=signature;}
     }catch{if(current()){s.rows=tornMoneyModel.merge(s.rows,samples);s.loaded=true;s.error=true;s.signature=signature;}}
   }
+  // Reuse already fetched battlestats. Record only complete verified API observations.
+  let statHistorySession=null;
+  function statHistoryContext(){
+    const lease=idleLogSession(),owner=state.identity?.id;
+    if(typeof tornStatHistory==="undefined"||!lease?.isVerified()||!Number.isSafeInteger(owner)||owner<=0){statHistorySession=null;return null;}
+    if(!statHistorySession||statHistorySession.epoch!==epoch||statHistorySession.owner!==owner)statHistorySession={owner,epoch,rows:[],loaded:false,stamp:0,tryAt:0,error:false};
+    return statHistorySession;
+  }
+  function statHistorySample(){return state.errors.battlestats||state.cachedSources.battlestats?null:tornStatHistory.sample(state.data.battlestats,state.fetchedAt.battlestats);}
+  function statHistoryDue(){
+    const s=statHistoryContext();if(!s||s.error&&now()-s.tryAt<60000)return false;
+    return s.error||!s.loaded||(statHistorySample()?.at??0)>s.stamp;
+  }
+  function statHistoryView(){const s=statHistoryContext();return s?{verified:true,loaded:s.loaded,error:s.error,rows:s.rows}:{verified:false,loaded:false,error:false,rows:[]};}
+  async function updateStatHistory(){
+    const s=statHistoryContext();if(!s||!statHistoryDue())return;
+    const lease=idleLogSession(),current=()=>lease?.isCurrent()&&lease.isVerified()&&statHistoryContext()===s;
+    const sample=statHistorySample(),pending=[...(s.error?s.rows:[]),...(sample?[sample]:[])];s.tryAt=now();
+    try{
+      const rows=pending.length?await tornFactionDataCache.putStatHistory(s.owner,pending):await tornFactionDataCache.getStatHistory(s.owner);
+      if(current()){s.rows=rows;s.loaded=true;s.error=false;s.stamp=Math.max(s.stamp,sample?.at??0);}
+    }catch{if(current()){s.rows=tornStatHistory.merge(s.rows,pending);s.loaded=true;s.error=true;s.stamp=Math.max(s.stamp,sample?.at??0);}}
+  }
   async function batch(route,force=false,category=null,includeStatus=false,includeMerits=false){
     if(!secret)throw Error("Connect Torn API first.");
     const currentEpoch=epoch,currentKey=secret;
@@ -944,7 +967,7 @@ const tornGuideApi=(()=>{
       ?(category?[category]:Object.keys(state.inventory).filter(c=>inventoryTypes.includes(c)))
       :(route==="energy"||route==="calendar"||route==="actions")?["Candy","Drug","Booster",...(/^hospital(?:ized)?$/i.test(String((state.data.profile?.profile??state.data.profile)?.status?.state??""))?["Medical"]:[])]:route==="warPreparation"?["Drug"]:(route==="niceRefresh"||route==="merits")?["Candy"]:route==="stats"?["Candy","Drug","Booster"]:route==="home"?["Candy","Drug","Alcohol","Tool","Enhancer","Booster","Energy Drink","Medical","Material","Supply Pack","Clothing","Defensive","Temporary","Other","Special","Flower"]:route==="crime"&&crimeTab==="planning"?["Tool","Enhancer","Material"]:[];
     const selectedCats=[...new Set([...cats,...(visibleTimeline?["Candy","Drug","Booster"]:[])])].filter(cat=>inventoryTypes.includes(cat)&&stale("inventory:"+cat,force&&cats.includes(cat),visibleTimeline?railAge("inventory:"+cat):TTL["inventory:"+cat]||15*mins));
-    if(!names.length&&!selectedCats.length&&!(route==="money"&&moneyHistoryDue())&&!(wantsRacing&&racingDue(force,route==="raceHistory"))&&!(wantsAttacks&&attackDue(force,route==="attackHistory"))&&!(wantsCompany&&companyDue(force))&&!(route==="jobs"&&jobTab()!=="catalog"&&typeof tornJobCompany!=="undefined"&&(!workSession?.loaded||workSession.epoch!==epoch)))return {failures:0,requested:0,skipped:true};
+    if(!names.length&&!selectedCats.length&&!(route==="stats"&&statHistoryDue())&&!(route==="money"&&moneyHistoryDue())&&!(wantsRacing&&racingDue(force,route==="raceHistory"))&&!(wantsAttacks&&attackDue(force,route==="attackHistory"))&&!(wantsCompany&&companyDue(force))&&!(route==="jobs"&&jobTab()!=="catalog"&&typeof tornJobCompany!=="undefined"&&(!workSession?.loaded||workSession.epoch!==epoch)))return {failures:0,requested:0,skipped:true};
     state.loading=true;announce();
     let succeeded=0,failures=0;
     const userNames=names.filter(name=>!name.endsWith("Catalog") && !["factionWars","factionRankedWars","personalstats","rehabStats","factionChain","warAttacks"].includes(name));
@@ -1006,6 +1029,8 @@ const tornGuideApi=(()=>{
       }
     }
     await Promise.all(Array.from({length:Math.min(3,jobs.length)},()=>worker()));
+    if(currentEpoch!==epoch||currentKey!==secret)return {failures,requested:jobs.length,discarded:true};
+    if(route==="stats"||jobs.some(j=>j.name==="battlestats"))await updateStatHistory();
     if(currentEpoch!==epoch||currentKey!==secret)return {failures,requested:jobs.length,discarded:true};
     if(route==="money")await updateMoneyHistory();
     if(route==="jobs"&&jobTab()!=="catalog")await updateWorkHistory(currentEpoch);
@@ -1109,7 +1134,7 @@ const tornGuideApi=(()=>{
   }
   return {state,connect,refresh,loadPage,loadInventory,acceptLocalSnapshot,gearUid,readGear,loadGear,checkGearDaily,readRwMarket,loadRwMarket,readPassiveRwMarket,acceptRwSnapshot,passiveRwReport,readCrimeProgress,loadCrimeProgress,refreshCrimeProgress,crimeVersion,
     disconnect,restore,setRemember,isRemembering:()=>remember,
-    isConnected:()=>Boolean(secret),moneyHistoryView,racingView,attackView,companyView,workHistory,warSettlementRead,attemptBudget,fastWarEligible,factionPassiveEligible,factionAccess,checkFactionAccess,autoFactionAccess,validFactionDecision,verifyBackupOwner,refreshOnResume,idleLogSession,idleLogPage,idleEligible,cancelIdleLog:()=>idleAbort?.abort(),inventoryTypes,routeName,TTL,ROUTES};
+    isConnected:()=>Boolean(secret),statHistoryView,moneyHistoryView,racingView,attackView,companyView,workHistory,warSettlementRead,attemptBudget,fastWarEligible,factionPassiveEligible,factionAccess,checkFactionAccess,autoFactionAccess,validFactionDecision,verifyBackupOwner,refreshOnResume,idleLogSession,idleLogPage,idleEligible,cancelIdleLog:()=>idleAbort?.abort(),inventoryTypes,routeName,TTL,ROUTES};
 })();
 
 const guideSteps = [
