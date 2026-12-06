@@ -15,8 +15,21 @@ const tornAttackingGuide=(()=>{
   for(const k of Object.keys(filters))if(typeof p.filters?.[k]==="string")filters[k]=p.filters[k].slice(0,120);
   try{const t=JSON.parse(localStorage.getItem("torn-guide:attacking-targets:v1:"+id)||"[]");if(Array.isArray(t))targets=t.filter(x=>Number.isSafeInteger(x?.id)&&x.id>0&&typeof x.note==="string").map(x=>({id:x.id,note:x.note.slice(0,500)}));}catch{}
  }
- function save(){try{localStorage.setItem("torn-guide:attacking-view:v1:"+owner,JSON.stringify({tab,filters}));}catch{}}
- function saveTargets(next){try{localStorage.setItem("torn-guide:attacking-targets:v1:"+owner,JSON.stringify(next));targets=next;notice="Saved locally.";}catch{notice="Browser storage unavailable; change not saved.";}}
+ function save(patch,filterPatch=null){
+   if(key()!==owner)return false;
+   return tornWorkspace.editStored("torn-guide:attacking-view:v1:"+owner,{},prior=>{
+    if(!prior||typeof prior!=="object"||Array.isArray(prior))throw Error("Invalid preferences");
+    const next={...prior,...patch};if(filterPatch)next.filters={...prior.filters,...filterPatch};return next;
+   }).ok;
+  }
+ function saveTargets(edit){
+   if(key()!==owner||!tornGuideApi.isConnected())return;
+   const result=tornWorkspace.editStored("torn-guide:attacking-targets:v1:"+owner,[],prior=>{
+    if(!Array.isArray(prior)||prior.some(x=>!Number.isSafeInteger(x?.id)||x.id<=0||typeof x.note!=="string"))throw Error("Invalid targets");
+    return edit(prior);
+   });
+   if(result.ok){targets=result.value;notice="Saved locally.";}else notice="Browser storage unavailable or invalid; change not saved.";
+  }
  function currentTab(){prefs();return tab;}
  const data=()=>tornGuideApi.isConnected()?tornGuideApi.attackView?.()??null:null;
  const rows=()=>data()?.record?.rows??[];
@@ -78,18 +91,18 @@ const tornAttackingGuide=(()=>{
   const request=(route="attacking",force=false)=>{if(tornGuideApi.isConnected())void tornGuideApi.loadPage(route,force).catch(()=>{}).finally(()=>{if(location.hash==="#attacking")draw();});};
   function updateResults(){const e=view.querySelector("[data-attack-results]");if(e)e.innerHTML=logRows();}
   view.addEventListener("click",e=>{
-   if(location.hash!=="#attacking")return;
+   if(location.hash!=="#attacking"||key()!==owner)return;
    const b=e.target.closest("[data-attack-tab],[data-attack-refresh],[data-attack-page],[data-attack-clear],[data-attack-older],[data-attack-remove]");if(!b||b.disabled)return;
-   if(b.dataset.attackTab&&tabs.some(x=>x[0]===b.dataset.attackTab)){tab=b.dataset.attackTab;save();draw();view.querySelector('[data-attack-tab="'+tab+'"]')?.focus({preventScroll:true});if(tab!=="targets")request();}
+   if(b.dataset.attackTab&&tabs.some(x=>x[0]===b.dataset.attackTab)){tab=b.dataset.attackTab;save({tab});draw();view.querySelector('[data-attack-tab="'+tab+'"]')?.focus({preventScroll:true});if(tab!=="targets")request();}
    else if(b.hasAttribute("data-attack-refresh")){b.disabled=true;request("attacking",true);}
    else if(b.hasAttribute("data-attack-older")){b.disabled=true;request("attackHistory");}
-   else if(b.hasAttribute("data-attack-clear")){filters=defaults();page=0;save();draw();}
+   else if(b.hasAttribute("data-attack-clear")){filters=defaults();page=0;save({},filters);draw();}
    else if(b.dataset.attackPage){page+=Number(b.dataset.attackPage);updateResults();}
-   else if(b.dataset.attackRemove&&tornGuideApi.isConnected()){saveTargets(targets.filter(x=>x.id!==Number(b.dataset.attackRemove)));draw();}
+   else if(b.dataset.attackRemove&&tornGuideApi.isConnected()){saveTargets(prior=>prior.filter(x=>x.id!==Number(b.dataset.attackRemove)));draw();}
   });
-  const change=e=>{if(location.hash!=="#attacking")return;const k=e.target.dataset.attackFilter;if(!Object.hasOwn(filters,k))return;filters[k]=String(e.target.value).slice(0,120);page=0;save();updateResults();};
+  const change=e=>{if(location.hash!=="#attacking"||key()!==owner)return;const k=e.target.dataset.attackFilter;if(!Object.hasOwn(filters,k))return;filters[k]=String(e.target.value).slice(0,120);page=0;save({},{[k]:filters[k]});updateResults();};
   view.addEventListener("input",change);view.addEventListener("change",change);
-  view.addEventListener("submit",e=>{if(location.hash!=="#attacking"||!e.target.matches("[data-attack-target-form]")||!tornGuideApi.isConnected())return;e.preventDefault();const f=new FormData(e.target),id=Number(f.get("id")),note=String(f.get("note")??"").slice(0,500);if(!Number.isSafeInteger(id)||id<=0){notice="Enter a valid player ID.";draw();return;}saveTargets([...targets.filter(x=>x.id!==id),{id,note}]);draw();});
+  view.addEventListener("submit",e=>{if(location.hash!=="#attacking"||key()!==owner||!e.target.matches("[data-attack-target-form]")||!tornGuideApi.isConnected())return;e.preventDefault();const f=new FormData(e.target),id=Number(f.get("id")),note=String(f.get("note")??"").slice(0,500);if(!Number.isSafeInteger(id)||id<=0){notice="Enter a valid player ID.";draw();return;}saveTargets(prior=>[...prior.filter(x=>x.id!==id),{id,note}]);draw();});
  }
  return {render,wire,currentTab};
 })();
