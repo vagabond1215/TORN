@@ -34,6 +34,8 @@ assert.ok(!ui.payoutShortcut({id:1,name:"A"},{payout:100},false).includes("<a ")
 assert.ok(!ui.payoutShortcut({id:1,name:"A"},{payout:0},true).includes("<a "));
 assert.ok(!ui.payoutShortcut({id:null,name:"A"},{payout:100},true).includes("<a "));
 assert.ok(!ui.payoutShortcut({id:1,name:"A"},null,true).includes("<a "));
-assert.ok(source.includes('"Payout","Check","Credit","Xanax"'));
+// Player payout and faction cost are now distinct tables; both must remain present.
+assert.ok(source.includes('["Member [ID]","Hits","Payout","Check","Credit"]'));
+assert.ok(source.includes('["Member [ID]","Xanax","Cost","Faction earned","Net profit"]'));
 assert.ok(source.includes('!!o.official&&!!financialScope()&&eligible.has(x.id)'));
 console.log("War sale formatting, layout and manual payout prefill shortcuts passed.");

@@ -4,7 +4,7 @@ console.log((function run(assert,source){
  const map=new Map(),storage={getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v),removeItem:k=>map.delete(k)};
  const api={state:{identity:{id:123}},isConnected:()=>true};
  const safe=x=>String(x??"").replace(/&/g,"&amp;").replace(/"/g,"&quot;");
- const at=Date.now(),load=()=>new Function("tornGuideApi","safe","globalThis",source.replace("return {render,wire,tick,recommendations,model,affrontedDetails,","return {mark,status,affrontedAnswer,syncAffronted,render,wire,tick,recommendations,model,affrontedDetails,")+"\nreturn tornMeritGuide;")(api,safe,{localStorage:storage});
+ const at=Date.now(),load=()=>new Function("tornGuideApi","safe","globalThis",source.replace("return {render,wire,currentTab,tick,recommendations,model,affrontedDetails,","return {mark,status,affrontedAnswer,syncAffronted,render,wire,tick,recommendations,model,affrontedDetails,")+"\nreturn tornMeritGuide;")(api,safe,{localStorage:storage});
  let m=load();const render=scope=>m.affrontedDetails("The Affronted",scope);
  assert.equal((render("rail").match(/data-affronted-status="unchecked"/g)||[]).length,6);
  assert.ok(m.affrontedAnswer("army").includes("Mark complete"));

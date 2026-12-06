@@ -7,7 +7,7 @@ const scope={owner:1,faction:2,connection:"first",rows:null};
 const history=[{id:50,start:100000,end:200000,winner:2,factions:[{id:2,name:"Own"},{id:3,name:"Enemy"}]},{id:51,start:300000,end:400000,winner:2,factions:[{id:2,name:"Own"},{id:4,name:"Other"}]}];
 function page(){
  const nodes=new Map(),events={};
- const workspace={dataset:{},querySelector(s){if(!nodes.has(s))nodes.set(s,{innerHTML:"",contains:()=>false,querySelector:()=>({})});return nodes.get(s);}};
+ const workspace={dataset:{},querySelector(s){if(!nodes.has(s))nodes.set(s,{innerHTML:"",contains:()=>false,setAttribute(k,v){this[k]=v;},querySelector:()=>({})});return nodes.get(s);}};
  const view={dataset:{},addEventListener:(k,fn)=>events[k]=fn};
  const doc={visibilityState:"visible",activeElement:null,querySelector:()=>workspace};
  const api={factionAccess:()=>({snapshot:scope,stale:false}),state:{data:{factionRankedWars:{rankedwars:history}}}};
@@ -19,13 +19,15 @@ function page(){
  const select=value=>events.change({target:{value,dataset:{},hasAttribute:k=>k==="data-war-history-select"}});
  return {ui,input,click,select};
 }
+async function run(){
 const a=page();a.ui.render();a.select("50");
-a.input("data-war-sale","2200000000");a.click("data-war-set-sale");
-a.input("data-war-tax","18.5");a.click("data-war-add");a.input("data-war-adjust","500",{warAdjust:"0:amount"});a.input("data-war-adjust","Fee",{warAdjust:"0:why"});
+a.input("data-war-sale","2200000000");await a.click("data-war-set-sale");
+a.input("data-war-tax","18.5");await a.click("data-war-add");a.input("data-war-adjust","500",{warAdjust:"0:amount"});a.input("data-war-adjust","Fee",{warAdjust:"0:why"});
 assert.equal(Store.load(storage,scope,50).gross,2200000000);
 assert.equal(Store.load(storage,scope,50).tax,"18.5");
 assert.equal(Store.load(storage,scope,50).adjustments[0].why,"Fee");
 a.input("data-war-sale","123"); // unconfirmed replacement must not persist
+assert.equal(Store.load(storage,scope,50).gross,2200000000);
 scope.connection="reload";
 const b=page(),html=b.ui.render();
 assert.ok(html.includes('value="2,200,000,000"'));
@@ -35,3 +37,6 @@ assert.ok(html.includes('value="50" selected'));
 b.select("51");assert.ok(b.ui.render().includes('value="20"'));
 b.select("50");assert.ok(b.ui.render().includes('value="2,200,000,000"'));
 console.log("War payout event-to-storage-to-fresh-render regression passed without roster or API calls.");
+
+}
+run().catch(e=>{console.error(e);process.exitCode=1;});

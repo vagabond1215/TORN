@@ -22,7 +22,7 @@ assert.ok(!html.includes('<strong>SPD</strong><span>Gym &lt;A&gt;</span>'));
 assert.ok(!html.includes("Nice training opportunity")&&!html.includes("Open Nice planner"));
 input={...live,reason:"Stale gym"};assert.ok(!rail.merits().includes('class="rail-nice-badge"'));
 input=live;data.honors.honors=[888];assert.ok(!rail.merits().includes('class="rail-nice-badge"'));
-const api=read("guide-features.js");assert.ok(api.includes("route===routeName()&&!category")&&api.includes("tornRightRail.meritsVisible()")&&api.includes("...meritKeys])].filter(name=>stale(name,force))"));
+const api=read("guide-features.js");assert.ok(api.includes("route===routeName()&&!category")&&api.includes("tornRightRail.meritsVisible()")&&api.includes("...meritKeys]);")&&api.includes("filter(name=>stale(name,force&&explicitNames.has(name),")&&api.includes("const names=[...new Set([...explicitNames,...railNames])]"));
 console.log("Nice rail: actual progress badge, four compact stat/gym/train rows, escaped tooltips, affordability, earned/stale suppression and coordinator routing passed.");
 
  // Direct actions only; non-actionable milestones require evidence that
