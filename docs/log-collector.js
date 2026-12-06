@@ -23,10 +23,12 @@ const tornLogCollector=(()=>{
     }
     // A cached identity may initiate verification only. Even if another
     // request verifies it before the next tick, require a new explicit start.
-    function start({generation=null}={}){
+    function start({generation=null,expectedLease=null}={}){
       if(session||running||maintenance)return {status:"busy"};
       const lease=api.idleLogSession();
       if(!lease?.isCurrent())return {status:"disconnected"};
+      if(expectedLease&&(!expectedLease.isCurrent()||!expectedLease.isVerified()||lease.playerId!==expectedLease.playerId||!lease.isVerified()))return {status:"cancelled"};
+      if(!visibleNow())return {status:"hidden"};
       if(requireConsent&&lease.isVerified()&&(!Number.isSafeInteger(generation)||generation<1))return {status:"consent-required"};
       session={lease,verificationOnly:!lease.isVerified(),store:null,generation:requireConsent?generation:null};nextCheck=0;
       return notify(session,session.verificationOnly?"verification-required":"ready");
