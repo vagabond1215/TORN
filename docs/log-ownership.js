@@ -68,7 +68,7 @@ const tornLogOwnership=(()=>{
       if(o.work)return idle("busy");
       // Schedule the operation only after registering its drain promise.
       // Every asynchronous publication must check this per-operation guard.
-      const guard=()=>current(o);
+      const guard=()=>current(o)&&o.work===work;
       const work=Promise.resolve().then(()=>{
         if(!guard())return {status:"cancelled"};
         return fn(Object.freeze({playerId:String(o.lease.playerId),isCurrent:guard}));

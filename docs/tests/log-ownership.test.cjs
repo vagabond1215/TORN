@@ -52,7 +52,10 @@ async function run(){
   assert.equal((await released).status,"released");
   assert.equal(a.o.status(),"idle");
   assert.equal((await b.o.acquire(true)).status,"acquired");
-  assert.equal((await b.o.run(t=>({status:t.isCurrent()?"saved":"wrong"}))).status,"saved");
+  let completed;
+  assert.equal((await b.o.run(t=>{completed=t;return {status:t.isCurrent()?"saved":"wrong"};})).status,"saved");
+  assert.equal(completed.isCurrent(),false);
+  assert.equal((await b.o.run(()=>({status:completed.isCurrent()?"wrong":"saved"}))).status,"saved");
   assert.equal((await b.o.run(()=>{throw Error("fail");})).status,"worker-error");
   const later=defer();let stale;
   const old=b.o.run(async t=>{stale=t;await later.promise;return {status:"saved"};});
