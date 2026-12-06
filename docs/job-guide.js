@@ -244,7 +244,7 @@ const tornJobsGuide=(()=>{
  const pairs=rows=>'<dl class="home-stat-list">'+rows.map(([label,value])=>'<div class="home-pair"><dt>'+esc(label)+'</dt><dd>'+esc(value??"—")+'</dd></div>').join("")+'</dl>';
  const panel=(title,body)=>'<section class="panel"><div class="panel-heading"><h2>'+esc(title)+'</h2></div><div class="panel-content">'+body+'</div></section>';
  function context(){return tornGuideApi.isConnected()?tornGuideApi.companyView?.()??null:null;}
- function observed(v){return '<p class="fine-print">'+(v?.roster?"Roster observed "+esc(time(v.roster.at))+(Date.now()-v.roster.at>300000?" · Stale":""):"Roster not yet observed")+(v?.error?" · "+esc(v.error):"")+(v?.storageError?" · Browser archive unavailable; latest observations may be session-only.":"")+'</p>';}
+ function observed(v){return tornWorkspace.sourceStatus("Roster",{connected:tornGuideApi.isConnected(),at:v?.roster?.at,maxAge:300000,error:v?.error})+(v?.storageError?'<p class="fine-print">Browser archive unavailable; latest observations may be session-only.</p>':"");}
  function companyOverview(v){
   const p=v?.profile?.value;if(!p)return v?panel("Company performance",'<p class="fine-print">Waiting for verified company profile.</p>'+observed(v)):"";
   return panel("Company performance",pairs([["Company type",p.type.name],["Director",p.director?.name],["Employees",p.employees.hired==null||p.employees.capacity==null?null:fmt(p.employees.hired)+" / "+fmt(p.employees.capacity)],["Daily revenue",money(p.income.daily)],["Weekly revenue",money(p.income.weekly)],["Daily customers",fmt(p.customers.daily)],["Weekly customers",fmt(p.customers.weekly)],["Company age (days)",fmt(p.days_old)]])+'<p class="fine-print">Profile observed '+esc(time(v.profile.at))+(Date.now()-v.profile.at>900000?" · Stale":"")+'</p>'+observed(v));
@@ -276,7 +276,7 @@ const tornJobsGuide=(()=>{
  function render(){
   syncRoadmapStyle();preferences();
   const connected=tornGuideApi.isConnected(),busy=tornGuideApi.state.loading;
-  const header='<div class="jobs-docked"><div class="panel-heading faction-management-titlebar"><h1 id="topic-title" class="sr-only" tabindex="-1">Jobs &amp; Company</h1><nav class="faction-management-nav" aria-label="Jobs sections">'+tabs.map(([id,label])=>'<button type="button" data-job-tab="'+id+'" '+(id===tab?'aria-current="page"':"")+'>'+label+'</button>').join("")+'</nav><div class="faction-management-actions"><button type="button" class="nice-refresh-button faction-management-refresh" data-job-refresh aria-label="Refresh Jobs data" title="Refresh Jobs data" '+(!connected||busy||tab==="catalog"?"disabled":"")+'><svg class="refresh-symbol" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.6-4.6L3 9m0-6v6h6M4 13a8 8 0 0 0 14.6 4.6L21 15m0 6v-6h-6"/></svg></button></div></div>';
+  const header='<div class="jobs-docked"><div class="panel-heading faction-management-titlebar"><h1 id="topic-title" class="sr-only" tabindex="-1">Jobs &amp; Company</h1><nav class="faction-management-nav" aria-label="Jobs sections">'+tabs.map(([id,label])=>'<button type="button" data-job-tab="'+id+'" '+(id===tab?'aria-current="page"':"")+'>'+label+'</button>').join("")+'</nav><div class="faction-management-actions">'+tornWorkspace.refreshButton("Jobs","data-job-refresh",{connected,busy,allowed:tab!=="catalog"})+'</div></div>';
   let out="";
   const guest=panel("Connect your account",'<p>Connect Torn API to view personal employment data. Career Planning and Company Catalog remain available offline.</p>');
   if(tab==="overview")out=connected?live():guest;
@@ -311,7 +311,7 @@ const tornJobsGuide=(()=>{
    if(location.hash!=="#jobs"||ownerKey()!==tabOwner)return;
    const b=e.target.closest("[data-job-tab],[data-job-refresh],[data-job-sort],[data-job-employee]");if(!b)return;
    if(b.dataset.jobTab&&tabs.some(x=>x[0]===b.dataset.jobTab)){tab=b.dataset.jobTab;savePreferences({tab});draw();view.querySelector('[data-job-tab="'+tab+'"]')?.focus({preventScroll:true});if(tornGuideApi.isConnected()&&tab!=="catalog")void tornGuideApi.loadPage("jobs").catch(()=>{});}
-   else if(b.hasAttribute("data-job-refresh")&&!b.disabled){b.disabled=true;void tornGuideApi.loadPage("jobs",true).catch(()=>{}).finally(()=>{if(location.hash==="#jobs")draw();});}
+   else if(b.hasAttribute("data-job-refresh")&&!b.disabled){tornWorkspace.beginRefresh(b);void tornGuideApi.loadPage("jobs",true).catch(()=>{}).finally(()=>{if(location.hash==="#jobs")draw();});}
    else if(b.dataset.jobSort){const k=b.dataset.jobSort;descending=sort===k?!descending:!["name","position","activity"].includes(k);sort=k;savePreferences({sort,descending});const a=view.querySelector("#job-employee-rows");if(a)a.innerHTML=coworkerRows(context());a?.querySelector('[data-job-sort="'+sort+'"]')?.focus({preventScroll:true});}
    else if(b.dataset.jobEmployee){employeeId=Number(b.dataset.jobEmployee);const r=context()?.roster?.value?.rows.find(x=>x.id===employeeId),el=view.querySelector("#job-employee-detail");if(el)el.innerHTML=coworkerDetail(r);}
   });
