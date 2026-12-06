@@ -128,8 +128,71 @@ const tornGuideApi=(()=>{
     log:[], racing:["skills"], raceHistory:[], faction:[], "faction-management":[], attacking:["bars","battlestats","perks","equipment"], attackHistory:[], war:["factionRankedWars","factionWars"], tools:[]
   };
   const state={identity:null,data:{},inventory:{},errors:{},inventoryErrors:{},
-    fetchedAt:{},failedAt:{},cachedSources:{},updated:null,loading:false,cached:false,
+    fetchedAt:{},failedAt:{},cachedSources:{},sourceMeta:{},updated:null,loading:false,cached:false,
     storageWarning:null,bridge:null,requests:0,lastRequest:0};
+  // Coverage refers to a specific observation, never lifetime/account completeness.
+  const sourceKinds=new Set(["unknown","fields","page-end","partial","bounded"]);
+  const failureKinds=new Set(["permission","authentication","backoff","invalid-response","transport","unknown"]);
+  function sourceFailure(error){
+    if(error?.apiBackoff||error?.httpStatus===429||[5,8,9,14].includes(error?.tornCode))return "backoff";
+    if(error?.httpStatus===401||error?.tornCode===2)return "authentication";
+    if(error?.httpStatus===403||error?.tornCode===16)return "permission";
+    return error?"transport":"invalid-response";
+  }
+  function normalizeSourceMeta(raw,observedAt,failedAt,at){
+    const out={};
+    const stamp=v=>Number.isSafeInteger(v)&&v>0&&v<=at;
+    if(raw&&stamp(raw.at)&&raw.at===observedAt&&sourceKinds.has(raw.coverage)){
+      out.at=raw.at;out.coverage=raw.coverage;
+      if(Number.isSafeInteger(raw.count)&&raw.count>=0)out.count=raw.count;
+      if(Number.isSafeInteger(raw.total)&&raw.total>=0&&(!Object.hasOwn(out,"count")||raw.total>=out.count))out.total=raw.total;
+      if(Number.isSafeInteger(raw.pages)&&raw.pages>0&&raw.pages<=10)out.pages=raw.pages;
+    }
+    if(raw&&stamp(raw.failedAt)&&raw.failedAt===failedAt&&failureKinds.has(raw.failure)){
+      out.failedAt=raw.failedAt;out.failure=raw.failure;
+    }
+    return out;
+  }
+  function restoreSourceMeta(raw,fetched,failed,at){
+    const out={};
+    if(!raw||typeof raw!=="object"||Array.isArray(raw))return out;
+    for(const k of new Set([...Object.keys(fetched??{}),...Object.keys(failed??{})])){
+      if(k==="__proto__"||k==="constructor"||!Object.hasOwn(raw,k))continue;
+      const m=normalizeSourceMeta(raw[k],fetched?.[k],failed?.[k],at);
+      if(Object.keys(m).length)out[k]=m;
+    }
+    return out;
+  }
+  function selectionCoverage(name){
+    if(["battlestats","workstats","networth"].includes(name))return "fields";
+    if(name==="warAttacks"||name==="factionRankedWars")return "bounded";
+    return "unknown";
+  }
+  function noteSourceSuccess(name,at,value){
+    const inventory=name.startsWith("inventory:");
+    state.sourceMeta[name]={at,coverage:inventory?(value.truncated?"partial":"page-end"):selectionCoverage(name)};
+    if(inventory){
+      const m=state.sourceMeta[name];m.count=value.list.length;
+      if(Number.isSafeInteger(value.total)&&value.total>=m.count)m.total=value.total;
+      if(Number.isSafeInteger(value.pages)&&value.pages>0&&value.pages<=10)m.pages=value.pages;
+    }
+  }
+  function noteSourceFailure(name,at,error,kind){
+    const prior=normalizeSourceMeta(state.sourceMeta[name],state.fetchedAt[name],state.failedAt[name],at);
+    state.sourceMeta[name]={...prior,failedAt:at,failure:kind??sourceFailure(error)};
+  }
+  function sourceInfo(name){
+    const inventory=name.startsWith("inventory:"),cat=inventory?name.slice(10):null;
+    const value=inventory?state.inventory[cat]:state.data[name];
+    const present=inventory?Array.isArray(value):value!=null;
+    const stamp=state.fetchedAt[name],at=present&&Number.isSafeInteger(stamp)&&stamp>0&&stamp<=now()?stamp:null;
+    const m=normalizeSourceMeta(state.sourceMeta[name],at,state.failedAt[name],now());
+    const warning=inventory?state.inventoryErrors[cat]:state.errors[name];
+    const legacyCap=inventory&&at&&present&&!state.failedAt[name]&&/capped at 2,500 items/i.test(String(warning??""));
+    const coverage=at?(m.coverage??(legacyCap?"partial":"unknown")):"unknown";
+    return {...m,at,present,coverage,cached:!!(at&&state.cachedSources[name]),error:legacyCap||coverage==="partial"&&!state.failedAt[name]?null:warning??null,
+      failure:m.failure??(state.failedAt[name]?"unknown":null),count:inventory&&present?value.length:m.count};
+  }
   const cacheKey=id=>cachePrefix+id;
   const now=()=>Date.now();
   const routeName=()=>{
@@ -149,7 +212,7 @@ const tornGuideApi=(()=>{
       localStorage.setItem(cacheKey(state.identity.id),JSON.stringify({
         version:2,playerId:state.identity.id,data:state.data,inventory:state.inventory,
         errors:state.errors,inventoryErrors:state.inventoryErrors,
-        fetchedAt:state.fetchedAt,failedAt:state.failedAt,updated:state.updated
+        fetchedAt:state.fetchedAt,failedAt:state.failedAt,sourceMeta:state.sourceMeta,updated:state.updated
       }));
       state.storageWarning=null;
     }catch{
@@ -174,15 +237,16 @@ const tornGuideApi=(()=>{
     secret=record.key;remember=true;epoch++;batchMode="unknown";foregroundBlockedUntil=0;
     state.identity={id:Number(ident.id),name:String(ident.name),level:ident.level};
     state.data={};state.inventory={};state.errors={};state.inventoryErrors={};
-    state.fetchedAt={};state.failedAt={};state.cachedSources={};state.updated=null;state.bridge=null;state.cached=false;
+    state.fetchedAt={};state.failedAt={};state.cachedSources={};state.sourceMeta={};state.updated=null;state.bridge=null;state.cached=false;
     try{
       const snap=JSON.parse(localStorage.getItem(cacheKey(state.identity.id))||"null");
       if(snap&&Number(snap.playerId)===state.identity.id){
         for(const key of ["data","inventory","errors","inventoryErrors","fetchedAt","failedAt"]){
-          state[key]=snap[key]&&typeof snap[key]==="object"?snap[key]:{};
+          state[key]=snap[key]&&typeof snap[key]==="object"&&!Array.isArray(snap[key])?snap[key]:{};
         }
         state.updated=Number(snap.updated)||null;
         state.cachedSources=Object.fromEntries(Object.keys(state.fetchedAt).map(key=>[key,true]));
+        state.sourceMeta=restoreSourceMeta(snap.sourceMeta,state.fetchedAt,state.failedAt,now());
         state.cached=true;
       }
     }catch{}
@@ -413,7 +477,7 @@ const tornGuideApi=(()=>{
     discardQueued();epoch++;secret=key;remember=Boolean(stay);state.loading=false;batchMode="unknown";idleVerifiedEpoch=epoch;idleBlockedUntil=0;foregroundBlockedUntil=0;
     state.identity={id:profile.id,name:profile.name,level:profile.level};
     state.data={basic};state.inventory={};state.errors={};state.inventoryErrors={};
-    state.fetchedAt={basic:now()};state.failedAt={};state.cachedSources={};state.updated=now();
+    state.fetchedAt={basic:now()};state.failedAt={};state.cachedSources={};state.sourceMeta={basic:{at:state.fetchedAt.basic,coverage:"fields"}};state.updated=now();
     state.cached=false;state.bridge=null;state.storageWarning=null;
     save();schedule();announce();
     return state.identity;
@@ -796,11 +860,12 @@ const tornGuideApi=(()=>{
     try{await gearRequest("user/itemmods");announce();}catch{}
   }
   async function fetchInventory(cat,key,current=()=>true){
-    const list=[],seenUids=new Set(),fullPages=new Set();let total=null;
+    const list=[],seenUids=new Set(),fullPages=new Set();let total=null,pages=0;
     for(let offset=0;offset<2500;offset+=250){
       if(!current())throw Error("Account changed during inventory pagination.");
       const data=await request("user/inventory?cat="+encodeURIComponent(cat)+"&limit=250&offset="+offset,key);
       if(!current())throw Error("Account changed during inventory pagination.");
+      pages++;
       const page=data?.inventory?.items;
       if(!Array.isArray(page)||page.length>250||page.some(x=>!x||typeof x!=="object"||Array.isArray(x)))throw Error("Unexpected inventory page; previous observation retained.");
       // Individual equipment UIDs must not occur twice. Stack item IDs are
@@ -826,11 +891,11 @@ const tornGuideApi=(()=>{
       if(total!==null&&list.length>total)throw Error("Inventory pagination count mismatch; retry.");
       if(page.length<250){
         if(total!==null&&list.length<total||data?._metadata?.links?.next)throw Error("Inventory pagination incomplete; retry.");
-        return {list,truncated:false};
+        return {list,truncated:false,total,pages};
       }
-      if(total!==null&&list.length===total&&!data?._metadata?.links?.next)return {list,truncated:false};
+      if(total!==null&&list.length===total&&!data?._metadata?.links?.next)return {list,truncated:false,total,pages};
     }
-    return {list,truncated:true};
+    return {list,truncated:true,total,pages};
   }
   // Company reads are sequential, scoped to the verified current employer, and
   // run inside the same foreground batch/request budget as other selections.
@@ -1162,14 +1227,14 @@ const tornGuideApi=(()=>{
           // A rate-limit, temporary transport failure or server error is not
           // evidence that multi-selection is unsupported. Avoid fan-out.
           if(requestError&&(requestError.apiBackoff||[5,8,9,14].includes(requestError.tornCode)||requestError.httpStatus===429||requestError.httpStatus>=500||!requestError.tornCode&&!requestError.httpStatus)){
-            for(const name of job.names){state.failedAt[name]=now();state.errors[name]=error;failures++;}
+            for(const name of job.names){const at=now();noteSourceFailure(name,at,requestError);state.failedAt[name]=at;state.errors[name]=error;failures++;}
             continue;
           }
           if(present.length){
             if(present.length>=2)batchMode="supported";
             for(const name of job.names){
               if(present.includes(name)){
-                state.fetchedAt[name]=now();delete state.failedAt[name];delete state.cachedSources[name];
+                state.fetchedAt[name]=now();noteSourceSuccess(name,state.fetchedAt[name],value);delete state.failedAt[name];delete state.cachedSources[name];
                 state.data[name]={[responseField(name)]:value[responseField(name)]};
                 delete state.errors[name];succeeded++;
               }else jobs.push({name,run:()=>request(endpoint(name),currentKey)});
@@ -1185,11 +1250,11 @@ const tornGuideApi=(()=>{
         if(!error&&!job.name.startsWith("inventory:")&&!validSelection(job.name,value,state.data[job.name]))error="Unexpected or incomplete "+job.name+" response; prior observation retained where available.";
         if(!error&&job.name.startsWith("inventory:")&&value.truncated&&Array.isArray(state.inventory[job.name.slice(10)]))error="Inventory list capped at 2,500 items; prior observation retained.";
         if(error){
-          state.failedAt[job.name]=now();failures++;
+          const at=now();noteSourceFailure(job.name,at,requestError);state.failedAt[job.name]=at;failures++;
           if(job.name.startsWith("inventory:"))state.inventoryErrors[job.name.slice(10)]=error;
           else state.errors[job.name]=error;
         }else{
-          state.fetchedAt[job.name]=now();delete state.failedAt[job.name];delete state.cachedSources[job.name];succeeded++;
+          state.fetchedAt[job.name]=now();noteSourceSuccess(job.name,state.fetchedAt[job.name],value);delete state.failedAt[job.name];delete state.cachedSources[job.name];succeeded++;
           if(job.name.startsWith("inventory:")){
             const cat=job.name.slice(10);
             state.inventory[cat]=value.list;
@@ -1332,11 +1397,11 @@ const tornGuideApi=(()=>{
     epoch++;idleAbort?.abort();secret=null;remember=false;foregroundBlockedUntil=0;stopTimer();discardQueued();
     clearSaved(id);clearGear(id);
     state.identity=null;state.data={};state.inventory={};state.errors={};
-    state.inventoryErrors={};state.fetchedAt={};state.failedAt={};state.cachedSources={};
+    state.inventoryErrors={};state.fetchedAt={};state.failedAt={};state.cachedSources={};state.sourceMeta={};
     state.updated=null;state.bridge=null;state.loading=false;state.cached=false;
     announce();
   }
-  return {state,connect,refresh,loadPage,loadNavigation,loadInventory,rateLimitUntil,acceptLocalSnapshot,gearUid,readGear,loadGear,checkGearDaily,readRwMarket,loadRwMarket,readPassiveRwMarket,acceptRwSnapshot,passiveRwReport,readCrimeProgress,loadCrimeProgress,refreshCrimeProgress,crimeVersion,
+  return {state,connect,refresh,loadPage,loadNavigation,loadInventory,rateLimitUntil,sourceInfo,acceptLocalSnapshot,gearUid,readGear,loadGear,checkGearDaily,readRwMarket,loadRwMarket,readPassiveRwMarket,acceptRwSnapshot,passiveRwReport,readCrimeProgress,loadCrimeProgress,refreshCrimeProgress,crimeVersion,
     disconnect,restore,setRemember,isRemembering:()=>remember,
     isConnected:()=>Boolean(secret),statHistoryView,moneyHistoryView,racingView,attackView,companyView,workHistory,workHistoryStatus,warSettlementRead,attemptBudget,fastWarEligible,factionPassiveEligible,factionAccess,checkFactionAccess,autoFactionAccess,validFactionDecision,verifyBackupOwner,refreshOnResume,idleLogSession,idleLogPage,idleEligible,cancelIdleLog:()=>idleAbort?.abort(),inventoryTypes,routeName,TTL,ROUTES};
 })();
