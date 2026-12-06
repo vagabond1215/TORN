@@ -469,13 +469,36 @@ const tornGuideApi=(()=>{
   const staticPath=path=>/^torn\/[1-9]\d*\/itemdetails$/.test(path);
   const dailyPath=path=>path==="user/equipment"||path==="user/itemmods";
   const crimePath=path=>/^user\/(?:[1-9]|1[0-3])\/crimes$/.test(path);
+  function validGearResponse(path,data,prior=null){
+    const object=x=>!!x&&typeof x==="object"&&!Array.isArray(x);
+    const records=x=>Array.isArray(x)&&x.every(object);
+    if(!object(data))return false;
+    if(dailyPath(path)){
+      const field=path==="user/equipment"?"equipment":"itemmods";
+      return records(data[field])&&!data._metadata?.links?.next;
+    }
+    if(staticPath(path)){
+      const uid=path.split("/")[1],rows=Array.isArray(data.itemdetails)?data.itemdetails:[data.itemdetails];
+      return rows.length>0&&rows.every(object)&&rows.some(x=>gearUid(x.uid)===uid);
+    }
+    if(crimePath(path)){
+      const p=data.crimes,old=prior?.crimes;
+      if(!object(p))return false;
+      const skill=x=>typeof x==="number"&&Number.isFinite(x)&&x>=0&&x<=100;
+      const uniques=x=>records(x)&&x.every(row=>Number.isSafeInteger(row.id)&&row.id>0);
+      if(Object.hasOwn(p,"skill")&&!skill(p.skill)||Object.hasOwn(p,"uniques")&&!uniques(p.uniques))return false;
+      if(skill(old?.skill)&&!skill(p.skill)||Array.isArray(old?.uniques)&&!uniques(p.uniques))return false;
+      return skill(p.skill)||uniques(p.uniques);
+    }
+    return false;
+  }
   function gearRecord(path){
     gearAccount();
     return gearCache.get(epoch+":"+path)??(staticPath(path)||dailyPath(path)||crimePath(path)?gearStored[path]:null);
   }
   function gearRead(path,allowStale=false){
     const record=gearRecord(path);
-    if(!record||!Number.isFinite(record.at)||record.at>now())return null;
+    if(!record||!Number.isFinite(record.at)||record.at<=0||record.at>now()||!validGearResponse(path,record.data))return null;
     const ttl=staticPath(path)?Infinity:crimePath(path)?hrs:dailyPath(path)?24*hrs:15*mins;
     return allowStale||now()-record.at<ttl?record.data:null;
   }
@@ -487,6 +510,8 @@ const tornGuideApi=(()=>{
     const task=request(path,secret).then(data=>{
       if(accountEpoch!==epoch)throw Error("Account changed; reload equipment.");
       gearAccount();
+      const prior=gearRecord(path)?.data;
+      if(!validGearResponse(path,data,validGearResponse(path,prior)?prior:null))throw Error("Unexpected or incomplete "+path+" response; previous observation retained where available.");
       const record={at:now(),data};
       if(gearCache.size>=300)gearCache.delete(gearCache.keys().next().value);
       gearCache.set(cacheKey,record);
@@ -1011,6 +1036,7 @@ const tornGuideApi=(()=>{
     const object=x=>x&&typeof x==="object"&&!Array.isArray(x);
     const number=x=>typeof x==="number"&&Number.isFinite(x)&&x>=0&&x<=Number.MAX_SAFE_INTEGER;
     const stats=(x,keys)=>object(x)&&keys.every(k=>number(object(x[k])?x[k].value:x[k]));
+    if(name==="equipment")return validGearResponse("user/equipment",value);
     if(name==="battlestats")return stats(value.battlestats,["strength","defense","speed","dexterity"]);
     if(name==="workstats")return object(value.workstats)&&["manual_labor","intelligence","endurance"].every(k=>Number.isSafeInteger(value.workstats[k])&&value.workstats[k]>=0);
     if(name==="networth")return object(value.networth)&&Number.isSafeInteger(value.networth.total);
