@@ -37,6 +37,18 @@ const tornJobCompany=(()=>{
   if((r[kind]?.at??0)>at)return r;
   return {...r,[kind]:{at,value}};
  }
+ // Profile and roster are independently observed snapshots. Never mix
+ // private fields into a newly restricted roster or silently fill a missing
+ // employee from an old roster. Keep the most recent snapshot of each kind.
+ function combineSnapshots(a,b){
+  let out=a?.version===1?a:{version:1};
+  if(b?.version!==1)return out;
+  for(const kind of ["profile","roster"]){
+   const item=b[kind];
+   if(item?.value&&Number.isSafeInteger(item.at)&&item.at>0)out=snapshot(out,kind,item.value,item.at);
+  }
+  return out;
+ }
  function mergeWorkHistory(old,added=[]){
   const byDay=new Map();
   for(const x of [...(Array.isArray(old)?old:[]),...(Array.isArray(added)?added:[])]){
@@ -58,6 +70,6 @@ const tornJobCompany=(()=>{
    return (desc?-1:1)*(typeof x==="number"&&typeof y==="number"?x-y:String(x).localeCompare(String(y)))||a.id-b.id;
   });
  }
- return {job,companyId,profile,employees,visible,total,points,snapshot,workHistory,mergeWorkHistory,sortRows,statsKeys,effectKeys};
+ return {job,companyId,profile,employees,visible,total,points,snapshot,combineSnapshots,workHistory,mergeWorkHistory,sortRows,statsKeys,effectKeys};
 })();
 if(typeof module!=="undefined")module.exports=tornJobCompany;
