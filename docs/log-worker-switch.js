@@ -11,9 +11,10 @@ const tornLogWorkerSwitch=(()=>{
       if(operation&&!current(operation.lease)){serial++;mode="paused";}
       if(mode!=="legacy")durable.lifecycle();
     }
-    async function selectDurable(approved){
+    async function selectDurable(approved,owned=()=>true){
       lifecycle();
       if(approved!==true)return {status:"not-authorized"};
+      if(!owned())return {status:"not-owned"};
       if(operation)return {status:"busy"};
       if(mode==="durable")return {status:"selected"};
       const lease=api.idleLogSession();
@@ -24,16 +25,16 @@ const tornLogWorkerSwitch=(()=>{
       try{
         const result=await legacy.retireApiWorker();
         if(result?.status!=="retired")throw Error("Legacy retirement not confirmed");
-        if(token!==serial||!current(lease)){mode="paused";return {status:"cancelled"};}
+        if(token!==serial||!current(lease)||!owned()){mode="paused";return {status:"cancelled"};}
         mode="durable";
         return {status:"selected"};
-      }catch{mode="paused";return {status:token===serial&&current(lease)?"retirement-error":"cancelled"};}
+      }catch{mode="paused";return {status:token===serial&&current(lease)&&owned()?"retirement-error":"cancelled"};}
       finally{if(operation===op)operation=null;}
     }
-    function tick(now){
+    function tick(now,owned){
       lifecycle();
-      if(mode==="legacy")return legacy.tick(now);
-      if(mode==="durable")return durable.tick();
+      if(mode==="legacy")return legacy.tick(now,owned);
+      if(mode==="durable")return durable.tick(owned);
       return {status:"idle"};
     }
     function stop(){
@@ -45,11 +46,11 @@ const tornLogWorkerSwitch=(()=>{
     const selected=()=>mode==="durable"&&!operation;
     return Object.freeze({
       mode:()=>mode,selectDurable,tick,lifecycle,stop,
-      inspect:()=>selected()?durable.inspect():Promise.resolve({status:"not-selected"}),
-      start:(review,approved)=>selected()?durable.start(review,approved):Promise.resolve({status:"not-selected"}),
-      pause:()=>selected()?durable.pause():Promise.resolve({status:"not-selected"}),
-      inspectPurge:()=>selected()?durable.inspectPurge():Promise.resolve({status:"not-selected"}),
-      purge:(review,approved)=>selected()?durable.purge(review,approved):Promise.resolve({status:"not-selected"})
+      inspect:g=>selected()?durable.inspect(g):Promise.resolve({status:"not-selected"}),
+      start:(review,approved,g)=>selected()?durable.start(review,approved,g):Promise.resolve({status:"not-selected"}),
+      pause:g=>selected()?durable.pause(g):Promise.resolve({status:"not-selected"}),
+      inspectPurge:g=>selected()?durable.inspectPurge(g):Promise.resolve({status:"not-selected"}),
+      purge:(review,approved,g)=>selected()?durable.purge(review,approved,g):Promise.resolve({status:"not-selected"})
     });
   }
   return Object.freeze({create});

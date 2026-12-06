@@ -4,7 +4,7 @@
  * Future UI must select exactly one worker and wire lifecycle events.
  */
 const tornLogCollector=(()=>{
-  function create({api,openArchive,visible,clock=Date.now,onStatus=()=>{},requireConsent=false}){
+  function create({api,openArchive,visible,clock=Date.now,onStatus=()=>{},requireConsent=false,cancelNetwork=true}){
     let session=null,running=null,maintenance=false,sequence=0,nextCheck=0;
     const visibleNow=()=>visible()===true;
     const owns=s=>session===s&&s.lease.isCurrent()===true;
@@ -14,7 +14,7 @@ const tornLogCollector=(()=>{
     };
     function cancel(s){
       sequence++;
-      if(running?.session===s&&running.network)api.cancelIdleLog();
+      if(cancelNetwork&&running?.session===s&&running.network)api.cancelIdleLog();
       s?.store?.abortPending();
     }
     function stop(s=session){
@@ -41,12 +41,12 @@ const tornLogCollector=(()=>{
     function finish(s,status,detail={}){
       const result=notify(s,status,detail);stop(s);return result;
     }
-    async function tick(){
+    async function tick(owned=()=>true){
       lifecycle();
       const s=session,at=clock();
-      if(!s||running||maintenance||!visibleNow()||at<nextCheck)return {status:"idle"};
+      if(!owned()||!s||running||maintenance||!visibleNow()||at<nextCheck)return {status:"idle"};
       const token=sequence,work={session:s,network:false};
-      const current=()=>owns(s)&&token===sequence&&visibleNow();
+      const current=()=>owned()===true&&owns(s)&&token===sequence&&visibleNow();
       const guard=()=>current()&&s.lease.isVerified()===true;
       running=work;nextCheck=at+10000;
       try{

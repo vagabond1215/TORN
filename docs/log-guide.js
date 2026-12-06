@@ -6,7 +6,7 @@ const tornLogGuide=(()=>{
  const owner=()=>tornGuideApi.isConnected()?Number(tornGuideApi.state.identity?.id)||null:null;
  let packet=null,query="",day="",page=0,priorOwner=null,requestedAt=null;
  let archive=null,enabled=false,workerBusy=false,generation=0,nextCheck=0,workerStatus="Paused";
- let apiRetired=false,workerPromise=null;
+ let apiRetired=false,workerPromise=null,managedApi=false;
  const newArchive=()=>({rows:[],older:null,headAt:0,catchup:null,initial:false,exhausted:false,warning:""});
  // Only the documented record ID, time, category/title and bounded selected
  // data are retained. Never retain params, response links or credentials.
@@ -49,14 +49,17 @@ const tornLogGuide=(()=>{
    if(p.rows.length===100&&!cursor&&!overlap)next.warning="Pagination cursor unavailable; archive coverage may be incomplete.";
    return next;
  }
- function tick(now=Date.now()){
+ function tick(now=Date.now(),owned){
+   const allowed=()=>!managedApi||typeof owned==="function"&&owned()===true;
+   if(!allowed())return;
    const id=ensureOwner();
    if(apiRetired||!id||!enabled||workerBusy||now<nextCheck||document.visibilityState!=="visible")return;
    const task=nextApiTask(archive,now);if(!task)return;
    nextCheck=now+10000;workerBusy=true;
    const token=generation;
-   const work=Promise.resolve(tornGuideApi.idleLogPage(task.cursor)).then(result=>{
-     if(apiRetired||token!==generation||id!==ensureOwner()||!enabled)return;
+   const auth=managedApi?{isCurrent:()=>allowed()&&token===generation&&id===owner()&&enabled&&!apiRetired,verifyOnly:false}:null;
+   const work=Promise.resolve(tornGuideApi.idleLogPage(task.cursor,auth)).then(result=>{
+     if(!allowed()||apiRetired||token!==generation||id!==ensureOwner()||!enabled)return;
      if(result.status==="ok"){
        archive=applyApiPage(archive,task,decodeApiPage(result.payload),Date.now());
        workerStatus=archive.rows.length>=cap?"Archive cap reached; checking for new entries":archive.exhausted?"Available history reached; checking for new entries":"Collecting history during idle time";
@@ -66,12 +69,19 @@ const tornLogGuide=(()=>{
      else if(result.status==="verified")workerStatus="Account verified; waiting for next idle request";
      else return;
      paint();
-   }).catch(()=>{if(token===generation){enabled=false;workerStatus="Unexpected response; collection paused.";paint();}}).finally(()=>{workerBusy=false;if(workerPromise===work)workerPromise=null;});
+   }).catch(()=>{if(allowed()&&token===generation){enabled=false;workerStatus="Unexpected response; collection paused.";paint();}}).finally(()=>{workerBusy=false;if(workerPromise===work)workerPromise=null;});
    workerPromise=work;return work;
  }
  // Dormant until the staged selector is explicitly wired. Never clear rows,
  // restart collection, or cancel the shared coordinator (which may be serving
  // faction work). Fence the legacy response and wait for its own work to drain.
+ function manageApiWorker(){
+   // A staged host permanently disables direct UI collection/clear paths.
+   // Fence any preexisting request and wait for its own promise, without
+   // canceling the shared idle slot. The host must attach before first tick.
+   if(!managedApi){managedApi=true;generation++;}
+   return Promise.resolve(workerPromise).then(()=>({status:"managed"}));
+ }
  function retireApiWorker(){
    if(!apiRetired){apiRetired=true;enabled=false;generation++;workerStatus="Session API collector retired; retained records only";}
    return Promise.resolve(workerPromise).then(()=>({status:"retired"}));
@@ -194,7 +204,7 @@ const tornLogGuide=(()=>{
    const companionStatus=!id?"Connect the Torn API to verify which player's local archive may be shown.":packet?packet.capturedAt?"Captured "+time(packet.capturedAt)+" · "+packet.matched+" rows recognized in last capture"+(packet.skipped?" · "+packet.skipped+" unreadable skipped":""):"Companion connected; no log entries captured yet.":"No log archive received. Update the companion script, open your Torn Log and capture loaded entries.";
    const status=workerStatus+(archive?.warning?" · "+archive.warning:"")+(archive?.headAt?" · Latest checked "+time(archive.headAt):"");
    const format=n=>n.toLocaleString("en-US"),overlaps=matches.filter(x=>x.possibleOverlap).length,merged=rows.filter(x=>x.source==="both").length;
-   return '<div class="log-actions" role="group" aria-label="API log collection"><button type="button" data-log-api-toggle '+(!id||apiRetired?"disabled":"")+'>'+(enabled?"Pause API idle sync":"Enable API idle sync")+'</button><button type="button" data-log-api-clear '+(!id||apiRetired||!api.length?"disabled":"")+'>Clear API records</button></div><small class="fine-print">'+(apiRetired?"The session API collector is retired. Existing rows are retained for display; this view cannot restart it.":"API sync starts automatically for a connected account; pause at any time.")+' Up to one shared request per idle minute in a visible Guide tab. Full-access or authorized custom log key required. Both sources appear in one activity history. Currently, API records are held only for this session and companion records persist in the userscript manager. Each retains up to 2,000 newest entries; older entries may be discarded. Durable storage and external Log backups are not yet enabled.</small><div class="log-source-status" data-log-sync-status role="status"><p><strong>API:</strong> '+esc(status)+'</p><p><strong>Companion:</strong> '+esc(companionStatus)+'</p></div><p class="log-count">'+format(matches.length)+' matching / '+format(rows.length)+' displayed records <span class="log-source-counts">· API '+format(api.length)+' · Companion '+format(companion.length)+' · Matched '+format(merged)+'</span></p><p class="fine-print">Matched events use the original Companion description. API-only descriptions are summaries of available fields, not verbatim Torn text.'+(overlaps?' '+format(overlaps)+' rows have ambiguous matches and remain separate.':'')+'</p>'+
+   return '<div class="log-actions" role="group" aria-label="API log collection"><button type="button" data-log-api-toggle '+(!id||apiRetired||managedApi?"disabled":"")+'>'+(enabled?"Pause API idle sync":"Enable API idle sync")+'</button><button type="button" data-log-api-clear '+(!id||apiRetired||managedApi||!api.length?"disabled":"")+'>Clear API records</button></div><small class="fine-print">'+(apiRetired?"The session API collector is retired. Existing rows are retained for display; this view cannot restart it.":managedApi?"Session API collection is controlled by the staged worker owner.":"API sync starts automatically for a connected account; pause at any time.")+' Up to one shared request per idle minute in a visible Guide tab. Full-access or authorized custom log key required. Both sources appear in one activity history. Currently, API records are held only for this session and companion records persist in the userscript manager. Each retains up to 2,000 newest entries; older entries may be discarded. Durable storage and external Log backups are not yet enabled.</small><div class="log-source-status" data-log-sync-status role="status"><p><strong>API:</strong> '+esc(status)+'</p><p><strong>Companion:</strong> '+esc(companionStatus)+'</p></div><p class="log-count">'+format(matches.length)+' matching / '+format(rows.length)+' displayed records <span class="log-source-counts">· API '+format(api.length)+' · Companion '+format(companion.length)+' · Matched '+format(merged)+'</span></p><p class="fine-print">Matched events use the original Companion description. API-only descriptions are summaries of available fields, not verbatim Torn text.'+(overlaps?' '+format(overlaps)+' rows have ambiguous matches and remain separate.':'')+'</p>'+
      (matches.length?'<div class="log-table-scroll"><table class="log-table"><thead><tr><th scope="col">Date / time (TCT)</th><th scope="col">Activity</th><th scope="col">Source</th></tr></thead><tbody>'+matches.slice(page*pageSize,(page+1)*pageSize).map(x=>'<tr><td><time datetime="'+new Date(x.at).toISOString()+'">'+esc(time(x.at).replace(" TCT",""))+'</time></td><td class="log-description">'+esc(x.text)+'</td><td class="log-row-source">'+(x.source==="both"?"API + Companion":x.source==="api"?"API summary":"Companion")+(x.possibleOverlap?'<small class="log-overlap">Possible overlap</small>':'')+'</td></tr>').join("")+'</tbody></table></div>':'<p class="fine-print">No matching entries in the combined archive.</p>')+
      '<div class="log-pagination"><button type="button" data-log-page="prev" '+(page===0?"disabled":"")+'>Previous</button><small>Page '+(page+1)+' / '+pages+'</small><button type="button" data-log-page="next" '+(page+1>=pages?"disabled":"")+'>Next</button></div>';
  }
@@ -222,11 +232,11 @@ const tornLogGuide=(()=>{
    view.addEventListener("click",e=>{
      if(location.hash!=="#log")return;
      if(e.target.closest("[data-log-api-toggle]")){
-       if(apiRetired||!ensureOwner())return;
+       if(apiRetired||managedApi||!ensureOwner())return;
        enabled=!enabled;generation++;if(!enabled)tornGuideApi.cancelIdleLog();page=0;nextCheck=0;workerStatus=enabled?"Waiting for an idle API slot":"Paused";paint();if(enabled)tick();return;
      }
      if(e.target.closest("[data-log-api-clear]")){
-       if(apiRetired||!ensureOwner()||!archive?.rows.length)return;
+       if(apiRetired||managedApi||!ensureOwner()||!archive?.rows.length)return;
        enabled=false;generation++;tornGuideApi.cancelIdleLog();archive=newArchive();page=0;workerStatus="API records cleared; companion records retained";paint();return;
      }
      if(e.target.closest("[data-log-sync]")){request();return;}
@@ -244,5 +254,5 @@ const tornLogGuide=(()=>{
  window.addEventListener("focus",request);
  document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")request();});
  window.addEventListener("load",()=>{if(location.hash==="#log")setTimeout(request,1500);},{once:true});
- return {render,wire,request,validate,crimeEvents,rehabHistory,rehabPayments,unifiedRows,filterRows,tick,retireApiWorker,decodeApiPage,mergeApiRows,newArchive,nextApiTask,applyApiPage,apiKind,companionKind,describeApi};
+ return {render,wire,request,validate,crimeEvents,rehabHistory,rehabPayments,unifiedRows,filterRows,tick,manageApiWorker,retireApiWorker,decodeApiPage,mergeApiRows,newArchive,nextApiTask,applyApiPage,apiKind,companionKind,describeApi};
 })();

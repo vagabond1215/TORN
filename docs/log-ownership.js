@@ -4,7 +4,7 @@
  * network, queued takeover or implicit collection consent.
  */
 const tornLogOwnership=(()=>{
-  function create({api,locks,visible=()=>true}){
+  function create({api,locks,visible=()=>true,onRevoke=()=>{}}){
     let active=null;
     const idle=status=>Promise.resolve({status});
     const valid=l=>{
@@ -16,7 +16,7 @@ const tornLogOwnership=(()=>{
     function revoke(o){
       if(!o||o.revoked)return;
       o.revoked=true; // Fence before awaiting any operation.
-      o.releaseSignal();
+      try{if(o.held)onRevoke();}catch{/* guard remains revoked */}finally{o.releaseSignal();}
     }
     function lifecycle(){
       if(active&&!valid(active.lease))revoke(active);
