@@ -357,7 +357,7 @@ const tornGuideApi=(()=>{
     const profile=basic.profile;
     if(!profile||!Number.isInteger(profile.id)||!profile.name)throw Error("Torn returned an unexpected identity.");
     if(remember)clearSaved(state.identity&&state.identity.id);
-    epoch++;secret=key;remember=Boolean(stay);batchMode="unknown";idleVerifiedEpoch=epoch;idleBlockedUntil=0;
+    discardQueued();epoch++;secret=key;remember=Boolean(stay);state.loading=false;batchMode="unknown";idleVerifiedEpoch=epoch;idleBlockedUntil=0;
     state.identity={id:profile.id,name:profile.name,level:profile.level};
     state.data={basic};state.inventory={};state.errors={};state.inventoryErrors={};
     state.fetchedAt={basic:now()};state.failedAt={};state.cachedSources={};state.updated=now();
@@ -1032,6 +1032,7 @@ const tornGuideApi=(()=>{
     let cursor=0;
     async function worker(){
       while(cursor<jobs.length){
+        if(currentEpoch!==epoch||currentKey!==secret)return;
         const index=cursor++,job=jobs[index];
         let value=null,error=null;
         try{value=await job.run();}catch(ex){error=String(ex.message||ex);}
@@ -1092,25 +1093,48 @@ const tornGuideApi=(()=>{
     if(typeof renderRoute==="function" && location.hash!=="#profile" && route!=="timers" && route!=="railTimers")renderRoute();
     return {failures,requested:jobs.length+attackRequests+racingRequests,skipped:false};
   }
+  // Exact request intents share one promise. Distinct categories/routes are
+  // queued rather than overwritten, and callers await their own completion.
+  function discardQueued(){
+    const pending=queued??[];queued=null;
+    for(const job of pending)job.resolve({failures:0,requested:0,discarded:true});
+  }
   function refresh(options={}){
     if(!secret)return Promise.reject(Error("Connect Torn API first."));
     const opts=typeof options==="object"&&options?options:{};
-    const route=opts.route||routeName();
-    // Deduplicate request sets. When one is in flight, schedule one follow-up
-    // using the new route, rather than aborting the current page load.
+    const route=opts.route||routeName(),category=opts.category||null;
+    const force=Boolean(opts.force),includeStatus=Boolean(opts.includeStatus),includeMerits=Boolean(opts.includeMerits);
+    const scope=epoch;
+    const signature=JSON.stringify([scope,route,category,force,includeStatus,includeMerits]);
+    if(inFlight?.signature===signature)return inFlight.promise;
+    const existing=queued?.find(job=>job.signature===signature);
+    if(existing)return existing.promise;
     if(inFlight){
-      if(opts.force||opts.category||opts.includeStatus||opts.includeMerits||route!==inFlight.route)queued={route,force:Boolean(opts.force),category:opts.category||null,includeStatus:Boolean(opts.includeStatus),includeMerits:Boolean(opts.includeMerits)};
-      return inFlight.promise;
+      let resolve,reject;
+      const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});
+      (queued??=[]).push({signature,scope,route,category,force,includeStatus,includeMerits,promise,resolve,reject});
+      return promise;
     }
-    const promise=batch(route,Boolean(opts.force),opts.category||null,Boolean(opts.includeStatus),Boolean(opts.includeMerits)).then(result=>{if(["home","crime"].includes(route))refreshCrimeProgress().catch(()=>{});return result;}).finally(()=>{
+    return startRefresh({signature,scope,route,category,force,includeStatus,includeMerits});
+  }
+  function startRefresh(job){
+    const {route,force,category,includeStatus,includeMerits,scope}=job;
+    // Set the in-flight marker before batch announces a loading event.
+    const active={signature:job.signature,route,scope,promise:null};
+    const promise=Promise.resolve().then(()=>scope===epoch&&secret?batch(route,force,category,includeStatus,includeMerits):{failures:0,requested:0,discarded:true}).then(result=>{
+      if(scope===epoch&&!result.discarded&&["home","crime"].includes(route))refreshCrimeProgress().catch(()=>{});
+      return result;
+    }).finally(()=>{
+      if(inFlight!==active)return;
+      if(scope===epoch&&state.loading){state.loading=false;announce();}
       inFlight=null;
-      if(queued){
-        const next=queued;queued=null;
-        refresh(next).catch(()=>{});
+      while(queued?.length){
+        const next=queued.shift();if(!queued.length)queued=null;
+        if(next.scope!==epoch||!secret){next.resolve({failures:0,requested:0,discarded:true});continue;}
+        startRefresh(next).then(next.resolve,next.reject);break;
       }
     });
-    inFlight={route,promise};
-    return promise;
+    active.promise=promise;inFlight=active;return promise;
   }
   async function warSettlementRead(job){
     const snap=factionAccess().snapshot,owner=state.identity?.id,key=secret,connection=epoch;
@@ -1171,7 +1195,7 @@ const tornGuideApi=(()=>{
   function loadInventory(cat,force=false){return refresh({route:"inventory",force,category:cat});}
   function disconnect(){
     const id=state.identity&&state.identity.id;
-    epoch++;idleAbort?.abort();secret=null;remember=false;stopTimer();queued=null;
+    epoch++;idleAbort?.abort();secret=null;remember=false;stopTimer();discardQueued();
     clearSaved(id);clearGear(id);
     state.identity=null;state.data={};state.inventory={};state.errors={};
     state.inventoryErrors={};state.fetchedAt={};state.failedAt={};state.cachedSources={};
