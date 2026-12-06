@@ -1,0 +1,18 @@
+"use strict";
+const assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path");
+const read=p=>fs.readFileSync(path.join(__dirname,"..",p),"utf8");
+const M=require("../merit-budget.js"),catalog=[{id:1,name:"Education Length"},{id:2,name:"Bank Interest"}],merits={available:15,upgrades:[{id:1,level:4}]};
+assert.equal(M.cost(0,10),55);assert.equal(M.cost(4,6),11);assert.equal(M.cost(5,4),null);assert.equal(M.current([{id:1,level:3},{id:1,level:4}]),null);assert.equal(M.current(null),null);
+let p=M.plan(catalog,merits,{"1":6,"2":2});assert.ok(p.total===14&&p.remaining===1);assert.equal(p.rows[1].current,0);assert.equal(M.plan(catalog,{available:15},{"1":6}).total,null);assert.equal(M.plan(catalog,merits,{"1":3}).total,0);assert.equal(M.plan(catalog,merits,{"3":3}).total,null);
+const data={honors:{honors:[1]},honorCatalog:{honors:[{id:1,name:"Historian"},{id:2,name:"Nice",description:"Nice"}]},medalCatalog:{medals:[{id:3,name:"Medal"}]},merits:{merits},meritCatalog:{merits:catalog}};
+const api={state:{identity:{id:1},data},isConnected:()=>false},store=new Map(),ls={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v)};
+const W=new Function("tornGuideApi","localStorage",read("activity-workspace.js")+"\nreturn tornWorkspace;")(api,ls),N=new Function(read("nice-merit-planner.js")+"\nreturn tornNiceMerit;")();
+const payload=(k,v)=>data[k]?.[v]??null;
+const make=()=>new Function("tornGuideApi","tornWorkspace","tornMeritBudget","tornNiceMerit","tornStatPlanner","payload","safe","localStorage",read("merit-guide.js")+"\nreturn tornMeritGuide;")(api,W,M,N,{niceLiveInputs:()=>({reason:"Connect first"})},payload,W.esc,ls);
+const tab=(tab,extra={})=>{ls.setItem("torn-guide:workspace:v1:merits:1",JSON.stringify({tab,...extra}));return make().render()};
+let out=tab("nice");assert.ok(out.includes("Connect first")&&out.includes("Nice Planner"));api.isConnected=()=>true;
+out=tab("recommendations");assert.ok(out.includes("Easy honors")&&out.includes("Confirmed earned")&&!out.includes("nice-merit-heading"));
+out=tab("catalog",{filter:"unknown"});assert.ok(out.includes("Medal")&&!out.includes("<strong>Historian</strong>"));
+out=tab("catalog",{query:"Nice"});assert.ok(out.includes("<strong>Nice</strong>")&&!out.includes("<strong>Historian</strong>"));
+out=tab("spending",{targets:{"1":6,"2":2}});assert.ok(out.includes("Education Length")&&out.includes("Planned additional cost")&&out.includes(">14</strong>"));
+console.log("Merit spending estimates, incomplete evidence, and organized tabs passed.");

@@ -356,18 +356,54 @@ const tornMeritGuide=(()=>{
    return '<section class="panel">'+niceHeader(done)+'<div class="panel-content nice-merit"><div data-nice-route data-nice-fingerprint="'+safe(snapshot.fingerprint)+'">'+niceRoute(snapshot)+'</div><div data-nice-exact-root>'+niceExactForm(snapshot)+'</div><p class="fine-print"><a href="https://www.torn.com/forums.php?p=threads&amp;t=16195359" target="_blank" rel="noopener noreferrer">Nice honor training guide</a> · <a href="https://www.torn.com/gym.php" target="_blank" rel="noopener noreferrer">Open Torn gym</a></p></div></section>';
  }
 
+ const meritTabs=[["nice","Nice Planner"],["recommendations","Recommendations"],["catalog","Award Catalog"],["spending","Merit Spending"]];
+ let meritPrefs=null,meritOwner=null,awardPage=0,meritNotice="";
+ function prefs(){return meritPrefs??=tornWorkspace.preference("merits",meritTabs,{tab:"nice",query:"",filter:"all",targets:{}});}
+ function currentTab(){return typeof tornWorkspace==="undefined"||typeof tornGuideApi==="undefined"?"nice":prefs().get().tab;}
+ function restoreMeritPrefs(){
+   if(typeof tornWorkspace==="undefined"||typeof tornGuideApi==="undefined")return;
+   const owner=String(tornGuideApi.state.identity?.id??"guest");
+   if(owner===meritOwner)return;
+   meritOwner=owner;awardPage=0;meritNotice="";
+   const p=prefs().get();query=typeof p.query==="string"?p.query.slice(0,120):"";
+   filter=["all","remaining","earned","unknown","honors","medals"].includes(p.filter)?p.filter:"all";
+ }
+ const meritMetric=rows=>'<div class="workspace-metrics">'+rows.map(([k,v])=>'<div><small>'+safe(k)+'</small><strong>'+safe(v)+'</strong></div>').join("")+'</div>';
+ function spendingPanel(m){
+   const M=tornMeritBudget,p=M.plan(payload("meritCatalog","merits"),m,prefs().get().targets),show=x=>x==null?"—":String(x);
+   const rows=p.rows.map(r=>'<tr><td data-label="Upgrade">'+safe(r.name)+'</td><td data-label="Current">'+show(r.current)+'</td><td data-label="Target"><select data-merit-target="'+safe(r.id)+'" aria-label="Target for '+safe(r.name)+'"><option value="">No target</option>'+Array.from({length:11},(_,i)=>i).filter(i=>r.current===null||i>=r.current||i===r.target).map(i=>'<option value="'+i+'" '+(i===r.target?"selected":"")+'>'+i+'</option>').join("")+'</select></td><td data-label="Additional merits">'+show(r.cost)+'</td></tr>').join("");
+   return tornWorkspace.panel("Merit upgrade plan",meritMetric([["Available merits",show(p.available)],["Planned additional cost",show(p.total)],["Remaining after plan",show(p.remaining)]])+
+     '<p>Each successive upgrade level costs one more merit; levels 1–10 cost 55 merits in total.</p>'+
+     (rows?'<div class="workspace-table-wrap"><table class="crime-table workspace-table"><thead><tr><th>Upgrade</th><th>Current</th><th>Target</th><th>Additional merits</th></tr></thead><tbody>'+rows+'</tbody></table></div>':'<p>Upgrade catalog not loaded.</p>')+
+     (p.unresolved.length?'<p class="fine-print">Saved targets for '+p.unresolved.length+' missing catalog entries are retained. Total unavailable.</p>':"")+
+     '<p class="fine-print">Targets are saved locally. Actual levels and available merits come from Torn; missing evidence is not zero. Already reached targets cost zero. This is a plan, not a purchase or automatic upgrade.</p><p><a href="https://wiki.torn.com/wiki/Merit" target="_blank" rel="noopener noreferrer">Merit upgrade reference</a></p>');
+ }
+
  function render(){
+   restoreMeritPrefs();const tab=currentTab();
    const awards=model(),shortlist=candidates(),earned=awards.filter(x=>x.done===true).length;
-   const visible=awards.filter(x=>(filter==="all"||filter==="remaining"&&x.done===false||filter==="earned"&&x.done===true||filter===x.type)&&key(x.name+" "+x.description+" "+x.category).includes(key(query)));
+   const visible=awards.filter(x=>(filter==="all"||filter==="remaining"&&x.done===false||filter==="earned"&&x.done===true||filter==="unknown"&&x.done===null||filter===x.type)&&key(x.name+" "+x.description+" "+x.category).includes(key(query)));
    const list=(rows,scope)=>'<ul class="crime-recommendations rec-advice">'+rows.map(x=>'<li><div><strong>'+safe(x.name)+'</strong><small>'+safe(x.detail??x.description)+' · '+safe(x.effort??x.category)+'</small></div><small>'+ (x.done===true?"Earned":x.done===false?"Not earned":"Unverified")+'</small>'+(x.link?'<a href="'+safe(x.link)+'">View</a>':"")+affrontedDetails(x.name,scope)+'</li>').join("")+'</ul>';
    const m=payload("merits","merits");
-   return '<header class="panel topic-header"><h1 id="topic-title" tabindex="-1">Merits &amp; awards</h1></header>'+
-    nicePanel(awards)+
-    '<section class="panel"><div class="panel-heading"><h2>Easy honors</h2><a href="https://wiki.torn.com/wiki/Award" target="_blank" rel="noopener">Wiki</a></div><div class="panel-content">'+list(shortlist,"shortlist")+'<p class="fine-print">Unverified entries are not confirmed missing. <a href="https://www.torn.com/forums.php?p=threads&t=16394278" target="_blank" rel="noopener">Community easy honor guide</a></p></div></section>'+
-    '<section class="panel"><div class="panel-heading"><h2>Honors &amp; medals</h2><small>'+earned+' confirmed earned / '+awards.length+' catalog entries</small></div><div class="panel-content"><div class="stock-controls"><label>Search <input data-award-search value="'+safe(query)+'"></label><label>Show <select data-award-filter>'+[["all","All"],["remaining","Not earned"],["earned","Earned"],["honors","Honors"],["medals","Medals"]].map(([id,label])=>'<option value="'+id+'" '+(filter===id?"selected":"")+'>'+label+'</option>').join("")+'</select></label></div>'+(visible.length?list(visible,"catalog"):'<p class="fine-print">No matching award data loaded.</p>')+'</div></section>'+
-    '<section class="panel"><div class="panel-heading"><h2>Merit spending</h2></div><div class="panel-content"><p>Honors and medals generally each award one merit. Upgrades have ten levels; each successive level costs one more merit (55 total for a full upgrade).</p><p>Available merits: '+safe(m?.available??m?.unspent??m?.merits_available??"Unavailable")+'</p><p><a href="https://wiki.torn.com/wiki/Merit" target="_blank" rel="noopener">Merit upgrade reference</a></p></div></section>';
+   if(typeof tornWorkspace==="undefined"||typeof tornGuideApi==="undefined")return nicePanel(awards);
+   const head='<div class="activity-workspace">'+tornWorkspace.navigation("merits","Merits & awards",meritTabs,tab,tornGuideApi.isConnected()&&!tornGuideApi.state.loading)+'<div class="activity-workspace-content">'+(meritNotice?'<p class="fine-print" role="status">'+safe(meritNotice)+'</p>':"");
+   const unknown=awards.filter(x=>x.done===null).length,remaining=awards.filter(x=>x.done===false).length;
+   const summary=tornWorkspace.panel("Award progress",meritMetric([["Confirmed earned",String(earned)],["Confirmed not earned",String(remaining)],["Unverified",String(unknown)],["Catalog entries",String(awards.length)]])+'<p class="fine-print">Counts are catalog-matched observations, not a guarantee of all available or lifetime awards. Default and legacy Crimes 1.0 entries remain excluded.</p>');
+   if(tab==="nice")return head+nicePanel(awards)+'</div></div>';
+   if(tab==="spending")return head+spendingPanel(m)+'</div></div>';
+   if(tab==="recommendations")return head+summary+
+    '<section class="panel"><div class="panel-heading"><h2>Easy honors</h2><a href="https://wiki.torn.com/wiki/Award" target="_blank" rel="noopener">Wiki</a></div><div class="panel-content">'+list(shortlist,"shortlist")+'<p class="fine-print">Unverified entries are not confirmed missing. <a href="https://www.torn.com/forums.php?p=threads&t=16394278" target="_blank" rel="noopener">Community easy honor guide</a></p></div></section></div></div>';
+   const pages=Math.max(1,Math.ceil(visible.length/50));awardPage=Math.max(0,Math.min(awardPage,pages-1));
+   return head+summary+'<section class="panel"><div class="panel-heading"><h2>Honors &amp; medals</h2><small>'+earned+' confirmed earned / '+awards.length+' catalog entries</small></div><div class="panel-content"><div class="stock-controls"><label>Search <input data-award-search value="'+safe(query)+'"></label><label>Show <select data-award-filter>'+[["all","All"],["remaining","Not earned"],["earned","Earned"],["unknown","Unverified"],["honors","Honors"],["medals","Medals"]].map(([id,label])=>'<option value="'+id+'" '+(filter===id?"selected":"")+'>'+label+'</option>').join("")+'</select></label></div>'+(visible.length?list(visible.slice(awardPage*50,(awardPage+1)*50),"catalog"):'<p class="fine-print">No matching award data loaded.</p>')+'<div class="attack-actions"><button type="button" data-award-page="-1" '+(awardPage===0?"disabled":"")+'>Previous</button><span>'+visible.length+' matching · Page '+(awardPage+1)+' / '+pages+'</span><button type="button" data-award-page="1" '+(awardPage>=pages-1?"disabled":"")+'>Next</button></div></div></section></div></div>';
  }
  function wire(view){wireAffronted(view);if(view.dataset.awardsBound)return;view.dataset.awardsBound="1";
+   view.addEventListener("click",e=>{
+     if(location.hash!=="#merits")return;
+     const b=e.target.closest('[data-workspace-route="merits"],[data-workspace-refresh="merits"],[data-award-page]');if(!b||b.disabled)return;
+     if(b.dataset.workspaceTab&&meritTabs.some(([id])=>id===b.dataset.workspaceTab)){prefs().patch({tab:b.dataset.workspaceTab});meritNotice="";awardPage=0;view.innerHTML=render();view.querySelector('[data-workspace-route="merits"][data-workspace-tab="'+currentTab()+'"]')?.focus({preventScroll:true});if(tornGuideApi.isConnected())void tornGuideApi.loadPage("merits").catch(()=>{});}
+     else if(b.hasAttribute("data-workspace-refresh")){b.disabled=true;void tornGuideApi.loadPage("merits",true).catch(()=>{}).finally(()=>{if(location.hash==="#merits")view.innerHTML=render();});}
+     else if(b.dataset.awardPage){awardPage+=Number(b.dataset.awardPage);view.innerHTML=render();}
+   });
    view.addEventListener("submit",e=>{
      if(location.hash!=="#merits"||!e.target.matches("[data-nice-exact]"))return;
      e.preventDefault();const live=tornStatPlanner.niceLiveInputs();if(!live.stats)return;
@@ -378,6 +414,12 @@ const tornMeritGuide=(()=>{
      niceManual={scope:niceKey(live),stats};niceCache=null;view.innerHTML=render();if(typeof tornRightRail!=="undefined")tornRightRail.render();
    });
    view.addEventListener("click",e=>{if(location.hash==="#merits"&&e.target.closest("[data-nice-refresh]")){void refreshNice(view);return;}if(location.hash==="#merits"&&e.target.closest("[data-nice-reset]")){niceManual=null;niceCache=null;view.innerHTML=render();if(typeof tornRightRail!=="undefined")tornRightRail.render();}});
-   view.addEventListener("change",e=>{if(location.hash!=="#merits")return;if(e.target.matches("[data-award-filter]"))filter=e.target.value;else if(e.target.matches("[data-award-search]"))query=e.target.value;else return;view.innerHTML=render();});}
- return {render,wire,tick,recommendations,model,affrontedDetails,wireAffronted,niceOpportunities,niceNotice,niceHeaderModel,railRecommendations,niceSnapshot,niceRoute};
+   view.addEventListener("change",e=>{if(location.hash!=="#merits")return;if(e.target.matches("[data-merit-target]")){
+     const id=e.target.dataset.meritTarget,M=tornMeritBudget,targets=M.targets(prefs().get().targets);
+     if(!M.plan(payload("meritCatalog","merits"),payload("merits","merits"),targets).rows.some(x=>x.id===id))return;
+     if(e.target.value==="")delete targets[id];else {const n=Number(e.target.value);if(!Number.isSafeInteger(n)||n<0||n>10)return;targets[id]=n;}
+     meritNotice=prefs().patch({targets})?"Plan saved locally.":"Browser storage unavailable; changes may not survive reload.";view.innerHTML=render();return;
+   }
+   if(e.target.matches("[data-award-filter]"))filter=e.target.value;else if(e.target.matches("[data-award-search]"))query=e.target.value.slice(0,120);else return;awardPage=0;prefs().patch({filter,query});view.innerHTML=render();});}
+ return {render,wire,currentTab,tick,recommendations,model,affrontedDetails,wireAffronted,niceOpportunities,niceNotice,niceHeaderModel,railRecommendations,niceSnapshot,niceRoute};
 })();
