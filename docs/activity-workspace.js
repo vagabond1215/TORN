@@ -18,7 +18,10 @@ const tornWorkspace=(()=>{
    el.disabled=r.disabled;el.title=r.label;el.setAttribute("aria-label",r.label);el.setAttribute("aria-busy",String(r.busy));
   }
  }
- function beginRefresh(el){el.disabled=true;el.setAttribute("aria-busy","true");}
+ function beginRefresh(el){
+  el.disabled=true;el.setAttribute("aria-busy","true");
+  if(el.dataset.guideRefreshTitle){const label="Refreshing "+el.dataset.guideRefreshTitle+" data";el.title=label;el.setAttribute("aria-label",label);}
+ }
  function navigation(route,title,tabs,current,options={}){
   const o=typeof options==="boolean"?{allowed:options}:options;
   return '<div class="panel-heading faction-management-titlebar"><h1 id="topic-title" tabindex="-1" class="sr-only">'+esc(title)+'</h1><nav class="faction-management-nav" aria-label="'+esc(title)+' sections">'+tabs.map(([id,label])=>'<button type="button" data-workspace-route="'+esc(route)+'" data-workspace-tab="'+esc(id)+'" '+(id===current?'aria-current="page"':"")+'>'+esc(label)+'</button>').join("")+'</nav><div class="faction-management-actions">'+refreshButton(title,'data-workspace-refresh="'+esc(route)+'"',o)+'</div></div>';
@@ -39,7 +42,7 @@ const tornWorkspace=(()=>{
  }
  function sourceStatus(label,options){
   const r=observation(options);
-  return '<p class="fine-print workspace-source" data-source-state="'+r.state+'"><strong>'+esc(label)+':</strong> '+esc(r.label)+(options?.error?'<span class="workspace-source-detail"> · '+esc(options.error)+'</span>':"")+'</p>';
+  return '<p class="fine-print workspace-source" data-source-state="'+r.state+'"><strong>'+esc(label)+':</strong> '+esc(r.label)+(options?.connected!==false&&options?.error?'<span class="workspace-source-detail"> · '+esc(options.error)+'</span>':"")+'</p>';
  }
  function apiSource(label,key,maxAge){
   const s=tornGuideApi.state;
