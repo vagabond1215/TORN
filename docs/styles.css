@@ -3301,3 +3301,46 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
 
 /* Keep the existing Stats docking and calculator geometry. History is a separate panel. */
 @media(max-width:420px){#topic-view .tc-subbar .tc-subtab{flex:1 1 auto;padding:0 .45rem}}
+
+/* Guide activity workspaces: adapt to the content column, not the viewport.
+   The right rail and sidebar can leave a narrow workspace on a wide screen.
+   Keep these rules separate from faction management and settlement. */
+#topic-view > :is(.activity-workspace,.jobs-docked,.attacking-docked){container:guide-workspace / inline-size;min-width:0;max-width:100%}
+#topic-view > :is(.activity-workspace,.jobs-docked,.attacking-docked) > .faction-management-titlebar{flex-wrap:nowrap;min-width:0}
+#topic-view > :is(.activity-workspace,.jobs-docked,.attacking-docked) > .faction-management-titlebar > .faction-management-nav{flex:1 1 0;flex-wrap:wrap;min-width:0}
+#topic-view > :is(.activity-workspace,.jobs-docked,.attacking-docked) > .faction-management-titlebar > .faction-management-actions{flex:0 0 auto;align-self:stretch;align-items:flex-start}
+#topic-view > :is(.activity-workspace,.jobs-docked,.attacking-docked) :is([data-workspace-tab],[data-job-tab],[data-attack-tab]){min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;line-height:1.25}
+#topic-view > :is(.activity-workspace,.jobs-docked,.attacking-docked) :is(.activity-workspace-content,.jobs-content,.attacking-content){display:flex;flex-direction:column;align-items:stretch;gap:.5rem;min-width:0;padding-top:.5rem}
+#topic-view > :is(.activity-workspace,.jobs-docked,.attacking-docked) :is(.activity-workspace-content,.jobs-content,.attacking-content) > .panel{margin:0;max-width:100%}
+#topic-view > :is(.activity-workspace,.jobs-docked,.attacking-docked) .panel-content{min-width:0}
+#topic-view > :is(.activity-workspace,.jobs-docked,.attacking-docked) .panel-heading{min-width:0}
+#topic-view > :is(.activity-workspace,.jobs-docked,.attacking-docked) .panel-heading h2{min-width:0;overflow-wrap:anywhere}
+#topic-view > :is(.activity-workspace,.jobs-docked,.attacking-docked) :is(.workspace-metrics,.attack-metrics){align-items:start;gap:.45rem}
+#topic-view > :is(.activity-workspace,.jobs-docked,.attacking-docked) :is(.workspace-metrics,.attack-metrics)>div{padding:.5rem;overflow-wrap:anywhere}
+#topic-view > :is(.activity-workspace,.jobs-docked,.attacking-docked) :is(.workspace-table-wrap,.attack-table-wrap,.job-roster-wrap){min-width:0;max-width:100%;overflow-x:auto;overflow-y:visible}
+#topic-view > :is(.activity-workspace,.jobs-docked,.attacking-docked) :is(.workspace-table,.attack-table,.job-roster) td > *{max-width:100%}
+#topic-view > :is(.activity-workspace,.jobs-docked,.attacking-docked) :is(.attack-filters,.attack-target-form,.job-filters,.edu-filters) label{min-width:0;max-width:100%}
+#topic-view > :is(.activity-workspace,.jobs-docked,.attacking-docked) :is(.attack-filters,.attack-target-form,.job-filters,.edu-filters) :is(input,select){min-width:0;max-width:100%}
+@container guide-workspace (max-width:560px){
+ #topic-view > :is(.activity-workspace,.jobs-docked,.attacking-docked) :is([data-workspace-tab],[data-job-tab],[data-attack-tab]){flex:1 1 auto;min-height:var(--guide-bar-height);padding:.3rem .45rem;font-size:.76rem}
+ #topic-view > :is(.activity-workspace,.jobs-docked,.attacking-docked) .panel-content{padding:.6rem}
+ #topic-view > :is(.activity-workspace,.jobs-docked,.attacking-docked) .panel-heading:not(.faction-management-titlebar){padding:.45rem .6rem}
+ #topic-view > :is(.activity-workspace,.jobs-docked,.attacking-docked) :is(.attack-filters,.attack-target-form,.job-filters,.edu-filters) label{flex:1 1 min(100%,9rem);min-width:0}
+ #topic-view .activity-workspace .edu-filters label{flex-wrap:wrap}
+}
+@container guide-workspace (max-width:350px){
+ #topic-view > :is(.activity-workspace,.jobs-docked,.attacking-docked) :is([data-workspace-tab],[data-job-tab],[data-attack-tab]){flex:1 1 45%}
+ #topic-view > :is(.activity-workspace,.jobs-docked,.attacking-docked) :is(.attack-filters,.attack-target-form,.job-filters,.edu-filters) label{flex-basis:100%}
+}
+/* Stacked table rows keep native data and controls accessible. The Jobs
+   roster header remains visible as an independently wrapped sort toolbar. */
+@container (max-width:740px){
+ .job-roster thead{position:static;clip-path:none;width:auto;height:auto;overflow:visible;display:block}
+ .job-roster thead tr{display:flex;flex-wrap:wrap;gap:.25rem;padding:.25rem 0}
+ .job-roster thead th{display:block;border:0;padding:.15rem}
+ .job-roster th button{border:1px solid var(--border);border-radius:3px;padding:.25rem .4rem;min-height:28px}
+ .job-roster th[aria-sort] button{color:var(--accent-strong);border-color:var(--accent)}
+}
+@container (max-width:350px){
+ :is(.workspace-table,.attack-table,.job-roster) tbody tr{grid-template-columns:minmax(0,1fr)}
+}
