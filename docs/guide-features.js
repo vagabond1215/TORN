@@ -279,7 +279,7 @@ const tornGuideApi=(()=>{
     if(id==null||!key)return Promise.resolve(false);
     return cacheLock(()=>{
       if(!authMatches(readAuth(),id,key,lease))return false;
-      localStorage.removeItem(authKey);localStorage.removeItem(cacheKey(id));return true;
+      localStorage.removeItem(authKey);localStorage.removeItem(cacheKey(id));localStorage.removeItem(gearKey(id));return true;
     }).catch(()=>false);
   }
   async function save(){
@@ -312,11 +312,11 @@ const tornGuideApi=(()=>{
   }
   async function setRemember(on){
     if(!secret||!state.identity)return false;
-    const id=state.identity.id,key=secret,connection=epoch,lease=rememberLease,revision=++consentRevision;
+    const id=state.identity.id,key=secret,connection=epoch,lease=rememberLease,wasRemember=remember,revision=++consentRevision;
     const current=()=>epoch===connection&&consentRevision===revision&&state.identity?.id===id&&secret===key;
     if(!on){
-      remember=false;clearGear(id);state.cached=false;
-      const cleared=await clearSaved(id,key,lease);
+      remember=false;clearGear();state.cached=false;
+      const cleared=!wasRemember||await clearSaved(id,key,lease);
       if(current()){rememberLease=null;if(!cleared)rememberWarning("Saved session was already changed or could not be cleared.");announce();}
       return false;
     }
@@ -324,17 +324,21 @@ const tornGuideApi=(()=>{
       await cacheLock(()=>{
         if(!current())return;
         const prior=readAuth(),same=Number(prior?.identity?.id)===id&&prior?.key===key;
-        if(prior&&!same&&Number.isSafeInteger(Number(prior.identity?.id)))localStorage.removeItem(cacheKey(Number(prior.identity.id)));
+        if(prior&&!same&&Number.isSafeInteger(Number(prior.identity?.id))){const old=Number(prior.identity.id);localStorage.removeItem(cacheKey(old));localStorage.removeItem(gearKey(old));}
         rememberLease=same?authLease(prior):(typeof crypto!=="undefined"&&crypto.randomUUID?crypto.randomUUID():String(now())+":"+Math.random());
         const decision=localFaction();
         localStorage.setItem(authKey,JSON.stringify({version:2,key,identity:state.identity,session:rememberLease,factionAccess:same?prior.factionAccess??null:decision}));
         lastSavedFaction=JSON.stringify(decision);remember=true;
       });
-      if(current()&&remember){await save();if(current()&&remember)persistGear();}
+      if(current()&&remember){await save();if(current()&&remember)await persistGear();}
     }catch{if(current()){remember=false;rememberWarning("Browser storage unavailable; current data remains session-only.");}}
     if(current())announce();
     return current()&&remember;
   }
+  if(typeof window!=="undefined")window.addEventListener("storage",event=>{
+    if(!remember||event.key!==authKey&&event.key!==null)return;
+    try{if(!authMatches(readAuth(),state.identity?.id,secret,rememberLease)){remember=false;consentRevision++;rememberWarning("Remembered session changed in another tab. Current data remains session-only.");announce();}}catch{}
+  });
   function restore(){
     let record;
     try{record=JSON.parse(localStorage.getItem(authKey)||"null");}catch{return null;}
@@ -581,7 +585,9 @@ const tornGuideApi=(()=>{
   async function connect(raw,stay=false){
     const key=String(raw||"").trim();
     if(!/^[a-zA-Z0-9]{16}$/.test(key))throw Error("Enter a valid 16-character Torn API key.");
+    const startingEpoch=epoch;
     const basic=await request("user/basic",key);
+    if(epoch!==startingEpoch)throw Error("Connection changed while verifying account.");
     const profile=basic.profile;
     if(!profile||!Number.isInteger(profile.id)||!profile.name)throw Error("Torn returned an unexpected identity.");
     const oldId=state.identity?.id,oldKey=secret,oldLease=rememberLease,oldRemember=remember;
@@ -591,8 +597,12 @@ const tornGuideApi=(()=>{
     state.data={basic};state.inventory={};state.errors={};state.inventoryErrors={};
     state.fetchedAt={basic:now()};state.failedAt={};state.cachedSources={};state.sourceMeta={basic:{at:state.fetchedAt.basic,coverage:"fields"}};state.updated=now();
     state.cached=false;state.bridge=null;state.storageWarning=null;
+    const connection=epoch;
+    if(!same)clearGear();
     if(oldRemember&&(!same||!stay))await clearSaved(oldId,oldKey,oldLease);
+    if(connection!==epoch||secret!==key)throw Error("Connection changed.");
     if(stay)await setRemember(true);
+    if(connection!==epoch||secret!==key)throw Error("Connection changed.");
     schedule();announce();
     return state.identity;
   }
@@ -674,11 +684,20 @@ const tornGuideApi=(()=>{
     return id;
   }
   function persistGear(){
-    const id=gearAccount();if(!id||!remember)return;
-    try{localStorage.setItem(gearKey(id),JSON.stringify(gearStored));}catch{}
+    const id=gearAccount();if(!id||!remember)return Promise.resolve(false);
+    const key=secret,lease=rememberLease,connection=epoch,revision=consentRevision;
+    return cacheLock(()=>{
+      if(!remember||epoch!==connection||consentRevision!==revision||secret!==key||state.identity?.id!==id||!authMatches(readAuth(),id,key,lease))return false;
+      const prior=JSON.parse(localStorage.getItem(gearKey(id))||"{}");
+      if(!prior||typeof prior!=="object"||Array.isArray(prior))return false;
+      const merged={...prior};
+      for(const [path,record] of Object.entries(gearStored))if(!Number.isFinite(prior[path]?.at)||record.at>prior[path].at)merged[path]=record;
+      const keys=Object.keys(merged).filter(staticPath).sort((a,b)=>merged[a].at-merged[b].at);
+      while(keys.length>500)delete merged[keys.shift()];
+      localStorage.setItem(gearKey(id),JSON.stringify(merged));return true;
+    }).catch(()=>false);
   }
-  function clearGear(id){
-    if(id)try{localStorage.removeItem(gearKey(id));}catch{}
+  function clearGear(){
     gearOwner=null;gearStored={};gearCache.clear();gearAttempts.clear();
   }
   const staticPath=path=>/^torn\/[1-9]\d*\/itemdetails$/.test(path);
@@ -1394,7 +1413,9 @@ const tornGuideApi=(()=>{
     if(currentEpoch!==epoch||currentKey!==secret)return {failures,requested:jobs.length,discarded:true};
     if(succeeded){state.updated=now();state.cached=false;}
     if(!succeeded&&jobs.length)state.storageWarning="No requested Torn API selections updated; last data is retained.";
-    state.loading=false;await save();announce();
+    state.loading=false;await save();
+    if(currentEpoch!==epoch||currentKey!==secret)return {failures,requested:jobs.length,discarded:true};
+    announce();
     if(typeof renderRoute==="function" && location.hash!=="#profile" && route!=="timers" && route!=="railTimers")renderRoute();
     return {failures,requested:jobs.length+attackRequests+racingRequests,skipped:false};
   }
@@ -1507,9 +1528,9 @@ const tornGuideApi=(()=>{
   function loadNavigation(route){return refresh({route,navigation:true});}
   function loadInventory(cat,force=false){return refresh({route:"inventory",force,category:cat});}
   async function disconnect(){
-    const id=state.identity&&state.identity.id,key=secret,lease=rememberLease;
+    const id=state.identity&&state.identity.id,key=secret,lease=rememberLease,wasRemember=remember;
     epoch++;consentRevision++;idleAbort?.abort();secret=null;remember=false;rememberLease=null;foregroundBlockedUntil=0;stopTimer();discardQueued();
-    const clearing=clearSaved(id,key,lease);clearGear(id);
+    const clearing=wasRemember?clearSaved(id,key,lease):Promise.resolve(true);clearGear();
     state.identity=null;state.data={};state.inventory={};state.errors={};
     state.inventoryErrors={};state.fetchedAt={};state.failedAt={};state.cachedSources={};state.sourceMeta={};
     state.updated=null;state.bridge=null;state.loading=false;state.cached=false;
