@@ -1,6 +1,7 @@
 "use strict";
 const assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path");
-const source=fs.readFileSync(path.join(__dirname,"..","guide.js"),"utf8");
+// Source-order assertions must be independent of checkout line endings.
+const source=fs.readFileSync(path.join(__dirname,"..","guide.js"),"utf8").replace(/\r\n/g,"\n");
 const boot=source.indexOf("\nrenderDirectory();\nconst sidebarDisclosure");
 const declaration=source.indexOf("let factionRenderSnapshot=null;");
 assert.ok(boot>0&&declaration>=0&&declaration<boot,"Faction render state must be initialized before initial renderProfile/updateRefreshUI");

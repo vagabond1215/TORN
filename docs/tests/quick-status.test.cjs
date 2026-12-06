@@ -6,8 +6,11 @@ const clock={formatDuration:s=>s<=0?"Ready":String(Math.ceil(s)),utcTime:()=>0};
 const now=Date.UTC(2026,10,26,12),sec=x=>x/1000;
 const state={identity:{id:1},fetchedAt:{icons:now,travel:now,races:now,cooldowns:now},errors:{},data:{icons:{icons:{drug:{description:"Battle stats reduced by 3% due to addiction"}}},travel:{travel:{destination:"Switzerland",time_left:1800}},races:{races:[{status:"open",title:"Race",schedule:{start:sec(now+3600000)}}]},cooldowns:{cooldowns:{drug:3600,booster:0,medical:90}}}};
 const api={state,isConnected:()=>true,crimeVersion:()=>2},store={getItem:()=>null,setItem:()=>{}};
+// Render markup with the same deterministic clock as the model assertions.
+class FixtureDate extends Date{static now(){return now;}}
+const reference=new Function("localStorage",read("guide-reference.js")+"\nreturn tornGuideReference;")(store);
 const scheduler=new Function("tornGuideApi","localStorage",read("activity-scheduler.js")+"\nreturn tornActivityScheduler;")(api,store);
-const t=new Function("tornTctClock","tornGuideApi","tornActivityScheduler","tornRightRail","tornRoadmap","localStorage",read("tools-guide.js")+"\nreturn tornToolsGuide;")(clock,api,scheduler,{controls:()=>""},{activitiesOpen:()=>false},store);
+const t=new Function("tornTctClock","tornGuideApi","tornActivityScheduler","tornRightRail","tornRoadmap","localStorage","tornGuideReference","Date",read("tools-guide.js")+"\nreturn tornToolsGuide;")(clock,api,scheduler,{controls:()=>""},{activitiesOpen:()=>false},store,reference,FixtureDate);
 const health=scheduler.addictionSnapshot(now);assert.equal(health.penalty,3);
 let rows=t.quickStatusModel(state,health,now,now+60000),v=id=>rows.find(x=>x.id===id);
 assert.equal(rows.length,5);assert.equal(rows.map(x=>x.id).join(","),"activity,addiction,drug,booster,medical");

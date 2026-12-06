@@ -7,7 +7,9 @@ const s=storage(),first=d.createStore(s),second=d.createStore(s);
 assert.equal(first.get("a",true),true);first.set("a",false);assert.equal(second.get("a",true),false);
 second.set("b",true);assert.equal(first.get("b",false),true);assert.equal(first.get("a",true),false);
 first.set("choice","one");assert.equal(second.get("choice",""),"one");assert.equal(second.get("choice",false),false);
-s.setItem(d.storageKey,"{");assert.equal(first.get("a",true),true);
+// A malformed storage packet must not erase a previously observed valid preference.
+s.setItem(d.storageKey,"{");assert.equal(first.get("a",true),false);assert.equal(d.createStore(s).get("a",true),true);
+first.set("during-corruption",false);assert.equal(s.getItem(d.storageKey),"{");assert.equal(first.get("during-corruption",true),false);
 s.setItem(d.storageKey,JSON.stringify([["valid",false],["__proto__",true],["invalid",{}],["other",true]]));
 assert.equal(first.get("valid",true),false);assert.equal(first.get("invalid",false),false);
 const denied=d.createStore({getItem:()=>{throw Error("denied")},setItem:()=>{throw Error("denied")}});
