@@ -29,5 +29,15 @@ const tornWorkspace=(()=>{
   }
   return {get,patch};
  }
- return {navigation,preference,panel,esc};
+ // Read the latest record and apply only the caller's explicit edit. Invalid JSON or storage errors do not overwrite existing data.
+ function editStored(key,fallback,edit,storage=localStorage){
+  try{
+   const raw=storage.getItem(key);
+   const prior=raw===null?fallback:JSON.parse(raw);
+   const next=edit(prior);
+   storage.setItem(key,JSON.stringify(next));
+   return {ok:true,value:next};
+  }catch{return {ok:false};}
+ }
+ return {navigation,preference,panel,esc,editStored};
 })();
