@@ -11,15 +11,38 @@ const tornDurableLogView=(()=>{
   throw Error("Unknown archive source");
  }
  function create({api,openArchive=()=>tornLogArchive.open(),visible=()=>true,preview=tornLogExportPreview.prepareUnified}){
-  let session=null,operation=null,serial=0;
+  let session=null,operation=null,reviewed=null,serial=0;
   const current=l=>!!l&&l.isCurrent()===true&&l.isVerified()===true&&visible()===true;
-  function invalidate(){serial++;session=null;operation?.store?.abortPending();}
-  function lifecycle(){if(session&&!current(session.lease)||operation&&!current(operation.lease))invalidate();}
-  async function refresh(approved){
+  function invalidate(){serial++;session=null;reviewed=null;operation?.store?.abortPending();}
+  function lifecycle(){if(session&&!current(session.lease)||operation&&!current(operation.lease)||reviewed&&!current(reviewed.lease))invalidate();}
+  const copy=x=>JSON.parse(JSON.stringify(x));
+  // Inspect only metadata before an explicit approval. The returned review
+  // is detached; the internally retained review is bound to this lease.
+  async function inspect(){
+   lifecycle();
+   if(operation)return {status:"busy"};
+   const lease=api.idleLogSession();if(!current(lease))return {status:"verification-required"};
+   reviewed=null;
+   const token=++serial,op={lease,store:null};operation=op;
+   const guard=()=>token===serial&&current(lease);
+   try{
+    op.store=await openArchive();if(!guard())return {status:"cancelled"};
+    const review=await op.store.reviewSources(lease.playerId,guard);
+    if(!guard())return {status:"cancelled"};
+    if(review?.api?.playerId!==lease.playerId||review?.companion?.playerId!==lease.playerId)throw Error("Foreign archive review");
+    reviewed={lease,review:copy(review)};
+    return {status:"ready",review:copy(review)};
+   }catch{return {status:guard()?"storage-or-review-error":"cancelled"};}
+   finally{op.store?.close();if(operation===op)operation=null;}
+  }
+  async function refresh(approved,expected){
    lifecycle();
    if(approved!==true)return {status:"review-required"};
    if(operation)return {status:"busy"};
    const lease=api.idleLogSession();if(!current(lease))return {status:"verification-required"};
+   const selected=reviewed;
+   if(!selected||!current(selected.lease)||selected.lease.playerId!==lease.playerId||!equal(expected,selected.review))return {status:"review-required"};
+   reviewed=null;
    const token=++serial,op={lease,store:null};operation=op;
    const guard=()=>token===serial&&current(lease);
    // A failed refresh cannot publish partial rows or expose another owner.
@@ -28,7 +51,8 @@ const tornDurableLogView=(()=>{
     op.store=await openArchive();if(!guard())return {status:"cancelled"};
     const review=await op.store.reviewSources(lease.playerId,guard);
     if(!guard())return {status:"cancelled"};
-    const snapshot=await preview(op.store,lease.playerId,review,true,guard);
+    if(!equal(review,selected.review))return {status:"review-changed",retained:!!session&&current(session.lease)};
+    const snapshot=await preview(op.store,lease.playerId,selected.review,true,guard);
     if(!guard())return {status:"cancelled"};
     if(snapshot.playerId!==lease.playerId||snapshot.source!=="unified-log"||!equal(snapshot.review,review)||snapshot.evictionAllowed!==false)throw Error("Invalid durable preview");
     const rows=snapshot.chunks.flatMap(c=>c.records.map(project)).sort((a,b)=>b.at-a.at||a.source.localeCompare(b.source)||b.id.localeCompare(a.id));
@@ -57,7 +81,7 @@ const tornDurableLogView=(()=>{
    catch{return {status:guard()?"storage-error":"cancelled"};}
    finally{op.store?.close();if(operation===op)operation=null;}
   }
-  return Object.freeze({refresh,view,checkCurrent,lifecycle,close:invalidate});
+  return Object.freeze({inspect,refresh,view,checkCurrent,lifecycle,close:invalidate});
  }
  return Object.freeze({create,project});
 })();
