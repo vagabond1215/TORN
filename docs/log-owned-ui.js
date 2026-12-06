@@ -107,7 +107,7 @@ const tornLogOwnedUi=(()=>{
       filters.page=Object.hasOwn(patch,"page")&&Number.isSafeInteger(patch.page)?Math.max(0,patch.page):0;
       emit();
     }
-    return Object.freeze({action,tick,filter,lifecycle:()=>{lifecycle();emit();},snapshot});
+    return Object.freeze({action,tick,filter,leave:release,lifecycle:()=>{lifecycle();emit();},snapshot});
   }
   const names={acquire:"Acquire Log ownership",release:"Release this tab (stop locally)",select:"Retire session collector / select durable",inspectStart:"Review collection consent",inspectPurge:"Review API-only deletion",inspectLoad:"Review saved archive",inspectExport:"Review encrypted export",pause:"Pause account collection",confirm:"Confirm reviewed action",cancelReview:"Cancel review"};
   function mount(root,model){
@@ -145,7 +145,7 @@ const tornLogOwnedUi=(()=>{
     };
     const input=e=>{for(const key of ["query","date","source"])if(e.target===find("[data-owned-"+key+"]")){model.filter({[key]:e.target.value});render();}};
     root.addEventListener("click",click);root.addEventListener("input",input);root.addEventListener("change",input);render();
-    return Object.freeze({render,dispose:()=>{root.removeEventListener("click",click);root.removeEventListener("input",input);root.removeEventListener("change",input);}});
+    return Object.freeze({render,dispose:()=>{find("[data-owned-password]").value="";find("[data-owned-repeat]").value="";root.removeEventListener("click",click);root.removeEventListener("input",input);root.removeEventListener("change",input);}});
   }
   return Object.freeze({create,mount});
 })();

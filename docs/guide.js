@@ -238,6 +238,35 @@ function chapter(title, content) {
     <div class="panel-content">${content}</div></div>`;
 }
 
+// Durable Log rollout requires a separate reviewed code + manifest change.
+// Never read this gate from URL, storage, account preferences or a remote flag.
+const DURABLE_LOG_ENABLED=false;
+const logHost=typeof tornLogHost!=="undefined"?tornLogHost.create({
+  enabled:DURABLE_LOG_ENABLED,legacy:tornLogGuide,api:tornGuideApi,
+  visible:()=>document.visibilityState==="visible",
+  build:onChange=>{
+    const visible=()=>document.visibilityState==="visible",openArchive=()=>tornLogArchive.open();
+    const worker=tornLogOwnedWorker.create({api:tornGuideApi,legacy:tornLogGuide,openArchive,locks:navigator.locks,visible});
+    const viewer=tornDurableLogView.create({api:tornGuideApi,openArchive,visible,encode:tornLogFileCodec.encode});
+    const model=tornLogOwnedUi.create({worker,viewer,onChange,deliver:text=>{
+      const url=URL.createObjectURL(new Blob([text],{type:"application/json"})),link=document.createElement("a");
+      link.href=url;link.download="torn-log-"+new Date().toISOString().slice(0,10)+".tornlog";document.body.append(link);
+      try{link.click();}finally{link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
+    }});
+    return {model,mount:tornLogOwnedUi.mount};
+  }
+}):Object.freeze({
+  // Mixed cached assets must not re-enable legacy in an enabled build.
+  tick:()=>{if(!DURABLE_LOG_ENABLED)return tornLogGuide.tick();},
+  beforeRoute:()=>{},mount:()=>{},lifecycle:()=>{},pageHide:()=>{}
+});
+if(DURABLE_LOG_ENABLED){
+  window.addEventListener("torn-guide-sync",logHost.lifecycle);
+  document.addEventListener("visibilitychange",logHost.lifecycle);
+  window.addEventListener("pagehide",logHost.pageHide);
+  window.addEventListener("pageshow",logHost.lifecycle);
+}
+
 function renderTopic(route) {
   const topic = topics[route];
   const guest = '<p><a href="#profile">Open a local profile</a> to save progress in this browser.</p>';
@@ -246,7 +275,7 @@ function renderTopic(route) {
   if (route === "faction-management") {view.innerHTML=tornFactionManagement.render();tornFactionManagement.wire(view);return;}
   if (route === "checklist") { view.innerHTML = tornRoadmap.render(); tornRoadmap.wire(view); return; }
   if (route === "calendar") {view.innerHTML=tornCrimeGuide.renderCalendar();tornCrimeGuide.wireCalendar(view);return;}
-  if (route === "log") {view.innerHTML=tornLogGuide.render();tornLogGuide.wire(view);tornLogGuide.request();return;}
+  if (route === "log") {view.innerHTML=tornLogGuide.render();tornLogGuide.wire(view);tornLogGuide.request();logHost.mount(view);return;}
   if (route === "stats") { view.innerHTML = tornStatPlanner.render()+tornToolsGuide.contextLinks("stats"); tornStatPlanner.wire(view); return; }
   if (route === "racing") { view.innerHTML = tornRacingGuide.render()+tornToolsGuide.contextLinks("racing"); tornRacingGuide.wire(view); return; }
   if (route === "crime") { view.innerHTML = tornCrimeGuide.render()+tornToolsGuide.contextLinks("crime"); tornCrimeGuide.wireWorkspace(view); return; }
@@ -287,6 +316,7 @@ function renderRoute() {
   const hash = location.hash.slice(1);
   if(factionNavVisible!==!!tornGuideApi.factionAccess().snapshot)renderDirectory();
   const route = hash === "quickstart" ? "checklist" : hash === "dashboard" ? "home" : (Object.hasOwn(topics, hash) || hash === "profile" ? hash : "home");
+  logHost.beforeRoute(route);
   const isTopic = Object.hasOwn(topics, route);
   const navRoute = isTopic ? route : "home";
   tornGuideReference.setRoute(route);
@@ -498,7 +528,7 @@ byId("remember-active").addEventListener("change",async event=>{
 });
 window.addEventListener("torn-guide-sync",updateRefreshUI);
 window.addEventListener("torn-guide-sync",tornWarIntelligenceUi.tick);
-setInterval(()=>{syncFactionNavigation();tornGuideApi.autoFactionAccess();updateSyncCounter();updateHomeLiveBars();tornToolsGuide.tickStatus();tornRightRail.tick();tornMeritGuide.tick();tornRoadmap.tickOngoing();tornCrimeGuide.tickGrowth();tornActivityScheduler.tickTimeline();tornWarPayoutVerification.tick();tornFactionLog.tick();tornWarSettlementUi.tick();tornWarIntelligenceUi.tick();tornFactionLedger.tick();tornLogGuide.tick();updateInventoryAges();for(const el of document.querySelectorAll("[data-money-deadline]"))el.textContent=tornTctClock.formatDuration(Math.max(0,(Number(el.dataset.moneyDeadline)-Date.now())/1000));for(const el of document.querySelectorAll("[data-edu-deadline]"))el.textContent=tornTctClock.formatDuration((Number(el.dataset.eduDeadline)-Date.now())/1000);},1000); // local UI ticks; active Energy watcher independently rate-limits read-only API checks
+setInterval(()=>{syncFactionNavigation();tornGuideApi.autoFactionAccess();updateSyncCounter();updateHomeLiveBars();tornToolsGuide.tickStatus();tornRightRail.tick();tornMeritGuide.tick();tornRoadmap.tickOngoing();tornCrimeGuide.tickGrowth();tornActivityScheduler.tickTimeline();tornWarPayoutVerification.tick();tornFactionLog.tick();tornWarSettlementUi.tick();tornWarIntelligenceUi.tick();tornFactionLedger.tick();logHost.tick();updateInventoryAges();for(const el of document.querySelectorAll("[data-money-deadline]"))el.textContent=tornTctClock.formatDuration(Math.max(0,(Number(el.dataset.moneyDeadline)-Date.now())/1000));for(const el of document.querySelectorAll("[data-edu-deadline]"))el.textContent=tornTctClock.formatDuration((Number(el.dataset.eduDeadline)-Date.now())/1000);},1000); // local UI ticks; active Energy watcher independently rate-limits read-only API checks
 
 // The ellipsis is an unframed button; settings remain independent of API login.
 function syncSettingsControls(){
