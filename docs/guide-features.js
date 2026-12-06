@@ -1867,6 +1867,11 @@ function wireStocksPanel(view){
 }
 const inventoryExpanded=new Set();
 const inventoryTabs=new Map();
+const inventoryRefreshPending=new Map();
+const inventoryRefreshKey=cat=>JSON.stringify([inventoryOwner(),cat]);
+function inventoryRefreshState(cat){return inventoryRefreshPending.has(inventoryRefreshKey(cat));}
+function beginInventoryRefresh(cat){const key=inventoryRefreshKey(cat);if(inventoryRefreshPending.has(key))return null;const token={key,owner:inventoryOwner(),cat};inventoryRefreshPending.set(key,token);return token;}
+function finishInventoryRefresh(token){if(inventoryRefreshPending.get(token.key)!==token)return;inventoryRefreshPending.delete(token.key);if(token.owner!==inventoryOwner()||location.hash!=="#inventory")return;for(const button of document.querySelectorAll("[data-inventory-load]"))if(button.dataset.inventoryLoad===token.cat){button.disabled=false;button.setAttribute("aria-busy","false");const label=(Array.isArray(tornGuideApi.state.inventory[token.cat])?"Refresh ":"Load ")+token.cat;button.title=label;button.setAttribute("aria-label",label);}}
 function inventoryIdentity(item,category){
  const rawId=item.item_id??item.item?.id??item.id,uid=item.uid??item.unique_id;
  const id=/^\d+$/.test(String(rawId??""))&&Number.isSafeInteger(Number(rawId))&&Number(rawId)>0?String(Number(rawId)):null;
@@ -2345,14 +2350,15 @@ function packInventoryTiles(){
   }
   const visible=tiles.filter(tile=>!tile.hidden);
   if(!visible.length||grid.getBoundingClientRect().width<=0)return;
-  const gap=parseFloat(getComputedStyle(grid).columnGap)||12;
+  // Apply final column geometry before measuring intrinsic card heights.
+  grid.classList.add("inventory-masonry");
+  const measuredGap=parseFloat(getComputedStyle(grid).columnGap),gap=Number.isFinite(measuredGap)?measuredGap:12;
   const heights=visible.map(tile=>tile.getBoundingClientRect().height);
-  if(heights.some(h=>h<=0))return;
+  if(heights.some(h=>h<=0)){grid.classList.remove("inventory-masonry");for(const tile of tiles)tile.style.gridRowEnd="";return;}
   for(let i=0;i<visible.length;i++){
     const span="span "+inventoryMasonrySpan(heights[i],gap);
     if(visible[i].style.gridRowEnd!==span)visible[i].style.gridRowEnd=span;
   }
-  grid.classList.add("inventory-masonry");
 }
 function layoutInventoryTiles(view){
   const grid=view?.querySelector(":scope > .inventory-grid")??null;
@@ -2376,11 +2382,13 @@ function renderInventoryPage(){
   out+='<div class="inventory-grid">';
   for(const cat of tornGuideApi.inventoryTypes){
     const items=st.inventory[cat],stamp=Number(st.fetchedAt["inventory:"+cat])||0;
-    const error=st.inventoryErrors[cat];
-    out+='<section class="inventory-panel" data-inventory-category="'+safe(cat)+'" '+(inventoryFilter!=="All"&&inventoryFilter!==cat?'hidden':'')+'><div class="inventory-tile-head"><h3>'+safe(cat)+(items?' ('+items.length+')':'')+'</h3><span class="inventory-age" data-inventory-age="'+stamp+'" title="'+(stamp?'Updated '+safe(tornGuidePreferences.formatDate(stamp)):'Not loaded')+'">'+inventoryAge(stamp)+'</span><button type="button" class="inventory-refresh-icon" data-inventory-load="'+safe(cat)+'" aria-label="'+(items?'Refresh ':'Load ')+safe(cat)+'" title="'+(items?'Refresh category':'Load category')+'">'+inventoryRefreshIcon+'</button></div>';
-    if(error)out+='<p class="api-error">'+safe(error)+'</p>';
-    if(!items)out+='<p>Not requested yet.</p>';
-    else if(!items.length)out+='<p>Nothing held.</p>';
+    const error=st.inventoryErrors[cat],busy=inventoryRefreshState(cat),capped=!!error&&/capped at 2,500 items/i.test(String(error))&&!st.failedAt?.["inventory:"+cat],observed=Array.isArray(items);
+    const label=(busy?"Refreshing ":observed?"Refresh ":"Load ")+cat;
+    out+='<section class="inventory-panel" data-inventory-category="'+safe(cat)+'" '+(inventoryFilter!=="All"&&inventoryFilter!==cat?'hidden':'')+'><div class="inventory-tile-head"><h3>'+safe(cat)+(observed?' ('+items.length+')':'')+'</h3><span class="inventory-age" data-inventory-age="'+stamp+'" title="'+(stamp?'Updated '+safe(tornGuidePreferences.formatDate(stamp)):'Not loaded')+'">'+inventoryAge(stamp)+'</span><button type="button" class="inventory-refresh-icon" data-inventory-load="'+safe(cat)+'" aria-label="'+safe(label)+'" title="'+safe(label)+'" aria-busy="'+busy+'" '+(busy?"disabled":"")+'>'+inventoryRefreshIcon+'</button></div>';
+    if(error||st.cachedSources?.["inventory:"+cat])out+=tornWorkspace.sourceStatus(cat,{at:stamp,cached:!!st.cachedSources?.["inventory:"+cat],error:capped?null:error,maxAge:tornGuideApi.TTL?.["inventory:"+cat]??900000});
+    if(capped)out+='<p class="fine-print">'+safe(error)+' Partial list; item count is not a complete total.</p>';
+    if(!observed)out+='<p>'+(busy?"Loading category…":error?"Inventory unavailable. Refresh to retry.":"Not requested yet.")+'</p>';
+    else if(!items.length)out+='<p>'+(error&&!capped?"No items in the retained observation.":"Nothing held in the observed list.")+'</p>';
     else {const keys=inventoryRowKeys(items,cat);out+='<ul class="item-list inventory-detail-list">'+items.map((item,index)=>inventoryDetailRow(item,cat,index,keys[index])).join("")+'</ul>';}
     out+='</section>';
   }
