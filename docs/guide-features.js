@@ -2478,7 +2478,7 @@ function renderEducationPage(){
  loadEducationPreference();
  const m=educationModel(),reduction=educationReduction(m),name=m.current?.name??m.active?.name??(m.id!=null?"Course #"+m.id:"None active / not loaded");
  const p=educationWorkspace().get(),tab=p.tab,owner=tornGuideApi.state.identity?.id??"guest";if(owner!==educationNoticeOwner){educationNoticeOwner=owner;educationNotice="";}
- const head='<div class="activity-workspace">'+tornWorkspace.navigation("education","Education",educationTabs,tab,tornGuideApi.isConnected()&&!tornGuideApi.state.loading)+'<div class="activity-workspace-content">'+(educationNotice?'<p class="fine-print" role="status">'+safe(educationNotice)+'</p>':"");
+ const head='<div class="activity-workspace">'+tornWorkspace.navigation("education","Education",educationTabs,tab,{connected:tornGuideApi.isConnected(),busy:tornGuideApi.state.loading})+'<div class="activity-workspace-content">'+(educationNotice?'<p class="fine-print" role="status">'+safe(educationNotice)+'</p>':"");
  if(tab==="overview")return head+educationOverview(m,reduction)+'</div></div>';
  if(tab==="planner")return head+educationPlannerPage(m,reduction)+'</div></div>';
  if(tab==="completed")return head+educationCompletedPage(m)+'</div></div>';
@@ -2510,7 +2510,7 @@ function wireEducationPage(view){
   const b=e.target.closest('[data-workspace-route="education"],[data-workspace-refresh="education"],[data-edu-queue-add],[data-edu-move],[data-edu-remove],[data-edu-manual]');if(!b||b.disabled)return;
   const m=educationModel(),q=educationQueue(),manual=educationManual();
   if(b.dataset.workspaceTab&&educationTabs.some(x=>x[0]===b.dataset.workspaceTab)){educationWorkspace().patch({tab:b.dataset.workspaceTab});educationNotice="";rebuild();view.querySelector('[data-workspace-route="education"][data-workspace-tab="'+educationTab()+'"]')?.focus({preventScroll:true});if(tornGuideApi.isConnected())void tornGuideApi.loadPage("education").catch(()=>{});return;}
-  if(b.hasAttribute("data-workspace-refresh")){b.disabled=true;void tornGuideApi.loadPage("education",true).catch(()=>{}).finally(rebuild);return;}
+  if(b.hasAttribute("data-workspace-refresh")){tornWorkspace.beginRefresh(b);void tornGuideApi.loadPage("education",true).catch(()=>{}).finally(rebuild);return;}
   const id=b.dataset.eduQueueAdd??b.dataset.eduId??b.dataset.eduRemove??b.dataset.eduManual;
   if(!id)return;
   if(b.dataset.eduQueueAdd&&m.courses.some(c=>String(c.id)===id)&&!m.ids.has(id)&&String(m.id)!==id)educationUpdate(v=>({queue:tornEducationPlanner.normalized([...tornEducationPlanner.normalized(v.queue),id])}));
