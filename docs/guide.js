@@ -391,16 +391,18 @@ byId("profile-form").addEventListener("submit", async (event) => {
   } finally { button.disabled = false; }
 });
 
-function disconnectAccount() {
+async function disconnectAccount() {
   lastApiConnectionError="";
-  tornGuideApi.disconnect();
+  const clearing=tornGuideApi.disconnect();
   activeProfile = null; activePlayerName = "";
   write("active", null);
   byId("stay-logged-in").checked=false;
   renderProfile();
   renderRoute();
   updateRefreshUI();
-  byId("profile-feedback").textContent = "Disconnected. Saved API key and account cache cleared. Your notes and checklists remain saved locally.";
+  byId("profile-feedback").textContent = "Disconnected. Clearing this remembered session…";
+  const cleared=await clearing;
+  if(!tornGuideApi.isConnected())byId("profile-feedback").textContent=cleared?"Disconnected. This remembered session is cleared. Your notes and checklists remain saved locally.":"Disconnected. Saved session changed or could not be cleared; check browser storage if needed.";
 }
 byId("switch-profile").addEventListener("click", () => {
   disconnectAccount();
@@ -482,11 +484,15 @@ async function refreshAccount(){
 }
 for(const id of ["refresh-data","refresh-top"])
   byId(id).addEventListener("click",refreshAccount);
-byId("remember-active").addEventListener("change",event=>{
-  const actual=tornGuideApi.setRemember(event.target.checked);
-  event.target.checked=actual;
+byId("remember-active").addEventListener("change",async event=>{
+  const control=event.target,owner=tornGuideApi.state.identity?.id;
+  control.disabled=true;
+  const actual=await tornGuideApi.setRemember(control.checked);
+  control.disabled=false;
+  if(owner!==tornGuideApi.state.identity?.id)return;
+  control.checked=actual;
   byId("profile-feedback").textContent=actual
-    ? "Stay logged in enabled: this browser will keep your API key and cached account data."
+    ? ("Stay logged in enabled: this browser will keep your API key and cached account data."+ (tornGuideApi.state.storageWarning?" "+tornGuideApi.state.storageWarning:""))
     : (tornGuideApi.state.storageWarning || "Stay logged in disabled; stored API key and cached data cleared.");
   renderProfile();
 });
