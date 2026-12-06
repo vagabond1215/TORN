@@ -77,7 +77,7 @@ assert.equal(M.headCoverage({news:[{},{}],_metadata:{links:{next:"more"}}},[next
 assert.equal(M.headCoverage({news:[{},{}]},[first,next],1600000),null);
 
 const stable=M.transaction({source:"giveFunds",id:"tx1",at:1000,text:"Alice was given $100 by Officer"});
-assert.deepEqual(M.reviewEffect(stable,"Player withdrawal"),{memberDelta:-100,cashDelta:-100,factionDelta:0});
+assert.deepEqual(M.reviewEffect(stable,"Player withdrawal"),{memberDelta:-100,cashDelta:-100,factionDelta:0,memberDeltaSource:"reviewed withdrawal"});
 assert.deepEqual(M.reviewEffect(stable,"Fund withdrawal"),{memberDelta:0,cashDelta:-100,factionDelta:-100});
 assert.equal(M.reviewEffect(stable,"Other").factionDelta,null);
 assert.equal(M.reviewKey({...stable,source:"companion"}),null);
@@ -85,3 +85,5 @@ assert.equal(M.reviewKey({...stable,source:"companion",apiSource:"giveFunds"}),M
 assert.equal(oc.account,"General");assert.equal(oc.cashDelta,0);
 assert.equal(tx("Alice deposited $1000").cashDelta,1000);
 assert.equal(tx("Alice deposited $1000").memberDelta,1000);
+
+assert.equal(x.account,"General");assert.deepEqual(M.reviewOptions({...x,id:"war-credit",source:"giveFunds"}),["War payout"]);

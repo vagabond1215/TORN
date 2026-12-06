@@ -128,8 +128,8 @@ const tornFactionLedgerModel=(()=>{
   return [...rows.values()];
  }
  function saveReview(storage,s,record,manual,cash){
-  const q=reviewRecord(record),journal=readJournal(storage,s),prior=journal.reviews.find(x=>x.key===q.key);
-  if(prior){const exact=x=>JSON.stringify({...x,reviewedAt:0});if(exact(prior)===exact(q))return "reviewed";throw Error("Transaction already reviewed; correction requires reconciliation.");}
+  const q=reviewRecord(record),journal=readJournal(storage,s),prior=journal.reviews.find(x=>x.key===q.key||JSON.parse(x.key)[1]===JSON.parse(q.key)[1]&&x.at===q.at&&x.text===q.text);
+  if(prior){const exact=x=>JSON.stringify({...x,key:JSON.parse(x.key)[1],reviewedAt:0});if(exact(prior)===exact(q))return "reviewed";throw Error("Transaction already reviewed; correction requires reconciliation.");}
   if(journal.reviews.length>=2000)throw Error("Local review capacity reached.");
   const reviews=[...journal.reviews,q];
   const remaining=warAmounts(journal.receipts,reviews);

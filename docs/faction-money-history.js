@@ -12,7 +12,7 @@ const tornFactionMoneyHistory=(()=>{
     // Only explicit crime-share wording identifies an OC payout; bare adjustments
     // can be transfers, corrections or other management actions.
     const oc=sign===1&&/^their \d+(?:\.\d+)?% cut for their role as .+? in the faction['’]s .+? scenario(?:\s*\[view\])?\.?$/i.test(detail);
-    return {...row,kind:oc?"OC payout":"Balance adjustment",category:oc?"OC payout":/^war payout\.?$/i.test(detail)&&sign===1?"War payout":null,account:oc?"General":null,cashDelta:0,member:x[3],actor:x[1],amount,memberDelta:sign*amount,factionDelta:-sign*amount,before,after,detail};
+    return {...row,kind:oc?"OC payout":"Balance adjustment",category:oc?"OC payout":/^war payout\.?$/i.test(detail)&&sign===1?"War payout":null,account:oc||/^war payout\.?$/i.test(detail)&&sign===1?"General":null,cashDelta:0,member:x[3],actor:x[1],amount,memberDelta:sign*amount,factionDelta:-sign*amount,before,after,detail};
    }
   }
   x=t.match(/^(.+?) was given \$([\d,]+) by (.+?)[.!]?$/i);
@@ -71,6 +71,7 @@ const tornFactionMoneyHistory=(()=>{
  }
  function reviewOptions(row){
   if(!reviewKey(row)||!Number.isSafeInteger(row.amount)||row.amount<=0)return [];
+  if(row.category==="War payout")return ["War payout"];
   if(row.kind==="Balance adjustment")return row.memberDelta>0?["War payout","Fund withdrawal","Other"]:["Other"];
   if(row.kind==="Money given / withdrawal")return ["Player withdrawal","Fund withdrawal","Other"];
   return [];
@@ -78,7 +79,7 @@ const tornFactionMoneyHistory=(()=>{
  function reviewEffect(row,category){
   if(!reviewOptions(row).includes(category))throw Error("Category is not valid for this observation.");
   if(row.kind==="Balance adjustment")return {memberDelta:row.memberDelta,cashDelta:0,factionDelta:row.factionDelta};
-  if(category==="Player withdrawal")return {memberDelta:-row.amount,cashDelta:-row.amount,factionDelta:0};
+  if(category==="Player withdrawal")return {memberDelta:-row.amount,cashDelta:-row.amount,factionDelta:0,memberDeltaSource:"reviewed withdrawal"};
   // A cash payment alone cannot establish whether a member balance also changed.
   // Reviewer must explicitly identify an independent faction-funded withdrawal.
   return {memberDelta:category==="Fund withdrawal"?0:null,cashDelta:-row.amount,factionDelta:category==="Fund withdrawal"?-row.amount:null};

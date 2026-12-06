@@ -83,7 +83,7 @@ const tornFactionLedger=(()=>{
    const movement=(x.member?x.member+" · ":"")+x.kind;
    const hasChange=Number.isSafeInteger(x.memberDelta),hasCash=Number.isSafeInteger(x.cashDelta);
    const amount=hasChange?signed(x.memberDelta):hasCash?signed(x.cashDelta):money(x.amount);
-   const amountTip=hasChange?(x.memberDeltaSource?"Deposit amount; balance change derived from deposit rule.":"Confirmed member balance change."):hasCash?"Cash movement only; member balance effect not verified.": "Transaction direction not verified.";
+   const amountTip=hasChange?(x.memberDeltaSource==="reviewed withdrawal"?"Player balance effect attributed by local review; not independently reported.":x.memberDeltaSource?"Deposit amount; balance change derived from deposit rule.":"Confirmed member balance change."):hasCash?"Cash movement only; member balance effect not verified.": "Transaction direction not verified.";
    return '<article class="ledger-history-item" role="listitem"><time class="ledger-history-time" datetime="'+esc(iso)+'"><strong>'+esc(day)+'</strong><span>'+esc(time)+' TCT</span></time>'+
     '<div class="ledger-history-main"><div class="ledger-history-summary">'+cell("Player / type",movement,"ledger-history-movement")+cell("Amount",amount,"",amountTip)+cell("Total",x.displayAfterSource?money(x.displayAfter)+"*":money(x.after),"",x.displayAfterSource?"Derived from latest balance observed "+new Date(x.displayAfterAt).toISOString().slice(0,19).replace("T"," ")+" TCT; funds history checked through observation, no later known change.":x.after==null?"Ending balance not included in this record":"Confirmed balance after transaction")+'</div>'+
     '<div class="ledger-history-detail">'+esc(x.text)+'</div></div></article>';
@@ -96,10 +96,11 @@ const tornFactionLedger=(()=>{
  const H=()=>tornFactionMoneyHistory;
  function reviewRows(){const s=current();return s?M.readReviews(localStorage,s):[];}
  function uniqueReviewRow(key){const rows=transactionRows().filter(x=>H().reviewKey(x)===key);return rows.length===1?rows[0]:null;}
+ function sameReview(row,review){const key=H().reviewKey(row);return !!key&&(review.key===key||JSON.parse(review.key)[1]===JSON.parse(key)[1]&&review.at===row.at&&review.text===row.text);}
  function reviewMarkup(row,reviews){
-  const key=H().reviewKey(row),old=reviews.find(x=>x.key===key);if(old){return old.at===row.at&&old.text===row.text?esc(old.category+" · "+old.account+" · "+old.note):"Saved review conflicts with observation";}
+  const key=H().reviewKey(row),old=reviews.find(x=>sameReview(row,x));if(old){return old.at===row.at&&old.text===row.text?esc(old.category+" · "+old.account+" · "+old.note):"Saved review conflicts with observation";}
   const options=H().reviewOptions(row);if(!key||!options.length||!uniqueReviewRow(key))return esc(row.category?row.category+(row.account?" · "+row.account:""):"Unclassified");
-  return '<button type="button" data-ledger-review="'+esc(key)+'">Classify</button>';
+  return (row.category?esc(row.category+(row.account?" · "+row.account:""))+" ":"")+'<button type="button" data-ledger-review="'+esc(key)+'">Classify</button>';
  }
  function reviewPanel(){
   if(!reviewTarget)return "";
@@ -127,7 +128,7 @@ const tornFactionLedger=(()=>{
  }
  function transactions(){
   const all=transactionRows();let reviews=[],reviewError="";try{reviews=reviewRows();}catch(e){reviewError=String(e.message??e);}
-  const annotated=all.map(x=>{const q=reviews.find(r=>r.key===H().reviewKey(x)&&r.at===x.at&&r.text===x.text);if(!q)return x;try{return {...x,...H().reviewEffect(x,q.category),category:q.category,account:q.account};}catch{return x;}});
+  const annotated=all.map(x=>{const q=reviews.find(r=>sameReview(x,r)&&r.at===x.at&&r.text===x.text);if(!q)return x;try{return {...x,...H().reviewEffect(x,q.category),category:q.category,account:q.account};}catch{return x;}});
   const q=query.trim().toLowerCase();
   const observed=mode==="ledger"?annotated:tornFactionMoneyHistory.latestTotals(annotated,snapshot?.members??[],historyCoverage);
   const rows=observed.filter(x=>mode==="ledger"?x.factionDelta!==0:x.kind!=="OC income"&&(!q||x.text.toLowerCase().includes(q)));

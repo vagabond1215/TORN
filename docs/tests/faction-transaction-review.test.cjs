@@ -21,3 +21,5 @@ assert.throws(()=>M.saveReview(store,s,{...review,key:'["giveFunds","d"]',note:"
 assert.throws(()=>M.saveReview(store,s,{...review,key:'["giveFunds","d"]',category:"War payout"},[],800),/Invalid/);
 assert.throws(()=>M.saveReview(store,s,{...review,key:'["giveFunds","d"]'},[],null),/Complete/);
 console.log("Categorized reviews release named earmarks once; observed cash is never booked again.");
+
+assert.equal(M.saveReview(store,s,{...review,key:'["depositFunds","a"]'},[],800),"reviewed");assert.equal(M.readReviews(store,s).length,2);
