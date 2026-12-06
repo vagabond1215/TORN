@@ -89,7 +89,7 @@ const tornGuideApi=(()=>{
   const quarter=15*60*1000;
   // All Torn requests share these counters, including direct equipment/crime calls.
   let activeRequests=0,lastApiEnd=0,idleLastStart=0,idleAbort=null,idleVerifiedEpoch=-1,idleBlockedUntil=0;
-  let lastForegroundEnd=0;
+  let lastForegroundEnd=0,foregroundBlockedUntil=0;
   const idleEligible=(at,active,lastEnd,lastStart,busy,blocked=0)=>!busy&&active===0&&at>=blocked&&at-lastEnd>=15000&&at-lastStart>=60000;
   const authKey="torn-city-guide:api:v2:remember";
   const cachePrefix="torn-city-guide:api:v2:cache:";
@@ -171,7 +171,7 @@ const tornGuideApi=(()=>{
       !Number.isInteger(Number(ident.id))||!ident.name){
       clearSaved(ident&&ident.id);return null;
     }
-    secret=record.key;remember=true;epoch++;batchMode="unknown";
+    secret=record.key;remember=true;epoch++;batchMode="unknown";foregroundBlockedUntil=0;
     state.identity={id:Number(ident.id),name:String(ident.name),level:ident.level};
     state.data={};state.inventory={};state.errors={};state.inventoryErrors={};
     state.fetchedAt={};state.failedAt={};state.cachedSources={};state.updated=null;state.bridge=null;state.cached=false;
@@ -254,10 +254,21 @@ const tornGuideApi=(()=>{
       if(mode==="war"||mode==="faction"){localStorage.setItem("torn-city-guide:idle-log-at:"+owner,String(at));idleLastStart=at;}
     });}catch(e){if(mode==="war"||mode==="faction")throw Object.assign(Error(e.message??"Shared API budget unavailable."),{warWait:true});}
   }
+  // Rate responses stop new transport for the current connection, including
+  // manual refreshes. Existing idle-only backoff remains independent.
+  function rateDelay(error){
+    return error?.tornCode===14?24*hrs:[5,8,9].includes(error?.tornCode)||error?.httpStatus===429?10*mins:0;
+  }
+  function rateWait(until,at=now()){
+    if(until<=at)return null;
+    return Object.assign(Error("Torn API rate-limit backoff; retry after "+new Date(until).toISOString().slice(0,16).replace("T"," ")+" TCT."),{apiBackoff:true,retryAt:until});
+  }
   async function request(path,key,{idle=false,fastWar=false,factionPassive=false}={}){
     // Abort a background fetch immediately when an interactive request arrives.
     // Record attempts before transport, including requests which subsequently fail.
-    const owner=key===secret?state.identity?.id:null;
+    const scoped=key===secret,requestEpoch=epoch,owner=scoped?state.identity?.id:null;
+    const current=()=>scoped&&epoch===requestEpoch&&key===secret;
+    const blocked=current()?rateWait(foregroundBlockedUntil):null;if(blocked)throw blocked;
     if(!idle)idleAbort?.abort();
     const controller=new AbortController();
     if(idle)idleAbort=controller;
@@ -266,6 +277,8 @@ const tornGuideApi=(()=>{
     const timeout=setTimeout(()=>{timedOut=true;controller.abort();},15000);
     try{
       if(fastWar||factionPassive||Number.isSafeInteger(owner))await registerAttempt(owner,fastWar?"war":factionPassive?"faction":idle?"passive":"normal");
+      if(scoped&&!current())throw Error("Account changed before request.");
+      const wait=current()?rateWait(foregroundBlockedUntil):null;if(wait)throw wait;
       const response=await fetch("https://api.torn.com/v2/"+path,{
         method:"GET",headers:{Authorization:"ApiKey "+key,Accept:"application/json"},
         credentials:"omit",cache:"no-store",referrerPolicy:"no-referrer",signal:controller.signal
@@ -283,8 +296,11 @@ const tornGuideApi=(()=>{
       state.requests++;state.lastRequest=now();
       return payload;
     }catch(error){
-      if([5,8,9,14].includes(error.tornCode)||error.httpStatus===429)
-        idleBlockedUntil=Math.max(idleBlockedUntil,now()+(error.tornCode===14?24*hrs:10*mins));
+      const delay=rateDelay(error);
+      if(delay&&current()){
+        foregroundBlockedUntil=Math.max(foregroundBlockedUntil,now()+delay);
+        idleBlockedUntil=Math.max(idleBlockedUntil,foregroundBlockedUntil);
+      }
       if(error.name==="AbortError"){const failure=Error("Torn API request timed out");failure.interrupted=idle&&!timedOut&&controller.signal.aborted;throw failure;}
       if(error instanceof TypeError)throw Error("Cannot reach Torn API. Check network/CORS.");
       throw error;
@@ -357,7 +373,7 @@ const tornGuideApi=(()=>{
     const profile=basic.profile;
     if(!profile||!Number.isInteger(profile.id)||!profile.name)throw Error("Torn returned an unexpected identity.");
     if(remember)clearSaved(state.identity&&state.identity.id);
-    discardQueued();epoch++;secret=key;remember=Boolean(stay);state.loading=false;batchMode="unknown";idleVerifiedEpoch=epoch;idleBlockedUntil=0;
+    discardQueued();epoch++;secret=key;remember=Boolean(stay);state.loading=false;batchMode="unknown";idleVerifiedEpoch=epoch;idleBlockedUntil=0;foregroundBlockedUntil=0;
     state.identity={id:profile.id,name:profile.name,level:profile.level};
     state.data={basic};state.inventory={};state.errors={};state.inventoryErrors={};
     state.fetchedAt={basic:now()};state.failedAt={};state.cachedSources={};state.updated=now();
@@ -628,14 +644,14 @@ const tornGuideApi=(()=>{
   const crimeRetry=new Map();
   let crimeRefreshTask=null;
   function refreshCrimeProgress(){
-    if(!secret||document.visibilityState!=="visible"||!["home","crime"].includes(routeName())||routeName()==="crime"&&typeof tornCrimeGuide!=="undefined"&&!["overview","progress"].includes(tornCrimeGuide.currentTab()))return Promise.resolve(false);
+    if(!secret||rateWait(foregroundBlockedUntil)||document.visibilityState!=="visible"||!["home","crime"].includes(routeName())||routeName()==="crime"&&typeof tornCrimeGuide!=="undefined"&&!["overview","progress"].includes(tornCrimeGuide.currentTab()))return Promise.resolve(false);
     if(crimeRefreshTask)return crimeRefreshTask;
     const owner=epoch;
     if(crimeVersion()===1)return Promise.resolve(false);
     crimeRefreshTask=(async()=>{
       let changed=false;
       for(let id=1;id<=13;id++){
-        if(owner!==epoch||document.visibilityState!=="visible"||!["home","crime"].includes(routeName())||routeName()==="crime"&&typeof tornCrimeGuide!=="undefined"&&!["overview","progress"].includes(tornCrimeGuide.currentTab()))break;
+        if(owner!==epoch||rateWait(foregroundBlockedUntil)||document.visibilityState!=="visible"||!["home","crime"].includes(routeName())||routeName()==="crime"&&typeof tornCrimeGuide!=="undefined"&&!["overview","progress"].includes(tornCrimeGuide.currentTab()))break;
         const path="user/"+id+"/crimes",key=owner+":"+id;
         if(gearRead(path)||now()-(crimeRetry.get(key)||0)<15*mins)continue;
         try{const data=await gearRequest(path);if(data?.crimes){crimeVersionEpoch=owner;detectedCrimeVersion=2;}changed=true;crimeRetry.delete(key);}catch(error){crimeRetry.set(key,now());if(/(?:migrate|switch|upgrade).{0,50}crimes.{0,10}(?:2|v2)|crimes.{0,10}(?:2|v2).{0,50}(?:migrate|switch|upgrade)/i.test(String(error.message))){crimeVersionEpoch=owner;detectedCrimeVersion=1;changed=true;break;}}
@@ -693,7 +709,7 @@ const tornGuideApi=(()=>{
     const task=(async()=>{
       let changed=false,attempted=0;
       for(const uid of candidates){
-        if(epoch!==scanEpoch||routeName()!=="inventory"||!secret||attempted>=25)break;
+        if(epoch!==scanEpoch||routeName()!=="inventory"||!secret||rateWait(foregroundBlockedUntil)||attempted>=25)break;
         const path="torn/"+uid+"/itemdetails";
         if(gearRead(path))continue;
         gearAttempts.set(scanEpoch+":initial:"+uid,now());
@@ -1067,7 +1083,7 @@ const tornGuideApi=(()=>{
             ?job.names.filter(name=>Object.prototype.hasOwnProperty.call(value,responseField(name))&&value[responseField(name)]!==null&&validSelection(name,{[responseField(name)]:value[responseField(name)]},state.data[name])):[];
           // A rate-limit, temporary transport failure or server error is not
           // evidence that multi-selection is unsupported. Avoid fan-out.
-          if(requestError&&([5,8,9,14].includes(requestError.tornCode)||requestError.httpStatus===429||requestError.httpStatus>=500||!requestError.tornCode&&!requestError.httpStatus)){
+          if(requestError&&(requestError.apiBackoff||[5,8,9,14].includes(requestError.tornCode)||requestError.httpStatus===429||requestError.httpStatus>=500||!requestError.tornCode&&!requestError.httpStatus)){
             for(const name of job.names){state.failedAt[name]=now();state.errors[name]=error;failures++;}
             continue;
           }
@@ -1227,7 +1243,7 @@ const tornGuideApi=(()=>{
   function loadInventory(cat,force=false){return refresh({route:"inventory",force,category:cat});}
   function disconnect(){
     const id=state.identity&&state.identity.id;
-    epoch++;idleAbort?.abort();secret=null;remember=false;stopTimer();discardQueued();
+    epoch++;idleAbort?.abort();secret=null;remember=false;foregroundBlockedUntil=0;stopTimer();discardQueued();
     clearSaved(id);clearGear(id);
     state.identity=null;state.data={};state.inventory={};state.errors={};
     state.inventoryErrors={};state.fetchedAt={};state.failedAt={};state.cachedSources={};
