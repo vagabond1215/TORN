@@ -3,8 +3,47 @@
 const tornWorkspace=(()=>{
  const esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
  const panel=(title,body)=>'<section class="panel"><div class="panel-heading"><h2>'+esc(title)+'</h2></div><div class="panel-content">'+body+'</div></section>';
- function navigation(route,title,tabs,current,refresh=true){
-  return '<div class="panel-heading faction-management-titlebar"><h1 id="topic-title" tabindex="-1" class="sr-only">'+esc(title)+'</h1><nav class="faction-management-nav" aria-label="'+esc(title)+' sections">'+tabs.map(([id,label])=>'<button type="button" data-workspace-route="'+route+'" data-workspace-tab="'+esc(id)+'" '+(id===current?'aria-current="page"':"")+'>'+esc(label)+'</button>').join("")+'</nav><div class="faction-management-actions"><button type="button" class="nice-refresh-button faction-management-refresh" data-workspace-refresh="'+route+'" aria-label="Refresh '+esc(title)+' data" title="Refresh '+esc(title)+' data" '+(!refresh?"disabled":"")+'><svg class="refresh-symbol" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.6-4.6L3 9m0-6v6h6M4 13a8 8 0 0 0 14.6 4.6L21 15m0 6v-6h-6"/></svg></button></div></div>';
+ const refreshIcon='<svg class="refresh-symbol" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.6-4.6L3 9m0-6v6h6M4 13a8 8 0 0 0 14.6 4.6L21 15m0 6v-6h-6"/></svg>';
+ function refreshState(title,{connected=true,busy=false,allowed=true,localBusy=false}={}){
+  const refreshing=connected&&allowed&&(busy||localBusy);
+  return {disabled:!connected||!allowed||refreshing,busy:refreshing,label:!connected?"Connect Torn API to refresh "+title:!allowed?"No live refresh on this section":refreshing?"Refreshing "+title+" data":"Refresh "+title+" data"};
+ }
+ function refreshButton(title,attribute,options={}){
+  const r=refreshState(title,options);
+  return '<button type="button" class="nice-refresh-button faction-management-refresh" '+attribute+' data-guide-refresh-title="'+esc(title)+'" data-guide-refresh-allowed="'+(options.allowed!==false)+'" data-guide-refresh-local="'+Boolean(options.localBusy)+'" aria-label="'+esc(r.label)+'" title="'+esc(r.label)+'" aria-busy="'+r.busy+'" '+(r.disabled?'disabled':'')+'>'+refreshIcon+'</button>';
+ }
+ function syncRefreshButtons(root,connected,busy){
+  for(const el of root.querySelectorAll("[data-guide-refresh-title]")){
+   const r=refreshState(el.dataset.guideRefreshTitle,{connected,busy,allowed:el.dataset.guideRefreshAllowed==="true",localBusy:el.dataset.guideRefreshLocal==="true"});
+   el.disabled=r.disabled;el.title=r.label;el.setAttribute("aria-label",r.label);el.setAttribute("aria-busy",String(r.busy));
+  }
+ }
+ function beginRefresh(el){el.disabled=true;el.setAttribute("aria-busy","true");}
+ function navigation(route,title,tabs,current,options={}){
+  const o=typeof options==="boolean"?{allowed:options}:options;
+  return '<div class="panel-heading faction-management-titlebar"><h1 id="topic-title" tabindex="-1" class="sr-only">'+esc(title)+'</h1><nav class="faction-management-nav" aria-label="'+esc(title)+' sections">'+tabs.map(([id,label])=>'<button type="button" data-workspace-route="'+esc(route)+'" data-workspace-tab="'+esc(id)+'" '+(id===current?'aria-current="page"':"")+'>'+esc(label)+'</button>').join("")+'</nav><div class="faction-management-actions">'+refreshButton(title,'data-workspace-refresh="'+esc(route)+'"',o)+'</div></div>';
+ }
+ // An observation timestamp describes evidence, not a successful latest
+ // request or proof that the payload is complete. Never call unknown zero.
+ function observation({connected=true,at,error,cached=false,maxAge,now=Date.now()}={}){
+  const known=Number.isFinite(at)&&at>0&&at<=now;
+  const stale=known&&Number.isFinite(maxAge)&&maxAge>0&&now-at>=maxAge;
+  if(!connected)return {state:"disconnected",label:"Connect Torn API"};
+  const labels=[];
+  if(known)labels.push("Observed "+new Date(at).toISOString().slice(0,16).replace("T"," ")+" TCT");
+  else labels.push("Not yet observed");
+  if(known&&cached)labels.push("Restored cache");
+  if(stale)labels.push("Stale");
+  if(error)labels.push(known?"Refresh failed; previous observation retained":"Refresh failed; no observation available");
+  return {state:error?"error":!known?"unknown":stale?"stale":cached?"cached":"observed",label:labels.join(" · ")};
+ }
+ function sourceStatus(label,options){
+  const r=observation(options);
+  return '<p class="fine-print workspace-source" data-source-state="'+r.state+'"><strong>'+esc(label)+':</strong> '+esc(r.label)+(options?.error?'<span class="workspace-source-detail"> · '+esc(options.error)+'</span>':"")+'</p>';
+ }
+ function apiSource(label,key,maxAge){
+  const s=tornGuideApi.state;
+  return sourceStatus(label,{connected:tornGuideApi.isConnected(),at:s.fetchedAt?.[key],error:s.errors?.[key],cached:!!s.cachedSources?.[key],maxAge:maxAge??tornGuideApi.TTL?.[key]});
  }
  function preference(route,tabs,initial){
   let owner=null,value={},pending=[];
@@ -43,5 +82,5 @@ const tornWorkspace=(()=>{
    return {ok:true,value:next};
   }catch{return {ok:false};}
  }
- return {navigation,preference,panel,esc,editStored};
+ return {navigation,preference,panel,esc,editStored,refreshState,refreshButton,syncRefreshButtons,beginRefresh,observation,sourceStatus,apiSource};
 })();
