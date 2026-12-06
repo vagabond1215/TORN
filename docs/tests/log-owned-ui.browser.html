@@ -1,0 +1,27 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>TORN staged Log ownership acceptance (synthetic)</title>
+<h1>Staged Log ownership acceptance</h1>
+<p>Use two visible browser windows on the same origin and the same run URL. This fixture uses a disposable IndexedDB and namespaced Web Locks, no Torn credentials or requests. No automatic tick.</p>
+<p id="run"></p><p id="result" role="status"></p>
+<div id="controls"></div>
+<h2>Fixture actions</h2>
+<button id="step">Run one synthetic tick</button>
+<button id="hold">Hold next synthetic response</button>
+<button id="resume">Resolve held response</button>
+<button id="reconnect">Simulate same-account reconnect</button>
+<button id="check">Inspect actual saved metadata</button>
+<button id="cleanup">Delete this fixture database (close other window first)</button>
+<pre id="evidence"></pre>
+<script src="../log-records.js"></script>
+<script src="../log-coverage.js"></script>
+<script src="../log-archive.js"></script>
+<script src="../log-export-preview.js"></script>
+<script src="../log-durable-view.js"></script>
+<script src="../log-collector.js"></script>
+<script src="../log-session.js"></script>
+<script src="../log-worker-switch.js"></script>
+<script src="../log-ownership.js"></script>
+<script src="../log-owned-worker.js"></script>
+<script src="../log-owned-ui.js"></script>
+<script src="./log-owned-ui.browser.js"></script>

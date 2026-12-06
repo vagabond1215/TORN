@@ -41,7 +41,7 @@ const tornLogOwnedWorker=(()=>{
       return ownership.release();
     }
     return Object.freeze({
-      acquire,release,lifecycle,ownershipStatus:ownership.status,mode:selector.mode,
+      acquire,release,lifecycle,ownershipStatus:ownership.status,mode:selector.mode,active:durable.active,
       tick:now=>dispatch(g=>selector.tick(now,g)),
       selectDurable:approved=>dispatch(g=>selector.selectDurable(approved,g)),
       inspect:()=>dispatch(g=>selector.inspect(g)),
