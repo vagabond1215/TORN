@@ -245,6 +245,11 @@ const logHost=typeof tornLogHost!=="undefined"?tornLogHost.create({
   enabled:DURABLE_LOG_ENABLED,legacy:tornLogGuide,api:tornGuideApi,
   visible:()=>document.visibilityState==="visible",
   build:onChange=>{
+    // Resolve lazy dependencies at attachment so an incomplete cache cannot
+    // expose a usable-looking panel and fail only after a reviewed action.
+    const required=[tornLogArchive.open,tornLogRecords.decodePage,tornLogCoverage.task,
+      tornLogFileCodec.encode,tornLogGuide.manageApiWorker,tornLogGuide.retireApiWorker];
+    if(required.some(fn=>typeof fn!=="function"))throw Error("Incomplete durable Log assets");
     const visible=()=>document.visibilityState==="visible",openArchive=()=>tornLogArchive.open();
     const worker=tornLogOwnedWorker.create({api:tornGuideApi,legacy:tornLogGuide,openArchive,locks:navigator.locks,visible});
     const viewer=tornDurableLogView.create({api:tornGuideApi,openArchive,visible,encode:tornLogFileCodec.encode});
@@ -261,6 +266,7 @@ const logHost=typeof tornLogHost!=="undefined"?tornLogHost.create({
   beforeRoute:()=>{},mount:()=>{},lifecycle:()=>{},pageHide:()=>{}
 });
 if(DURABLE_LOG_ENABLED){
+  if(typeof tornLogHost==="undefined")void Promise.resolve(tornLogGuide.manageApiWorker?.()).catch(()=>{});
   window.addEventListener("torn-guide-sync",logHost.lifecycle);
   document.addEventListener("visibilitychange",logHost.lifecycle);
   window.addEventListener("pagehide",logHost.pageHide);

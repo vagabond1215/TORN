@@ -85,17 +85,26 @@
     viewerEpoch++;
     assert(viewer.view().rows.length===0,"viewer hides rows after epoch rotation");
     viewer.close();
-    // Simulate a reached bound with a synthetic checkpoint, not 20k real records.
+    // Simulate near-capacity counts with a seeded checkpoint and exercise
+    // both rejection paths against real rows and a real IDB transaction.
     a.close();b.close();a=b=null;
-    await new Promise((resolve,reject)=>{
-      const q=indexedDB.open(name,1);q.onerror=()=>reject(q.error);
-      q.onsuccess=()=>{const db=q.result,tx=db.transaction("sync","readwrite"),store=tx.objectStore("sync"),get=store.get(["1","api-log"]);
-        get.onsuccess=()=>store.put({...get.result,count:tornLogArchive.MAX_RECORDS});
-        tx.oncomplete=()=>{db.close();resolve();};tx.onabort=()=>{db.close();reject(tx.error);};};
-    });
-    a=await open();const capped=await a.begin(1,yes,now+240000);
-    assert((await a.commit(capped,page([row("g",now-1000)],"89"),yes,now+240000)).status==="limit","retention hold");
-    assert((await a.state(1,yes)).checkpoint.older==="90","limit does not advance");
+    for(const limits of [{count:tornLogArchive.MAX_RECORDS-sourceState.companion.count,bytes:sourceState.api.bytes},
+      {count:sourceState.api.count,bytes:tornLogArchive.MAX_BYTES-sourceState.companion.bytes}]){
+      await new Promise((resolve,reject)=>{
+        const q=indexedDB.open(name,1);q.onerror=()=>reject(q.error);
+        q.onsuccess=()=>{const db=q.result,tx=db.transaction("sync","readwrite"),store=tx.objectStore("sync"),get=store.get(["1","api-log"]);
+          get.onsuccess=()=>store.put({...get.result,...limits,blocked:null});
+          tx.oncomplete=()=>{db.close();resolve();};tx.onabort=()=>{db.close();reject(tx.error);};};
+      });
+      a=await open();const capped=await a.begin(1,yes,now+240000);
+      assert((await a.commit(capped,page([row("g",now-1000)],"89"),yes,now+240000)).status==="limit","shared retention hold");
+      const retained=await a.reviewSources(1,yes);
+      assert(retained.api.checkpoint.older==="90"&&retained.api.count===limits.count&&retained.api.bytes===limits.bytes,"limit does not advance checkpoint or counters");
+      assert(JSON.stringify(retained.companion)===JSON.stringify(sourceState.companion),"limit preserves Companion state");
+      assert((await a.readPage(1,yes)).records.map(r=>r.sourceId).join() === "e","limit preserves old rows and refuses the new row");
+      a.close();a=null;
+    }
+    a=await open();
     // Review is compared inside the same transaction as deletion. A
     // stale consent generation cannot authorize destruction of later data.
     b=await open();

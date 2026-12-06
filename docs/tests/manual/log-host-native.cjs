@@ -6,10 +6,12 @@ const {createServer}=require("node:http"),{readFile,mkdtemp,rm}=require("node:fs
 const {join}=require("node:path"),{tmpdir}=require("node:os");
 const {chromium}=require("playwright-core");
 const base=join(__dirname,"../.."),manifest=require("../log-host-manifest.json");
-const files=new Set(["tests/log-host.browser.html","tests/log-host-fixture-api.js","tests/log-host.browser.js",manifest.legacy,...manifest.orderedDependencies]);
+const archiveFixtures=["log-archive","log-collector"];
+const files=new Set(["tests/log-host.browser.html","tests/log-host-fixture-api.js","tests/log-host.browser.js",...archiveFixtures.flatMap(name=>[`tests/${name}.browser.html`,`tests/${name}.browser.js`]),manifest.legacy,...manifest.orderedDependencies]);
 const server=createServer(async(req,res)=>{
  try{
   const name=new URL(req.url,"http://localhost").pathname.slice(1);
+  if(name==="away"){res.writeHead(200,{"Content-Type":"text/html"}).end("<!doctype html><title>Disposable navigation</title>");return;}
   if(!files.has(name)){res.writeHead(404).end();return;}
   res.writeHead(200,{"Content-Type":name.endsWith(".html")?"text/html":"text/javascript","Cache-Control":"no-store"}).end(await readFile(join(base,name)));
  }catch{res.writeHead(500).end();}
@@ -23,7 +25,7 @@ async function main(){
  try{
   await new Promise((resolve,reject)=>{server.once("error",reject);server.listen(0,"127.0.0.1",resolve);});
   dir=await mkdtemp(join(tmpdir(),"torn-log-host-"));
-  browser=await chromium.launch({channel:"chrome",headless:true});
+  browser=await chromium.launch({channel:"chrome",headless:true,ignoreDefaultArgs:["--disable-back-forward-cache"]});
   context=await browser.newContext({acceptDownloads:true});
   // Reject all off-origin requests; fixture must never contact Torn.
   const origin="http://127.0.0.1:"+server.address().port;
@@ -102,8 +104,66 @@ async function main(){
   assert.equal((await call(b,"state")).ownership,"idle");assert.equal((await call(b,"tick")).status,"idle");
   assert.equal((await call(b,"stats")).calls.length,0);assert.equal((await call(b,"metadata")).companion.count,1);
   assert.equal((await call(a,"stats")).cancels,0);assert.equal((await call(b,"stats")).cancels,0);
+  // Real native DOM interactions over more than one archive page and two UTC days.
+  const midnight=Date.UTC(2025,0,2);
+  const rows=Array.from({length:51},(_,i)=>({at:midnight+i*1000,text:`Page fixture ${i}`}));
+  rows.push({at:midnight-1000,text:"Previous UTC day"});
+  assert.equal((await call(b,"seedCompanion",rows)).status,"committed");
+  await call(b,"verify");await action(b,"acquire");await action(b,"select");
+  await action(b,"inspectLoad");assert.equal((await action(b,"confirm")).status,"loaded");
+  await b.locator("[data-owned-source]").selectOption("companion");
+  assert.equal(await b.locator("[data-owned-rows] tr").count(),50);
+  await b.locator("[data-owned-next]").click();
+  assert.equal(await b.locator("[data-owned-page]").textContent(),"Page 2 / 2");
+  assert.equal(await b.locator("[data-owned-rows] tr").count(),3);
+  await b.locator("[data-owned-date]").fill("2025-01-02");
+  assert.equal(await b.locator("[data-owned-page]").textContent(),"Page 1 / 2");
+  await b.locator("[data-owned-query]").fill("Previous UTC");
+  assert.equal(await b.locator("[data-owned-rows] tr").count(),0);
+  await b.locator("[data-owned-date]").fill("2025-01-01");
+  assert.equal(await b.locator("[data-owned-rows] tr").count(),1);
+
+  await action(b,"inspectStart");assert.equal((await action(b,"confirm")).status,"ready");
+  assert.equal((await action(b,"pause")).status,"paused");
+  assert.equal((await call(b,"metadata")).api.consent,false);
+  assert.equal((await call(b,"tick")).status,"idle");
+  await action(b,"inspectStart");assert.equal((await action(b,"confirm")).status,"ready");
+  // Record browser-fired events across a real navigation and history traversal.
+  await b.addInitScript(()=>{
+    addEventListener("pageshow",e=>{window.fixtureRestored=e.persisted;});
+    addEventListener("pagehide",e=>{sessionStorage.setItem("fixture-pagehide",String(e.persisted));});
+  });
+  await b.evaluate(()=>{
+    window.fixtureDocumentMarker=true;
+    addEventListener("pageshow",e=>{window.fixtureRestored=e.persisted;});
+    addEventListener("pagehide",e=>{sessionStorage.setItem("fixture-pagehide",String(e.persisted));});
+    document.addEventListener("visibilitychange",()=>{
+      if(document.visibilityState==="hidden")sessionStorage.setItem("fixture-browser-hidden","observed");
+    });
+  });
+  await b.goto(origin+"/away");
+  assert.match(await b.evaluate(()=>sessionStorage.getItem("fixture-pagehide")),/^(true|false)$/);
+  assert.equal(await b.evaluate(()=>sessionStorage.getItem("fixture-browser-hidden")),"observed");
+  await b.goBack({waitUntil:"commit"});await wait(b,()=>!!window.logHostFixture&&typeof window.fixtureRestored==="boolean");
+  const restored=await b.evaluate(()=>({persisted:window.fixtureRestored,same:window.fixtureDocumentMarker===true}));
+  assert.equal(restored.persisted,restored.same);
+  await wait(b,()=>logHostFixture.state().ownership==="idle");
+  assert.equal((await call(b,"state")).active,false);
+  assert.equal((await call(b,"metadata")).api.consent,true);
+  assert.equal((await call(b,"tick")).status,"idle");
+  assert.equal((await call(b,"stats")).calls.filter(x=>!x.verifyOnly).length,0);
+  console.log(`Browser-fired pagehide/pageshow on history navigation: ${restored.persisted?"BFCache restored the same document":"new document (no BFCache restoration observed)"}.`);
+  for(const fixture of archiveFixtures){
+   const p=await context.newPage();p.on("pageerror",e=>errors.push(e.message));
+   try{
+    await p.goto(`${origin}/tests/${fixture}.browser.html`);
+    await wait(p,()=>!!document.getElementById("result")?.dataset.result);
+    const status=p.locator("#result");assert.equal(await status.getAttribute("data-result"),"pass",await status.textContent());
+    console.log(await status.textContent());
+   }finally{await p.close();}
+  }
   assert.deepEqual(errors,[]);
-  console.log("PASS: native synthetic host, two documents, actual Web Locks/IndexedDB/Web Crypto, DOM, encrypted download, route drain, reviewed purge and reload. Simulated pagehide/pageshow only; no authenticated API or full Guide acceptance.");
+  console.log("PASS: native synthetic host, Web Locks/IndexedDB/Web Crypto, archive filters, encrypted download, route drain, pause, reviewed purge and reload. No authenticated API.");
  }finally{
   for(const p of [a,b])if(p&&!p.isClosed())await p.evaluate(()=>window.logHostFixture?.cleanup()).catch(()=>{});
   await context?.close();await browser?.close();

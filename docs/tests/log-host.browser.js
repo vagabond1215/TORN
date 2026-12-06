@@ -32,7 +32,7 @@
    verify:host.verify,tick:async()=>host.tick(await T.advance()),
    hold:T.hold,held:T.held,resume:T.resume,reconnect:T.reconnect,stats:T.stats,
    metadata:()=>read(s=>s.reviewSources("1",()=>true)),
-   seedCompanion:()=>read(async s=>{const before=await s.reviewSources("1",()=>true),now=Date.now();return s.importCompanion(1,before,{version:1,playerId:1,capturedAt:now,rows:[{at:now,text:"Synthetic companion observation"}]},true,()=>true,{now});}),
+   seedCompanion:(rows)=>read(async s=>{const before=await s.reviewSources("1",()=>true),now=Date.now();return s.importCompanion(1,before,{version:1,playerId:1,capturedAt:now,rows:rows??[{at:now,text:"Synthetic companion observation"}]},true,()=>true,{now});}),
    decode:(pass)=>tornLogFileCodec.decode(encrypted,"1",pass,true,()=>true),
    decodeSaved:(text,pass)=>tornLogFileCodec.decode(text,"1",pass,true,()=>true),
    exactRows:()=>read(async s=>({api:(await s.readPage("1",()=>true)).records,companion:(await s.readCompanionPage("1",()=>true)).records})),

@@ -15,7 +15,7 @@ function run(){
  }
  assert.ok(html.indexOf("./log-host-fixture-api.js")<html.indexOf("../log-guide.js"));
  assert.ok(html.indexOf("./log-host.browser.js")>html.indexOf("../log-host.js"));
- for(const p of ["tests/log-host-fixture-api.js","tests/log-host.browser.js","tests/manual/log-host-native.cjs"])new Function(read(p));
+ for(const p of ["tests/log-host-fixture-api.js","tests/log-host.browser.js","tests/manual/log-host-native.cjs","tests/manual/log-guide-native.cjs"])new Function(read(p));
  assert.ok(read("tests/manual/log-host-native.cjs").includes('await readFile(savedPath,"utf8")'));
  assert.ok(read("tests/manual/log-host-native.cjs").includes('call(a,"exactRows")'));
  assert.ok(read("tests/log-host.browser.js").includes("decodeSaved:"));

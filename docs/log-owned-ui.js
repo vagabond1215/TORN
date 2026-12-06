@@ -88,8 +88,11 @@ const tornLogOwnedUi=(()=>{
     }
     async function tick(now){
       lifecycle();
+      // A revoked lock can finish draining after the lifecycle event and
+      // after the old operation emits. Refresh the controls once it settles.
+      if(!owned()){emit();return {status:"idle"};}
       // Reviews are snapshots; don't change their archive with our own tick.
-      if(pending||releasing||review||!owned())return {status:"idle"};
+      if(pending||releasing||review)return {status:"idle"};
       const token=serial,op={action:"tick"};pending=op;
       try{
         const r=await worker.tick(now);

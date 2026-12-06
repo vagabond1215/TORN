@@ -33,7 +33,7 @@ let a=mod.newArchive();
 let t=mod.nextApiTask(a,now);assert.equal(t.kind,"head");
 a=mod.applyApiPage(a,t,decode([row("a"),row("b")],"1234567890123456789"),now);
 assert.equal(a.rows.length,2);assert.equal(a.older,"1234567890123456789");
-assert.ok(a.rows[0].text.includes("quantity: 1"));assert.ok(!JSON.stringify(a).includes("not retained"));
+assert.equal(a.rows[0].text,"Used item (Quantity: 1)");assert.ok(!JSON.stringify(a).includes("not retained"));
 t=mod.nextApiTask(a,now+60000);assert.equal(t.kind,"older");
 a=mod.applyApiPage(a,t,decode([row("b"),row("c",now-1000)],"1234567890123456788"),now+60000);
 assert.equal(a.rows.length,3);
