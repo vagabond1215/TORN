@@ -11,6 +11,7 @@ const tornRacingModel=(()=>{
   if(!id(owner)||!Number.isSafeInteger(at)||at<=0||!kinds.includes(kind))throw Error("Invalid racing observation.");
   const key={races:"races",garage:"enlistedcars",records:"racingrecords",upgrades:"carupgrades",tracks:"tracks"}[kind],raw=p?.[key];
   if(!Array.isArray(raw)||kind==="races"&&raw.length>100)throw Error("Unexpected racing "+key+" response.");
+  if(kind!=="races"&&p._metadata?.links?.next)throw Error("Racing "+key+" response is incomplete; previous observation retained.");
   const seen=new Set(),rows=raw.map(x=>{
    const k=kind==="records"?x?.track?.id:x?.id;
    if(!id(k)||seen.has(k))throw Error("Invalid or duplicate racing record.");
