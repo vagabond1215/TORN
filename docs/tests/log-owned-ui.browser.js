@@ -1,5 +1,11 @@
 "use strict";
-(()=>{
+// Stable synthetic row shape and head overlap across independent windows.
+function ownedFixturePage(id,now,head){
+ const row=(id,at)=>({id,timestamp:Math.floor(at/1000),details:{id:123,category:"Fixture",title:"Synthetic event"},data:{quantity:1},params:{}});
+ return {log:[row(id,now),...(head?[row(head.id,head.at)]:[])],_metadata:{links:{prev:null,next:null}}};
+}
+if(typeof module!=="undefined"&&module.exports)module.exports=ownedFixturePage;
+if(typeof document!=="undefined")(()=>{
  const $=id=>document.getElementById(id),result=$("result"),evidence=$("evidence");
  const url=new URL(location.href);let run=url.searchParams.get("run");
  if(!run){run=crypto.randomUUID();url.searchParams.set("run",run);history.replaceState(null,"",url);}
@@ -20,8 +26,7 @@
    requests++;note("Synthetic request",{requests,c});
    if(hold){pending=hold;hold=null;note("Response held",true);await pending.promise;pending=null;}
    if(!g.isCurrent())return {status:"changed"};
-   const row={id:tab+":"+requests,timestamp:Math.floor(time/1000),details:{id:123,category:"Fixture",title:"Synthetic event"},data:{quantity:1}};
-   return {status:"ok",payload:{log:[row],_metadata:{links:{prev:null,next:null}}}};
+   let store;try{store=await openArchive();const s=await store.state("1",g.isCurrent);if(!g.isCurrent())return {status:"changed"};return {status:"ok",payload:ownedFixturePage(tab+":"+requests,time,s.checkpoint.head)};}finally{store?.close();}
  }};
  // Legacy adapter is synthetic here; real legacy adapter is tested by
  // log-owned-worker.test.cjs. It never sends a request in this fixture.
@@ -32,7 +37,7 @@
  panel=tornLogOwnedUi.mount($("controls"),model);
  const observe=()=>model.lifecycle();
  document.addEventListener("visibilitychange",observe);window.addEventListener("pagehide",()=>{void worker.release();});
- $("step").onclick=async()=>{time+=600000;const p=model.tick(time);panel.render();note("Tick",await p);panel.render();};
+ $("step").onclick=async()=>{let store;try{store=await openArchive();const s=await store.state("1",()=>true);time=Math.max(time,s.checkpoint.lastPageAt??0)+600000;}catch(e){note("Fixture clock error",e.message);return;}finally{store?.close();}const p=model.tick(time);panel.render();note("Tick",await p);panel.render();};
  $("hold").onclick=()=>{if(hold||pending)return;let resolve;const promise=new Promise(r=>resolve=r);hold={promise,resolve};note("Next response will be held",true);};
  $("resume").onclick=()=>{pending?.resolve();hold?.resolve();hold=null;};
  $("reconnect").onclick=()=>{epoch++;observe();note("Connection epoch",epoch);};
