@@ -79,7 +79,7 @@ const tornRacingGuide=(()=>{
     const v=viewData(),r=v?.record;
     if(!v)return '<p class="fine-print">Connect your Torn API key to load personal racing observations. The progression and track guides are available offline.</p>';
     if(!v.hydrated)return '<p class="fine-print">Restoring retained racing observations…</p>';
-    return kinds.map(k=>tornWorkspace.sourceStatus(({races:"Race history",garage:"Garage",records:"Lap records",upgrades:"Upgrade catalog",tracks:"Track catalog"})[k]??k,{at:(k==="races"?r?.head:r?.[k])?.at,error:v.errors?.[k],maxAge:({races:300000,garage:900000,records:21600000,upgrades:604800000,tracks:604800000})[k]})).join("")+(v.storageError?'<p class="fine-print">Browser archive unavailable; latest data may only be in this session.</p>':"");
+    return kinds.map(k=>tornWorkspace.sourceStatus(({races:"Race history",garage:"Garage",records:"Lap records",upgrades:"Upgrade catalog",tracks:"Track catalog"})[k]??k,{at:(k==="races"?r?.head:r?.[k])?.at,error:v.errors?.[k],coverage:k==="races"?"bounded":"unknown",maxAge:({races:300000,garage:900000,records:21600000,upgrades:604800000,tracks:604800000})[k]})).join("")+(kinds.includes("races")?tornWorkspace.archiveCoverage({headAt:r?.head?.at,more:r?.head?.more,done:r?.older?.done,blocked:r?.older?.blocked,count:r?.rows.length??0}):"")+(v.storageError?'<p class="fine-print">Browser archive unavailable; latest data may only be in this session.</p>':"");
   }
   const trackName=(id,r)=>r?.tracks?.rows.find(x=>x.id===id)?.name??r?.records?.rows.find(x=>x.id===id)?.name??("Track #"+id);
   function overview(){
