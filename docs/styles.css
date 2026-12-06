@@ -3358,3 +3358,11 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
 @container guide-stat-cards (max-width:419px){
  #topic-view .tc-four{grid-template-columns:minmax(0,1fr)}
 }
+/* Guide observation states use readable text as the primary signal.
+   Scope to shared status markup; no faction or settlement style changes. */
+#topic-view .workspace-source{margin:.35rem 0 0;font-size:.76rem;line-height:1.45;overflow-wrap:anywhere}
+#topic-view .workspace-source strong{font-weight:650;color:var(--text)}
+#topic-view .workspace-source[data-source-state="error"]{border-inline-start:2px solid var(--border);padding-inline-start:.45rem}
+#topic-view .workspace-source[data-source-state="stale"],#topic-view .workspace-source[data-source-state="cached"]{border-inline-start:2px dotted var(--border);padding-inline-start:.45rem}
+#topic-view .workspace-source-detail{color:var(--muted)}
+#topic-view [data-guide-refresh-title][aria-busy="true"]{cursor:progress}
