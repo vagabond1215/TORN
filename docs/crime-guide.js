@@ -48,10 +48,63 @@ const tornCrimeGuide = (() => {
     const val=row?.skill??row?.level??row?.value??(typeof direct==="object"?direct?.skill??direct?.level:direct);
     return val!=null&&Number.isFinite(Number(val))?Number(val):null;
   }
+  // A reference category is a loading hint, not evidence of absence.
+  // All observed categories participate in the positive ownership check.
+  function crimeInventoryEvidence(name){
+    const st=tornGuideApi.state,raw=payload("itemCatalog","items"),target=normalize(name);
+    const catalog=Array.isArray(raw)?raw:Object.entries(raw||{}).map(([id,x])=>({...x,id:x?.id??id}));
+    const candidates=catalog.filter(x=>target&&normalize(x?.name)===target);
+    const item=candidates.length===1?candidates[0]:null;
+    const id=v=>/^\\d+$/.test(String(v??""))&&Number.isSafeInteger(Number(v))&&Number(v)>0?Number(v):null;
+    const itemId=id(item?.id);
+    const match=x=>{
+      const name=normalize(x?.name??x?.item?.name);
+      if(name)return name===target;
+      return itemId!==null&&id(x?.item_id??x?.item?.id??x?.id)===itemId;
+    };
+    const canonical=cat=>tornGuideApi.inventoryTypes?.find(x=>normalize(x)===normalize(cat))??null;
+    const category=canonical(item?.type)||canonical(item?.category);
+    const info=cat=>tornGuideApi.sourceInfo?.("inventory:"+cat)??{error:st.inventoryErrors?.[cat],coverage:"unknown",cached:!!st.cachedSources?.["inventory:"+cat]};
+    let retained=null,uncertain=false;
+    for(const [cat,rows] of Object.entries(st.inventory??{})){
+      if(!Array.isArray(rows))continue;
+      const source=info(cat);
+      for(const row of rows){
+        if(!match(row))continue;
+        const qty=row.amount??row.quantity;
+        const count=qty==null||qty===""?null:Number(qty);
+        if(!Number.isSafeInteger(count)||count<0){uncertain=true;continue;}
+        if(count===0)continue;
+        const result={status:"owned",category:cat,retained:!!(source.error||source.cached),partial:source.coverage==="partial"};
+        if(!result.retained)return result;
+        retained=result;
+      }
+    }
+    if(retained)return retained;
+    // Only a complete observed catalog category can establish absence.
+    // Old, partial, failed or unavailable observations cannot establish it.
+    const source=category?info(category):null;
+    return {status:!uncertain&&category&&Array.isArray(st.inventory?.[category])&&source?.coverage==="page-end"&&!source.error&&!source.cached?"missing":"unknown",category,retained:false,partial:false};
+  }
   function inventoryStatus(name,cat){
-    const inventory=tornGuideApi.state.inventory[cat];
-    if(!Array.isArray(inventory)||tornGuideApi.state.inventoryErrors[cat])return null;
-    return inventory.some(x=>normalize(x.name??x.item?.name)===normalize(name)&&Number(x.amount??x.quantity??1)>0);
+    const evidence=crimeInventoryEvidence(name);
+    return evidence.status==="owned"&&!evidence.retained?true:evidence.status==="missing"?false:null;
+  }
+  function inventoryOwnershipLabel(evidence){
+    return evidence.status==="owned"?(evidence.retained?"Owned (last observed)":"Owned"):evidence.status==="missing"?"Not owned":"Unknown";
+  }
+  function planningInventoryCategories(){
+    const raw=payload("itemCatalog","items"),catalog=Array.isArray(raw)?raw:Object.values(raw||{});
+    const categories=new Set(["Tool","Enhancer","Material","Other"]);
+    for(const ref of reference)for(const [name,hint] of equipment(ref)){
+      const item=catalog.find(x=>normalize(x?.name)===normalize(name));
+      const cat=tornGuideApi.inventoryTypes.find(x=>[item?.type,item?.category,hint].some(v=>normalize(v)===normalize(x)));
+      if(cat)categories.add(cat);
+      for(const value of [item?.type,item?.category]){
+        const actual=tornGuideApi.inventoryTypes.find(x=>normalize(x)===normalize(value));if(actual)categories.add(actual);
+      }
+    }
+    return [...categories];
   }
   function market(name){
     const raw=payload("itemCatalog","items");
@@ -78,8 +131,8 @@ const tornCrimeGuide = (() => {
       reference.map(ref=>{
         const [name,,uniques,activities]=ref,cs=skill(name);
         return '<details class="crime-reference" data-collapse-key="crime-reference:'+esc(name)+'"><summary><strong>'+esc(name)+'</strong><small>'+(cs===null?"CS unavailable":"CS "+number(cs))+' · '+uniques+' documented uniques</small></summary><div class="crime-reference-body"><h3>Tools &amp; enhancers</h3><ul class="crime-equipment">'+equipment(ref).map(([item,cat,reason,min])=>{
-          const owned=inventoryStatus(item,cat),price=market(item);
-          return '<li><strong>'+esc(item)+'</strong><span>'+esc(reason)+'</span><small>'+(owned===null?"Inventory unknown":owned?"Owned":"Not owned")+(price===null?"":" · $"+number(price))+'</small></li>';
+          const owned=crimeInventoryEvidence(item),price=market(item);
+          return '<li><strong>'+esc(item)+'</strong><span>'+esc(reason)+'</span><small>'+esc(inventoryOwnershipLabel(owned))+(price===null?"":" · $"+number(price))+'</small></li>';
         }).join("")+'</ul><h3>Activities &amp; unlocks</h3><div class="crime-table-scroll"><table class="crime-table"><thead><tr><th>Activity / requirement</th><th>Average net $/N</th></tr></thead><tbody>'+activities.map(x=>'<tr><td>'+esc(x)+'</td><td>—</td></tr>').join("")+'</tbody></table></div>'+
         (name==="Graffiti"?'<h3>Paint color preferences</h3><p class="fine-print">Any color works. Community observations suggest the following colors; not guaranteed bonuses. Each attempt costs 3 nerve.</p><div class="crime-table-scroll"><table class="crime-table"><thead><tr><th>Area</th><th>Unlock</th><th>Cash</th><th>Reputation</th></tr></thead><tbody>'+paint.map(row=>'<tr>'+row.map(x=>'<td>'+esc(x)+'</td>').join("")+'</tr>').join("")+'</tbody></table></div><p>Reputation thresholds: 25 / 50 / 100 / 250 / 500 tags. At CS 70 and 5 stars in an eligible area, find the crew invitation unique. Reputation decays.</p><p>Notable unique tools: Ladder (West Side CS 15), Wire Cutters (North Side CS 25), Paint Mask (East Side CS 35). <a href="https://www.torn.com/forums.php?p=threads&t=16344567" target="_blank" rel="noopener noreferrer">Color research and unique tables</a></p>':"")+
         '<p class="fine-print"><a href="'+wiki(name)+'" target="_blank" rel="noopener noreferrer">Full unique outcomes and requirements</a> · <a href="'+index+'" target="_blank" rel="noopener noreferrer">Community profitability index</a></p></div></details>';
@@ -343,14 +396,8 @@ const tornCrimeGuide = (() => {
   const burglaryTargets=[["Residential",0,[["Beach Hut",1,"Jemmy","Cash"],["Bungalow",1,"Window Breaker","Soap on a Rope, Xanax, Vitamins, Toothbrush",["Soap on a Rope","Xanax","Vitamins","Toothbrush"]],["Mobile Home",1,"Rope","Claymore Mine, Luger, WWII Helmet",["Claymore Mine","Luger","WWII Helmet"]],["Tool Shed",1,"Lockpicks","Flashlight",["Flashlight"]],["Cottage","3?","Window Breaker","Jacket, Lawyer Business Card",["Jacket","Lawyer Business Card"]],["Apartment",14,"Credit Card","Personal Computer, High-Speed Drive, Blank DVDs",["Personal Computer","High-Speed Drive","Blank DVDs"]],["Suburban Home",22,"Window Breaker","Lottery Voucher",["Lottery Voucher"]],["Secluded Cabin",30,"Jemmy","Pack of Cuban Cigars, Windproof Lighter, Cigar Cutter",["Pack of Cuban Cigars","Windproof Lighter","Cigar Cutter"]],["Farmhouse",38,"Window Breaker","Turkey Baster, Bull Semen",["Turkey Baster","Bull Semen"]],["Lake House",46,"Jemmy","Box of Medical Supplies ×2",["Box of Medical Supplies"]],["Luxury Villa","69?","Window Breaker","Persian Rug",["Persian Rug"]],["Manor House",100,"Lockpicks","Chandelier",["Chandelier"]]]],["Commercial",1,[["Funeral Parlor",25,"Lockpicks","Empty Blood Bag, Bone Saw, Bone, Cassock",["Empty Blood Bag","Bone Saw","Bone","Cassock"]],["Market",25,"Jemmy","Fanny Pack",["Fanny Pack"]],["Postal Office",25,"Credit Card","Stamp Collection",["Stamp Collection"]],["Self-Storage Facility",25,"Skeleton Key","Opium ×4",["Opium"]],["Cleaning Agency","29?","Jemmy","Tumble Dryer",["Tumble Dryer"]],["Barbershop","35?","Lockpicks","Cut-Throat Razor",["Cut-Throat Razor"]],["Liquor Store","43?","Skeleton Key","Six Pack of Alcohol",["Six Pack of Alcohol"]],["Dentists Office","47?","Credit Card","Latex Gloves, Gold Tooth ×6",["Latex Gloves","Gold Tooth"]],["Chiropractors","56?","Window Breaker","Xanax ×3",["Xanax"]],["Recruitment Agency","77?","Window Breaker","Jade Buddha, Bowling Trophy",["Jade Buddha","Bowling Trophy"]],["Advertising Agency","100?","Skeleton Key","Can of Damp Valley ×2",["Can of Damp Valley"]]]],["Industrial",2,[["Dockside Warehouse",50,"Lockpicks","Erotic DVD",["Erotic DVD"]],["Farm Storage Unit",50,"Jemmy","Cattle Prod",["Cattle Prod"]],["Shipyard",50,"Jemmy","Anchor",["Anchor"]],["Printing Works","54?","Window Breaker","Hot Foil Stamper",["Hot Foil Stamper"]],["Brewery","60?","Rope","Empty Box, Bottle of Stinky Swamp Punch ×6",["Empty Box","Bottle of Stinky Swamp Punch"]],["Truckyard","68?","Skeleton Key","Can of Munster",["Can of Munster"]],["Old Factory","77?","Window Breaker","Empty Box, Small Explosive Device",["Empty Box","Small Explosive Device"]],["Slaughterhouse","84?","Skeleton Key","Bloody Apron",["Bloody Apron"]],["Paper Mill","91?","Skeleton Key","Cash"],["Foundry","96?","Jemmy","Yasukuni Sword",["Yasukuni Sword"]],["Fertilizer Plant","100?","Lockpicks","Truck Nuts",["Truck Nuts"]]]]];
   const crimeOptions={"Search for Cash":[["Search locations",[["Trash","2 N","Trash collection meter; unique examples: candy (CS 1), Morphine (CS 25)."],["Subway","2 N","Ridership meter; Glasses at rush hour; Card Skimmers with Lost and Found Office Key."],["Junkyard","2 N","Crushing meter; Mountain Bike at CS 5 with rating ≤49%."],["Beach","2 N · Metal Detector","Tide meter; Cemetery Key at CS 50; other unique rewards have tide requirements."],["Cemetery","2 N · Cemetery Key","Groundskeeping status; unique examples at CS 80."],["Fountain","2 N · CS 75","Coin collection meter; Lucky Quarter at CS 80."]]]],"Bootlegging":[["Activities",[["Copy DVDs","2 N","Blank DVDs and computer; build inventory across genres."],["Sell counterfeit DVDs","5 N","Copied stock; unique rewards at CS 55 (ammo), 70 (Lottery Voucher), 85 (Rosary Beads), 100 (eDVD)."],["Online store","10 N · CS 50","Computer and Web Design and Development education."],["Collect funds","1 N","Available once online store is established."]]]],"Graffiti":[["Districts · 3 N per attempt",[["East Side","Initial","Paint Mask CS 35; Residential unlock CS 50; crew at CS 70 / reputation 5."],["West Side","Initial","Ladder CS 15; Red-Light District unlock CS 50."],["North Side","Initial","Wire Cutters CS 25; crew at CS 70 / reputation 5; points CS 95."],["Residential District","East Side unique","Reputation-tier cash uniques; additional cash unique at CS 100."],["Red-Light District","West Side unique","Reputation-tier rewards; crew access at CS 70 / reputation 5."],["Financial District","Crew access","Reputation 2: Card Skimmers ×25; reputation 5: Neumune Tablet."],["City Centre","Crew access","Reputation 1: High-Speed Drive and DVDs; reputation 5: $500,000."]]]],"Shoplifting":[["Stores · selected unique examples",[["Sally's Sweet Shop","Security meter","Jawbreaker: CS 20, camera disabled."],["Bits 'n' Bobs","Security meter","Cut-Throat Razor + Shaving Foam: CS 1; Flashlight: CS 20; Duct Tape: CS 30, camera disabled; Mountain Bike: CS 90."],["TC Clothing","Cameras / checkpoints","Raincoat: CS 20, checkpoint disabled; Scissors + Tailor's Dummy: CS 40, camera disabled."],["Super Store","Security meter","DSLR Camera: CS 1, checkpoint disabled."],["Pharmacy","Cameras / checkpoints","Melatonin CS 5, cameras active; Tyrosine CS 10, cameras off / checkpoint active."],["Cyber Force","Cameras / guard","RF Detector CS 1, cameras disabled; Office Chair CS 60 (reported), guard off duty."],["Jewelry Store","Cameras / guard","Gold Teeth CS 20, guard active; Diamond Ring + Latex Gloves CS 40, guard active."],["Big Al's Gun Shop","Cameras / guards","Full Body Armor CS 1, cameras off / guards on break."]]]],"Card Skimming":[["Locations · install 6 N",[["Bus Station","CS 1",""],["Subway Station","CS 1",""],["College Campus","CS 1",""],["Post Office","CS 1",""],["Gas Station","CS 25",""],["Airport Terminal","CS 50",""],["Casino Lobby","CS 75",""],["Bank Branch","CS 100",""]]],["Actions",[["Install","Card Skimmer + Spy Camera","One pair per location."],["Recover","Live risk / collected details","Equipment returns after successful recovery."],["Sell details","Collected records","No documented unique rewards."]]]],"Hustling":[["Games",[["Cornhole","2 N","Technique progression"],["Snail Racing","2 N","Technique progression"],["Find The Lady","2 N","Technique progression"],["Shell Game","2 N","Technique progression"]]],["Audience actions",[["Gather / demonstrate / persuade","Audience interest","Review current audience and interest."],["Play to win / lose","Game technique","Review in-game suspicion and interest."],["Shill","CS 60","Optional assistant."],["Pickpocket","CS 80","Optional assistant."]]]],"Disposal":[["Daily jobs",[["Building Debris","Unique available","LSD, Vicodin, Xanax, Permanent Markers"],["Old Furniture","Unique available","Hard Drive, eCPU, CPU, HPCPU"],["Documents","Unique available","Box of Medical Supplies ×2"],["Broken Appliance","Unique available","Stash Box"],["Firearm","Unique available","M249 SAW"],["Murder Weapon","Unique available","Diamond Bladed Knife"],["Industrial Waste","Unique available","Special ammo"],["General Waste","Unique available","Assorted candy"],["Body Part","Unique available","Combat Gloves"],["Dead Body","Unique available","Epinephrine, Melatonin, Serotonin, Tyrosine"],["Vehicle","Unique available","Cash"],["Biological Waste","Job-specific requirements","No unique listed in the current reference."]]],["In-game overview",[["Daily reset","00:00 TCT","Review available jobs, in-game methods and equipment; one attempt per job."]]]],"Cracking":[["In-game jobs",[["Password targets","4–10 characters","Review target complexity, encryption and progress."],["Rig","CS 1","Computer or laptop."],["Additional chassis","CS 25 / 50 / 75","Review the rig's displayed capacity."],["Brute force","7 N","Use the in-game action; no documented uniques."]]]],"Forgery":[["Project unlocks",[["CS 1","Starter projects","Driver's License, Parking Permit, Concert Ticket, Collection Bucket"],["CS 25","Intermediate projects","Diploma, Birth Certificate, License Plate, Ordination Certificate, Court Order"],["CS 50","Advanced projects","Skeleton Key, Prescription, Travel Visa, ID Badge, Medical License"],["CS 75","Advanced projects","Bank Check, Police Badge, ATM Key, Passport, Government Contract"]]],["Preparation",[["Project requirements","Varies by project","Review the in-game material list, timers and risk before starting."]]]],"Scamming":[["In-game campaign unlocks",[["Delivery / Family / Prize","CS 1",""],["Charity / Tech support","CS 20",""],["Vacation / Tax","CS 40",""],["Advance-fee / Job","CS 60",""],["Romance / Investment","CS 80",""]]],["Activities",[["Addresses / campaigns / responses","In-game progress","Review current campaign and target indicators; no documented uniques."]]]],"Arson":[["In-game job types",[["Small targets","Job-specific","Review target size and job objectives."],["Larger targets","Job-specific","Review difficulty and requirements."],["Unique contracts","16 documented","Unique jobs have a special marker; review the job's listed reward and unlock."],["Collect","2 N","Collect completed contract payment."]]]]};
   function crimeItemStatus(name){
-    const st=tornGuideApi.state,raw=payload("itemCatalog","items");
-    const catalog=Array.isArray(raw)?raw:Object.entries(raw||{}).map(([id,x])=>({...x,id:x.id??id}));
-    const item=catalog.find(x=>normalize(x.name)===normalize(name));
-    const match=x=>normalize(x.name??x.item?.name)===normalize(name)||item&&String(x.id??x.item_id??x.item?.id)===String(item.id);
-    for(const [category,items] of Object.entries(st.inventory??{}))
-      if(Array.isArray(items)&&!st.inventoryErrors?.[category]&&items.some(x=>match(x)&&Number(x.amount??x.quantity??1)>0))return "owned";
-    const cat=item?.type??item?.category;
-    return typeof cat==="string"&&Array.isArray(st.inventory?.[cat])&&!st.inventoryErrors?.[cat]?"missing":"unknown";
+    const evidence=crimeInventoryEvidence(name);
+    return evidence.retained?"unknown":evidence.status;
   }
   function burglaryCollected(){
     const uniques=crimeProgress("Burglary")?.uniques;
@@ -2333,8 +2380,8 @@ const tornCrimeGuide = (() => {
     return '<div class="workspace-metrics">'+[["Skills observed",known.length+" / "+rows.length],["CS 100",done+" / "+rows.length],["Unique details observed",rows.filter(x=>x.uniques!==null).length+" / "+rows.length]].map(([k,v])=>'<div><small>'+esc(k)+'</small><strong>'+esc(v)+'</strong></div>').join("")+'</div>'+tornWorkspace.apiSource("Crime skills","skills")+'<p class="fine-print">Unknown values are not zero. Unique totals use the existing documented reference, not a guarantee of all available rewards.</p><div class="workspace-table-wrap"><table class="crime-table workspace-table"><thead><tr><th>Crime</th><th>Skill</th><th>Documented uniques</th><th>Detail status</th></tr></thead><tbody>'+rows.map(x=>'<tr><td data-label="Crime">'+esc(x.name)+'</td><td data-label="Skill">'+show(x.cs)+(x.cs===null?'':'<div class="workspace-progress"><span style="width:'+Math.max(0,Math.min(100,x.cs))+'%"></span></div>')+'</td><td data-label="Uniques">'+(x.total>0?show(x.uniques)+" / "+x.total:"No documented count")+'</td><td data-label="Detail status">'+(x.loaded?"Retained observation":"Not loaded")+' <button type="button" class="text-button" data-crime-load="'+crimeIds[x.name]+'" '+(!tornGuideApi.isConnected()||workspaceBusy?"disabled":"")+'>Refresh</button></td></tr>').join("")+'</tbody></table></div>';
   }
   function equipmentMarkup(rows){
-    const items=rows.flatMap(x=>equipment(x.ref).map(([name,cat,reason,min])=>({crime:x.name,name,cat,reason,min,cs:x.cs,owned:inventoryStatus(name,cat),price:market(name)})));
-    return '<p class="fine-print">From existing crime reference and observed personal inventory. Prices are catalog market values, not purchase quotes. Unlock conditions are shown where documented.</p><div class="workspace-table-wrap"><table class="crime-table workspace-table"><thead><tr><th>Crime</th><th>Item</th><th>Requirement / purpose</th><th>Inventory</th><th>Market value</th></tr></thead><tbody>'+items.map(x=>'<tr><td data-label="Crime">'+esc(x.crime)+'</td><td data-label="Item">'+esc(x.name)+'</td><td data-label="Purpose">'+esc(x.reason)+(x.min?' · CS '+x.min:'')+'</td><td data-label="Inventory">'+(x.owned===null?"Unknown":x.owned?"Owned":"Not owned")+'</td><td data-label="Market value">'+(x.price===null?"—":"$"+number(x.price))+'</td></tr>').join("")+'</tbody></table></div>';
+    const items=rows.flatMap(x=>equipment(x.ref).map(([name,cat,reason,min])=>({crime:x.name,name,cat,reason,min,cs:x.cs,owned:crimeInventoryEvidence(name),price:market(name)})));
+    return '<p class="fine-print">Ownership checks all loaded inventory categories. Not owned requires a completed observation of the catalog category; retained or incomplete evidence is identified separately. Prices are catalog market values, not purchase quotes.</p><div class="workspace-table-wrap"><table class="crime-table workspace-table"><thead><tr><th>Crime</th><th>Item</th><th>Requirement / purpose</th><th>Inventory</th><th>Market value</th></tr></thead><tbody>'+items.map(x=>'<tr><td data-label="Crime">'+esc(x.crime)+'</td><td data-label="Item">'+esc(x.name)+'</td><td data-label="Purpose">'+esc(x.reason)+(x.min?' · CS '+x.min:'')+'</td><td data-label="Inventory">'+esc(inventoryOwnershipLabel(x.owned))+'</td><td data-label="Market value">'+(x.price===null?"—":"$"+number(x.price))+'</td></tr>').join("")+'</tbody></table></div>';
   }
   function historyMarkup(){
     const p=workspace().get(),all=typeof tornLogGuide!=="undefined"?tornLogGuide.crimeEvents():[],q=String(p.historyQuery??"").toLowerCase(),day=String(p.historyDate??""),outcome=String(p.historyOutcome??"all");
@@ -2414,5 +2461,5 @@ const tornCrimeGuide = (() => {
     const value=document.querySelector(".crime-nerve strong");
     if(nerve&&value)value.textContent=number(nerve.current)+" / "+number(nerve.maximum);
   }
-  return {render,wireWorkspace,currentTab,paintHistory,renderCalendar,wireCalendar:wireActivity,liveOptimizationContext,trainingRecommendationContext,railForecastKey,railSchedule,recoveryPreview,crimes,syncNerve,recommendations,wireRecommendations,refreshRecommendations,tickGrowth};
+  return {render,wireWorkspace,currentTab,planningInventoryCategories,paintHistory,renderCalendar,wireCalendar:wireActivity,liveOptimizationContext,trainingRecommendationContext,railForecastKey,railSchedule,recoveryPreview,crimes,syncNerve,recommendations,wireRecommendations,refreshRecommendations,tickGrowth};
 })();
