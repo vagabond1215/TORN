@@ -11,7 +11,7 @@ const tornMoneyGuide=(()=>{
  const time=x=>Number.isFinite(x)&&x>0?new Date(x).toISOString().slice(0,16).replace("T"," ")+" TCT":"Not observed";
  const data=()=>tornGuideApi.isConnected()?tornGuideApi.state.data:{};
  const balances=()=>M.balances(data().money);
- const source=k=>!tornGuideApi.isConnected()?'<p class="fine-print">Connect Torn API for observed balances.</p>':'<p class="fine-print">Observed '+esc(time(tornGuideApi.state.fetchedAt?.[k]))+(tornGuideApi.state.cachedSources?.[k]?" · Cached":"")+(tornGuideApi.state.errors?.[k]?" · Refresh failed; last observation retained.":"")+'</p>';
+ const source=k=>tornWorkspace.apiSource(({money:"Balances",networth:"Net worth",stocks:"Holdings",stockCatalog:"Stock catalog"})[k]??k,k);
  const metrics=items=>'<div class="workspace-metrics">'+items.map(([k,v])=>'<div><small>'+esc(k)+'</small><strong>'+esc(v)+'</strong></div>').join("")+'</div>';
  const table=(cols,rows)=>'<div class="workspace-table-wrap"><table class="crime-table workspace-table"><thead><tr>'+cols.map(x=>'<th scope="col">'+esc(x)+'</th>').join("")+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map((x,i)=>'<td data-label="'+esc(cols[i])+'">'+esc(x)+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>';
  function overview(){
@@ -53,7 +53,7 @@ const tornMoneyGuide=(()=>{
  function render(){
   const id=tornGuideApi.state.identity?.id??"guest";if(id!==owner){owner=id;notice="";page=0;}
   const tab=currentTab(),connected=tornGuideApi.isConnected();
-  const head='<div class="activity-workspace">'+tornWorkspace.navigation("money","Money",tabs,tab,connected&&!tornGuideApi.state.loading)+'<div class="activity-workspace-content">'+(notice?'<p class="fine-print" role="status">'+esc(notice)+'</p>':"");
+  const head='<div class="activity-workspace">'+tornWorkspace.navigation("money","Money",tabs,tab,{connected,busy:tornGuideApi.state.loading})+'<div class="activity-workspace-content">'+(notice?'<p class="fine-print" role="status">'+esc(notice)+'</p>':"");
   return head+({overview,banking,investments,cashflow,history}[tab])()+'</div></div>';
  }
  function wire(view){
@@ -62,7 +62,7 @@ const tornMoneyGuide=(()=>{
   const load=force=>{if(tornGuideApi.isConnected())void tornGuideApi.loadPage("money",force).catch(()=>{}).finally(draw);};
   view.addEventListener("click",e=>{if(location.hash!=="#money")return;const b=e.target.closest('[data-workspace-route="money"],[data-workspace-refresh="money"],[data-money-page]');if(!b||b.disabled)return;
    if(b.dataset.workspaceTab&&tabs.some(x=>x[0]===b.dataset.workspaceTab)){P().patch({tab:b.dataset.workspaceTab});notice="";page=0;draw();view.querySelector('[data-workspace-route="money"][data-workspace-tab="'+currentTab()+'"]')?.focus({preventScroll:true});load(false);}
-   else if(b.hasAttribute("data-workspace-refresh")){b.disabled=true;load(true);}
+   else if(b.hasAttribute("data-workspace-refresh")){tornWorkspace.beginRefresh(b);load(true);}
    else if(b.dataset.moneyPage){page+=Number(b.dataset.moneyPage);draw();}
   });
   view.addEventListener("submit",e=>{if(location.hash!=="#money"||!e.target.matches("[data-money-budget]"))return;e.preventDefault();const form=new FormData(e.target),next={};for(const k of Object.keys(defaults)){const raw=form.get(k),v=Number(raw);if(raw==null||String(raw).trim()===""||!Number.isSafeInteger(v)||v<0){notice="Enter nonnegative whole-dollar amounts.";draw();return;}next[k]=v;}notice=P().patch({budget:next})?"Plan saved locally.":"Browser storage unavailable; plan may not survive reload.";draw();});
