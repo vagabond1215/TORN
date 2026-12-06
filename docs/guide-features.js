@@ -990,19 +990,25 @@ const tornGuideApi=(()=>{
   }
   // Conservative validation for documented nested response shapes. Do not
   // merge incomplete stat snapshots or stamp old fields with a new time.
-  function validSelection(name,value){
-    if(!value||typeof value!=="object"||Array.isArray(value)||!Object.keys(value).length)return false;
+  function validSelection(name,value,prior=null){
+    if(!value||typeof value!=="object"||Array.isArray(value)||!Object.keys(value).some(k=>k!=="_metadata"&&k!=="error"))return false;
     const object=x=>x&&typeof x==="object"&&!Array.isArray(x);
     const number=x=>typeof x==="number"&&Number.isFinite(x)&&x>=0&&x<=Number.MAX_SAFE_INTEGER;
     const stats=(x,keys)=>object(x)&&keys.every(k=>number(object(x[k])?x[k].value:x[k]));
     if(name==="battlestats")return stats(value.battlestats,["strength","defense","speed","dexterity"]);
-    if(name==="workstats")return stats(value.workstats,["manual_labor","intelligence","endurance"]);
+    if(name==="workstats")return object(value.workstats)&&["manual_labor","intelligence","endurance"].every(k=>Number.isSafeInteger(value.workstats[k])&&value.workstats[k]>=0);
     if(name==="networth")return object(value.networth)&&Number.isSafeInteger(value.networth.total);
     if(name==="money"){
       const m=value.money;
       // Partial money observations are valid for the per-field archive,
       // provided at least one supported balance is actually observed.
-      return object(m)&&[m.wallet,m.points,m.city_bank?.amount,m.cayman_bank?.amount??m.cayman_bank,m.vault?.amount??m.vault].some(number)||object(m)&&m.city_bank===null;
+      if(!object(m))return false;
+      const balances=x=>[x?.wallet,x?.points,x?.city_bank===null?0:x?.city_bank?.amount,x?.cayman_bank?.amount??x?.cayman_bank,x?.vault?.amount??x?.vault];
+      const known=x=>Number.isSafeInteger(x)&&x>=0;
+      const next=balances(m),old=balances(prior?.money);
+      // Do not create a mixed-time snapshot or discard previously known
+      // balances. The daily history model already uses per-field timestamps.
+      return next.some(known)&&old.every((x,i)=>!known(x)||known(next[i]));
     }
     return true;
   }
@@ -1058,7 +1064,7 @@ const tornGuideApi=(()=>{
         if(job.name==="multiUser"){
           const responseField=name=>name==="organizedcrime"&&Object.hasOwn(value??{},"organizedCrime")?"organizedCrime":name;
           const present=!error && value && typeof value==="object"
-            ?job.names.filter(name=>Object.prototype.hasOwnProperty.call(value,responseField(name))&&value[responseField(name)]!==null&&validSelection(name,{[responseField(name)]:value[responseField(name)]})):[];
+            ?job.names.filter(name=>Object.prototype.hasOwnProperty.call(value,responseField(name))&&value[responseField(name)]!==null&&validSelection(name,{[responseField(name)]:value[responseField(name)]},state.data[name])):[];
           // A rate-limit, temporary transport failure or server error is not
           // evidence that multi-selection is unsupported. Avoid fan-out.
           if(requestError&&([5,8,9,14].includes(requestError.tornCode)||requestError.httpStatus===429||requestError.httpStatus>=500||!requestError.tornCode&&!requestError.httpStatus)){
@@ -1082,7 +1088,7 @@ const tornGuideApi=(()=>{
           }
           continue;
         }
-        if(!error&&!job.name.startsWith("inventory:")&&!validSelection(job.name,value))error="Unexpected or incomplete "+job.name+" response; prior observation retained where available.";
+        if(!error&&!job.name.startsWith("inventory:")&&!validSelection(job.name,value,state.data[job.name]))error="Unexpected or incomplete "+job.name+" response; prior observation retained where available.";
         if(!error&&job.name.startsWith("inventory:")&&value.truncated&&Array.isArray(state.inventory[job.name.slice(10)]))error="Inventory list capped at 2,500 items; prior observation retained.";
         if(error){
           state.failedAt[job.name]=now();failures++;
