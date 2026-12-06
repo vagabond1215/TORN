@@ -97,22 +97,55 @@ const tornFactionLedgerModel=(()=>{
   if(rows.some(x=>/^(?:general(?: funds)?|xanax)$/i.test(x.name)))throw Error("Reserved war account.");
   return {warId:q.warId,end:q.end,rulesAt:q.rulesAt,pool,rows:rows.filter(x=>x.amount>0).sort((a,b)=>a.name.toLowerCase().localeCompare(b.name.toLowerCase()))};
  }
- function readWarEarmarks(storage,s){
+ function readJournal(storage,s){
   const raw=storage.getItem(receiptKey(s));
-  if(raw===null)return [];
+  if(raw===null)return {receipts:[],reviews:[]};
   if(typeof raw!=="string"||raw.length>1048576)throw Error("Local war earmarks exceed storage limit.");
   const v=JSON.parse(raw);
   if(v?.version!==1||v.owner!==s.owner||v.faction!==s.faction||!Array.isArray(v.receipts)||v.receipts.length>1000)throw Error("Invalid local war earmark archive.");
   const ids=new Set();
-  return v.receipts.map(x=>{const q=receipt(x);if(ids.has(q.warId))throw Error("Duplicate local war receipt.");ids.add(q.warId);return q;});
+  const receipts=v.receipts.map(x=>{const q=receipt(x);if(ids.has(q.warId))throw Error("Duplicate local war receipt.");ids.add(q.warId);return q;});
+  const reviews=v.reviews??[];if(!Array.isArray(reviews)||reviews.length>2000)throw Error("Invalid transaction reviews.");
+  const seen=new Set(),clean=reviews.map(x=>{const q=reviewRecord(x);if(seen.has(q.key))throw Error("Duplicate transaction review.");seen.add(q.key);return q;});
+  return {receipts,reviews:clean};
  }
- function warAmounts(receipts){
+ function readWarEarmarks(storage,s){return readJournal(storage,s).receipts;}
+ function readReviews(storage,s){return readJournal(storage,s).reviews;}
+ function reviewRecord(x){
+  if(typeof x?.key!=="string"||x.key.length>300||typeof x.text!=="string"||!x.text||x.text.length>4000||!Number.isSafeInteger(x.at)||x.at<=0||!["War payout","Fund withdrawal","Other","Player withdrawal"].includes(x.category)||typeof x.note!=="string"||x.note.length>500||!x.note.trim()||typeof x.account!=="string"||!x.account.trim()||x.account.length>60||!Number.isSafeInteger(x.amount)||x.amount<=0||!Number.isSafeInteger(x.reviewedAt)||x.reviewedAt<x.at||!Number.isSafeInteger(x.release)||x.release<0||x.release>x.amount)throw Error("Invalid transaction review.");
+  const key=JSON.parse(x.key);if(!Array.isArray(key)||key.length!==2||!["depositFunds","giveFunds"].includes(key[0])||typeof key[1]!=="string"||!key[1]||key[1].length>120)throw Error("Invalid transaction identity.");
+  if(x.release&&(x.account==="General"||x.category==="Player withdrawal"||x.category==="War payout"||x.release!==x.amount))throw Error("Invalid named account release.");
+  if(x.category==="Player withdrawal"&&x.account!=="Player account"||x.category==="War payout"&&x.account!=="General"||x.category!=="Player withdrawal"&&x.account==="Player account")throw Error("Invalid funding account.");
+  return {key:x.key,text:x.text,at:x.at,category:x.category,note:x.note.trim(),account:x.account,amount:x.amount,reviewedAt:x.reviewedAt,release:x.release};
+ }
+ function warAmounts(receipts,reviews=[]){
   const rows=new Map();
   for(const r of receipts)for(const x of receipt(r).rows){
    const k=x.name.toLowerCase(),prior=rows.get(k);
    rows.set(k,{name:prior?.name??x.name,amount:sum([{amount:prior?.amount??0},x],v=>v.amount)});
   }
+  for(const x of reviews.map(reviewRecord)){if(!x.release)continue;const k=x.account.toLowerCase(),p=rows.get(k);if(!p||p.amount<x.release)throw Error("Named account spending exceeds applied earmarks.");rows.set(k,{...p,amount:p.amount-x.release});}
   return [...rows.values()];
+ }
+ function saveReview(storage,s,record,manual,cash){
+  const q=reviewRecord(record),journal=readJournal(storage,s),prior=journal.reviews.find(x=>x.key===q.key);
+  if(prior){const exact=x=>JSON.stringify({...x,reviewedAt:0});if(exact(prior)===exact(q))return "reviewed";throw Error("Transaction already reviewed; correction requires reconciliation.");}
+  if(journal.reviews.length>=2000)throw Error("Local review capacity reached.");
+  const reviews=[...journal.reviews,q];
+  const remaining=warAmounts(journal.receipts,reviews);
+  if(q.release){
+   if(!Number.isSafeInteger(cash)||cash<0)throw Error("Complete balance observation required for named account spending.");
+   // Actual observed cash already includes the expense. Only the earmark is released.
+   const combined=new Map(earmarks(null,manual).rows.map(x=>[x.name.toLowerCase(),x]));
+   for(const x of remaining){const k=x.name.toLowerCase(),p=combined.get(k);combined.set(k,{name:p?.name??x.name,amount:sum([{amount:p?.amount??0},x],v=>v.amount)});}
+   earmarks(cash,[...combined.values()]);
+  }
+  writeJournal(storage,s,{receipts:journal.receipts,reviews});return "reviewed";
+ }
+ function writeJournal(storage,s,journal){
+  const raw=JSON.stringify({version:1,owner:s.owner,faction:s.faction,...journal});
+  if(raw.length>1048576)throw Error("Local earmark/review capacity reached; nothing removed.");
+  storage.setItem(receiptKey(s),raw);
  }
  function warReceiptState(receipts,quote){
   const q=receipt(quote),old=receipts.find(x=>x.warId===q.warId);
@@ -122,20 +155,18 @@ const tornFactionLedgerModel=(()=>{
   return exact(old)===exact(q)?"applied":"conflict";
  }
  function saveWarEarmark(storage,s,quote,manual=[],cash=null){
-  const q=receipt(quote),old=readWarEarmarks(storage,s),state=warReceiptState(old,q);
+  const q=receipt(quote),journal=readJournal(storage,s),old=journal.receipts,state=warReceiptState(old,q);
   if(state==="applied")return state;
   if(state==="conflict")throw Error("War already applied with different amounts; reconcile the existing local draft first.");
   if(!q.rows.length)throw Error("No positive named allocations to apply.");
   const receipts=[...old,q];
   if(receipts.length>1000)throw Error("Local war earmark capacity reached; nothing removed.");
   const combined=new Map(earmarks(null,manual).rows.map(x=>[x.name.toLowerCase(),x]));
-  for(const x of warAmounts(receipts)){const k=x.name.toLowerCase(),p=combined.get(k);combined.set(k,{name:p?.name??x.name,amount:sum([{amount:p?.amount??0},x],v=>v.amount)});}
+  for(const x of warAmounts(receipts,journal.reviews)){const k=x.name.toLowerCase(),p=combined.get(k);combined.set(k,{name:p?.name??x.name,amount:sum([{amount:p?.amount??0},x],v=>v.amount)});}
   earmarks(cash,[...combined.values()]);
-  const raw=JSON.stringify({version:1,owner:s.owner,faction:s.faction,receipts});
-  if(raw.length>1048576)throw Error("Local war earmark capacity reached; nothing removed.");
-  storage.setItem(receiptKey(s),raw);
+  writeJournal(storage,s,{receipts,reviews:journal.reviews});
   return "applied";
  }
- return {balances,earmarks,parseMoney,newAccountName,balanceRecord,restoreBalance,chooseBalance,sortPlayers,readWarEarmarks,warAmounts,warReceiptState,saveWarEarmark};
+ return {balances,earmarks,parseMoney,newAccountName,balanceRecord,restoreBalance,chooseBalance,sortPlayers,readWarEarmarks,readReviews,warAmounts,warReceiptState,saveWarEarmark,saveReview};
 })();
 if(typeof module!=="undefined")module.exports=tornFactionLedgerModel;

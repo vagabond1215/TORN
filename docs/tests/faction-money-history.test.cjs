@@ -4,7 +4,7 @@ const tx=t=>M.transaction({text:t,at:1000});
 const x=tx("Sehir increased Alice's Blood Coven money balance by $1,000 from $50 to $1,050 as war payout");
 assert.equal(x.memberDelta,1000);assert.equal(x.factionDelta,-1000);assert.equal(x.after,1050);
 assert.equal(tx("Sehir decreased Alice's Blood Coven money balance by $100 from $50 to -$50 as adjustment").after,-50);
-assert.equal(tx("Alice deposited $1000").factionDelta,null);
+assert.equal(tx("Alice deposited $1000").factionDelta,0);
 assert.equal(tx("Alice deposited $1,000 as a donation").factionDelta,1000);
 assert.equal(tx("Alice was given $100 by Sehir").memberDelta,null);
 assert.equal(tx("Alice successfully completed Test receiving $1,000 which has been deposited into the faction vault (+12) [view]").factionDelta,1000);
@@ -75,3 +75,13 @@ assert.equal(M.headCoverage({news:[],_metadata:{links:{next:null}}},[],1600000).
 assert.equal(M.headCoverage({news:[]},[],1600000),null);
 assert.equal(M.headCoverage({news:[{},{}],_metadata:{links:{next:"more"}}},[next,first],1600000).from,1000000);
 assert.equal(M.headCoverage({news:[{},{}]},[first,next],1600000),null);
+
+const stable=M.transaction({source:"giveFunds",id:"tx1",at:1000,text:"Alice was given $100 by Officer"});
+assert.deepEqual(M.reviewEffect(stable,"Player withdrawal"),{memberDelta:-100,cashDelta:-100,factionDelta:0});
+assert.deepEqual(M.reviewEffect(stable,"Fund withdrawal"),{memberDelta:0,cashDelta:-100,factionDelta:-100});
+assert.equal(M.reviewEffect(stable,"Other").factionDelta,null);
+assert.equal(M.reviewKey({...stable,source:"companion"}),null);
+assert.equal(M.reviewKey({...stable,source:"companion",apiSource:"giveFunds"}),M.reviewKey(stable));
+assert.equal(oc.account,"General");assert.equal(oc.cashDelta,0);
+assert.equal(tx("Alice deposited $1000").cashDelta,1000);
+assert.equal(tx("Alice deposited $1000").memberDelta,1000);
