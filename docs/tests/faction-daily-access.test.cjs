@@ -2,13 +2,14 @@
 const assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path");
 const source=fs.readFileSync(path.join(__dirname,"..","guide-features.js"),"utf8");
 const block=source.slice(source.indexOf("  // Daily cached UI/read eligibility"),source.indexOf("  const quarter="));
-const at=Date.UTC(2026,11,1,15);let clock=at,requests=[],deny=false,offline=false;
+const at=Date.UTC(2026,11,1,15);let clock=at,requests=[],deny=false,offline=false,limitedUntil=0;
 const state={identity:{id:11},data:{profile:{profile:{faction_id:9}}},loading:false};
-const helpers=new Function("state","request","save","announce","tornFactionRoster","now",`let epoch=1,secret="key",inFlight=null,activeRequests=0,idleBlockedUntil=0;${block}\nreturn {validFactionDecision,factionAccess,checkFactionAccess,replaceConnection:()=>{epoch++},restoreDecision:(record)=>{syncFactionScope();factionDecision=validFactionDecision(record,11,now());if(factionDecision?.allowed)factionSnapshot={owner:11,faction:9,connection:String(epoch),at:null,rows:null};}};`)(state,async p=>{requests.push(p);if(offline)throw Error("Network");if(deny){const e=Error("Denied");e.tornCode=7;throw e;}return {info:{user:{id:11},access:{faction:true}}};},()=>{},()=>{},{keyContext:()=>({owner:11,faction:9}),verifyNews:()=>true,normalizeMembers:()=>[{id:11}]},()=>clock);
+const helpers=new Function("state","request","save","announce","tornFactionRoster","now","rateLimitUntil",`let epoch=1,secret="key",inFlight=null,activeRequests=0,idleBlockedUntil=0;${block}\nreturn {validFactionDecision,factionAccess,checkFactionAccess,replaceConnection:()=>{epoch++},restoreDecision:(record)=>{syncFactionScope();factionDecision=validFactionDecision(record,11,now());if(factionDecision?.allowed)factionSnapshot={owner:11,faction:9,connection:String(epoch),at:null,rows:null};}};`)(state,async p=>{requests.push(p);if(offline)throw Error("Network");if(deny){const e=Error("Denied");e.tornCode=7;throw e;}return {info:{user:{id:11},access:{faction:true}}};},()=>{},()=>{},{keyContext:()=>({owner:11,faction:9}),verifyNews:()=>true,normalizeMembers:()=>[{id:11}]},()=>clock,()=>limitedUntil);
 (async()=>{
 assert.equal(helpers.validFactionDecision({owner:11,allowed:true,faction:9,at},11,at).allowed,true);
 assert.equal(helpers.validFactionDecision({owner:12,allowed:true,faction:9,at},11,at),null);
 assert.equal(helpers.validFactionDecision({owner:11,allowed:true,faction:9,at:at+1},11,at),null);
+limitedUntil=clock+60000;await helpers.checkFactionAccess({force:true});assert.equal(requests.length,0);limitedUntil=0;
 await helpers.checkFactionAccess({force:false});assert.equal(requests.length,2);assert.equal(helpers.factionAccess().snapshot.faction,9);
 await helpers.checkFactionAccess({force:false});assert.equal(requests.length,2);
 await helpers.checkFactionAccess({force:false,roster:true});assert.equal(requests.length,3);assert.equal(helpers.factionAccess().snapshot.rows.length,1);

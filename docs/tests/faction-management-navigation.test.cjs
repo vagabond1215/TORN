@@ -2,11 +2,11 @@
 const assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path");
 const read=p=>fs.readFileSync(path.join(__dirname,"..",p),"utf8");
 let snap={owner:11,faction:52984,connection:"1"},focused=false;
-const roster={accessPanel:()=>"<p>Settings</p>",renderSection:()=>"<p>Roster content</p>",wire:()=>{}};
-const war={render:()=>"<p>War payout content</p>",wire:()=>{}};
-const ledger={render:section=>section==="player-accounts"?"<p>Player accounts content</p>":"<p>Ledger content</p>",wire:()=>{}};
+const roster={accessPanel:()=>"<p>Settings</p>",renderSection:header=>header()+"<p>Roster content</p>",wire:()=>{}};
+const war={render:header=>header()+"<p>War payout content</p>",wire:()=>{}};
+const ledger={render:(section,header)=>header()+(section==="player-accounts"?"<p>Player accounts content</p>":"<p>Ledger content</p>"),wire:()=>{}};
 const location={hash:"#faction-management"};
-const management=new Function("tornGuideApi","tornFactionRoster","tornWarSettlementUi","tornFactionLedger","location",read("faction-management.js")+"\nreturn tornFactionManagement;")({factionAccess:()=>({snapshot:snap})},roster,war,ledger,location);
+const management=new Function("tornGuideApi","tornFactionRoster","tornWarSettlementUi","tornFactionLedger","location",read("faction-management.js")+"\nreturn tornFactionManagement;")({factionAccess:()=>({snapshot:snap}),isConnected:()=>true},roster,war,ledger,location);
 const events={};const view={dataset:{},innerHTML:"",addEventListener:(k,fn)=>events[k]=fn,querySelector:()=>({focus:()=>focused=true})};
 const select=id=>events.click({target:{closest:()=>({dataset:{factionSection:id}})}});
 view.innerHTML=management.render();management.wire(view);

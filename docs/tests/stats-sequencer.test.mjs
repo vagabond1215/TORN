@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
+import trainingBookSource from "./helpers/training-book-source.cjs";
+const books = trainingBookSource(name=>readFileSync(new URL("../"+name, import.meta.url),"utf8"));
 
 const calculator = readFileSync(new URL("../stats-calculator.js", import.meta.url), "utf8");
 const sequencer = readFileSync(new URL("../stats-sequencer.js", import.meta.url), "utf8").replace("return {render,wire,simulate,weeklyPrograms,", "return {projectCycles,render,wire,simulate,weeklyPrograms,");
@@ -23,13 +25,11 @@ function fixture(selected, status = "Standard", renderPlan = true) {
   const api = { state: { data, fetchedAt: {}, errors: {}, inventoryErrors: {}, inventory: { Candy: [{ name: "Birthday Cupcake", amount: 60 }], Booster: [] } } };
   const sandbox = vm.createContext({
     tornGuideApi: api,
-    tornHappinessBook: () => ({ active: false, known: true }),
-    tornBookTileStatus: () => "",
     localStorage: { getItem: () => storage },
     payload: (name, field) => data[name]?.[field] ?? data[name]
   });
   const { plan, planner } = vm.runInContext(
-    calculator + "\n" + sequencer + "\n({ plan:tornTrainSequence, planner:tornStatPlanner })", sandbox
+    books + "\n" + calculator + "\n" + sequencer + "\n({ plan:tornTrainSequence, planner:tornStatPlanner })", sandbox
   );
   const context = {
     state: { statValues: { strength: 1000 }, compareStat: "strength", currentEnergy: 100, happy: 5000, maxHappy: 5000 },
