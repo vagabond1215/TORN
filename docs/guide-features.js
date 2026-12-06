@@ -1178,15 +1178,22 @@ const tornGuideApi=(()=>{
     const opts=typeof options==="object"&&options?options:{};
     const route=opts.route||routeName(),category=opts.category||null;
     const force=Boolean(opts.force),includeStatus=Boolean(opts.includeStatus),includeMerits=Boolean(opts.includeMerits);
-    const scope=epoch;
+    const scope=epoch,navigationOnly=opts.navigation===true&&!force&&!category&&!includeStatus&&!includeMerits;
+    // Only automatically requested page-navigation work may be superseded.
+    // An explicit caller joining an identical pending intent protects it.
+    if(navigationOnly&&queued){
+      const retained=[];
+      for(const job of queued){if(job.navigationOnly&&job.route!==route)job.resolve({failures:0,requested:0,discarded:true,superseded:true});else retained.push(job);}
+      queued=retained.length?retained:null;
+    }
     const signature=JSON.stringify([scope,route,category,force,includeStatus,includeMerits]);
     if(inFlight?.signature===signature)return inFlight.promise;
     const existing=queued?.find(job=>job.signature===signature);
-    if(existing)return existing.promise;
+    if(existing){if(!navigationOnly)existing.navigationOnly=false;return existing.promise;}
     if(inFlight){
       let resolve,reject;
       const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});
-      (queued??=[]).push({signature,scope,route,category,force,includeStatus,includeMerits,promise,resolve,reject});
+      (queued??=[]).push({signature,scope,route,category,force,includeStatus,includeMerits,navigationOnly,promise,resolve,reject});
       return promise;
     }
     return startRefresh({signature,scope,route,category,force,includeStatus,includeMerits});
@@ -1266,6 +1273,7 @@ const tornGuideApi=(()=>{
     });
   }
   function loadPage(route,force=false){return refresh({route,force});}
+  function loadNavigation(route){return refresh({route,navigation:true});}
   function loadInventory(cat,force=false){return refresh({route:"inventory",force,category:cat});}
   function disconnect(){
     const id=state.identity&&state.identity.id;
@@ -1276,7 +1284,7 @@ const tornGuideApi=(()=>{
     state.updated=null;state.bridge=null;state.loading=false;state.cached=false;
     announce();
   }
-  return {state,connect,refresh,loadPage,loadInventory,acceptLocalSnapshot,gearUid,readGear,loadGear,checkGearDaily,readRwMarket,loadRwMarket,readPassiveRwMarket,acceptRwSnapshot,passiveRwReport,readCrimeProgress,loadCrimeProgress,refreshCrimeProgress,crimeVersion,
+  return {state,connect,refresh,loadPage,loadNavigation,loadInventory,rateLimitUntil:()=>foregroundBlockedUntil,acceptLocalSnapshot,gearUid,readGear,loadGear,checkGearDaily,readRwMarket,loadRwMarket,readPassiveRwMarket,acceptRwSnapshot,passiveRwReport,readCrimeProgress,loadCrimeProgress,refreshCrimeProgress,crimeVersion,
     disconnect,restore,setRemember,isRemembering:()=>remember,
     isConnected:()=>Boolean(secret),statHistoryView,moneyHistoryView,racingView,attackView,companyView,workHistory,workHistoryStatus,warSettlementRead,attemptBudget,fastWarEligible,factionPassiveEligible,factionAccess,checkFactionAccess,autoFactionAccess,validFactionDecision,verifyBackupOwner,refreshOnResume,idleLogSession,idleLogPage,idleEligible,cancelIdleLog:()=>idleAbort?.abort(),inventoryTypes,routeName,TTL,ROUTES};
 })();
