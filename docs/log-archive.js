@@ -187,6 +187,28 @@ const tornLogArchive=(()=>{
         });
       });
     }
+    // Production-facing destructive operation: compare both reviewed source
+    // states inside the delete transaction. Never delete companion rows.
+    function purgeReviewed(playerId,reviewed,approved,guard){
+      const player=records.owner(playerId);
+      if(approved!==true||!authorized(guard)||!exact(reviewed,["api","companion"]))return Promise.reject(Error("Explicit reviewed API archive purge required"));
+      const before=JSON.parse(JSON.stringify(reviewed));
+      checked(before.api,player);checkedCompanion(before.companion,player);
+      return run(["records","sync"],"readwrite",guard,(tx,on,done)=>{
+        const sync=tx.objectStore("sync");
+        on(sync.get(key(player)),v=>{
+          const api=checked(v,player);
+          on(sync.get([player,COMPANION]),v=>{
+            const companion=checkedCompanion(v,player);
+            if(!same({api,companion},before)){done({status:"stale"});return;}
+            if(api.generation===Number.MAX_SAFE_INTEGER)throw Error("Archive generation exhausted");
+            const next={...fresh(player,api.generation+1),consent:false};
+            on(tx.objectStore("records").delete(range.bound([player,SOURCE,""],[player,SOURCE,"\uffff"])));
+            on(sync.put(next),()=>done({status:"purged",state:next}));
+          });
+        });
+      });
+    }
     async function importCompanion(playerId,reviewed,packet,approved,guard,{now=Date.now(),digest}={}){
       const player=records.owner(playerId);
       if(approved!==true||!authorized(guard)||!exact(reviewed,["api","companion"]))throw Error("Explicit reviewed companion import required");
@@ -276,7 +298,7 @@ const tornLogArchive=(()=>{
         });
       });
     }
-    const api=Object.freeze({state,begin,commit,readPage:(p,g,o)=>readSourcePage(p,g,SOURCE,o),readCompanionPage:(p,g,o)=>readSourcePage(p,g,COMPANION,o),reviewSources,importCompanion,setConsent,invalidate:(p,g)=>invalidate(p,g),purge:(p,g)=>invalidate(p,g,true),abortPending,close});
+    const api=Object.freeze({state,begin,commit,readPage:(p,g,o)=>readSourcePage(p,g,SOURCE,o),readCompanionPage:(p,g,o)=>readSourcePage(p,g,COMPANION,o),reviewSources,importCompanion,setConsent,purgeReviewed,invalidate:(p,g)=>invalidate(p,g),purge:(p,g)=>invalidate(p,g,true),abortPending,close});
     presenceReaders.set(api,verifyCompanionPresence);
     return api;
   }
