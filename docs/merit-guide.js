@@ -414,12 +414,12 @@ const tornMeritGuide=(()=>{
      niceManual={scope:niceKey(live),stats};niceCache=null;view.innerHTML=render();if(typeof tornRightRail!=="undefined")tornRightRail.render();
    });
    view.addEventListener("click",e=>{if(location.hash==="#merits"&&e.target.closest("[data-nice-refresh]")){void refreshNice(view);return;}if(location.hash==="#merits"&&e.target.closest("[data-nice-reset]")){niceManual=null;niceCache=null;view.innerHTML=render();if(typeof tornRightRail!=="undefined")tornRightRail.render();}});
-   view.addEventListener("change",e=>{if(location.hash!=="#merits")return;if(e.target.matches("[data-merit-target]")){
+   view.addEventListener("change",e=>{if(location.hash!=="#merits"||meritOwner!==String(tornGuideApi.state.identity?.id??"guest"))return;if(e.target.matches("[data-merit-target]")){
      const id=e.target.dataset.meritTarget,M=tornMeritBudget,targets=M.targets(prefs().get().targets);
      if(!M.plan(payload("meritCatalog","merits"),payload("merits","merits"),targets).rows.some(x=>x.id===id))return;
-     if(e.target.value==="")delete targets[id];else {const n=Number(e.target.value);if(!Number.isSafeInteger(n)||n<0||n>10)return;targets[id]=n;}
-     meritNotice=prefs().patch({targets})?"Plan saved locally.":"Browser storage unavailable; changes may not survive reload.";view.innerHTML=render();return;
+     const remove=e.target.value==="",n=Number(e.target.value);if(!remove&&(!Number.isSafeInteger(n)||n<0||n>10))return;
+     meritNotice=prefs().update(v=>{const next=M.targets(v.targets);if(remove)delete next[id];else next[id]=n;return {targets:next};})?"Plan saved locally.":"Browser storage unavailable; changes may not survive reload.";view.innerHTML=render();return;
    }
-   if(e.target.matches("[data-award-filter]"))filter=e.target.value;else if(e.target.matches("[data-award-search]"))query=e.target.value.slice(0,120);else return;awardPage=0;prefs().patch({filter,query});view.innerHTML=render();});}
+   if(e.target.matches("[data-award-filter]"))filter=e.target.value;else if(e.target.matches("[data-award-search]"))query=e.target.value.slice(0,120);else return;awardPage=0;prefs().patch(e.target.matches("[data-award-filter]")?{filter}:{query});view.innerHTML=render();});}
  return {render,wire,currentTab,tick,recommendations,model,affrontedDetails,wireAffronted,niceOpportunities,niceNotice,niceHeaderModel,railRecommendations,niceSnapshot,niceRoute};
 })();
