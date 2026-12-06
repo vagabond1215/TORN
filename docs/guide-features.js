@@ -810,6 +810,25 @@ const tornGuideApi=(()=>{
     }
     return count;
   }
+  // Retry storage on the existing foreground coordinator, not on a new API
+  // timer. A failed hydration is retried as a read, not an empty write.
+  function archiveDue(s,force=false){
+    return !s.hydrated||s.storageError&&(force||now()-(s.storageTry??0)>=60000);
+  }
+  async function recoverArchive(s,current,read,write,combine,force=false){
+    if(!current()||(!s.dirty&&!archiveDue(s,force)))return false;
+    s.storageTry=now();
+    try{
+      const saved=await (s.dirty?write(s.record):read());
+      if(!current())return false;
+      s.record=combine(s.record,saved);
+      s.hydrated=true;s.dirty=false;s.storageError=false;
+      return true;
+    }catch{
+      if(current()){s.hydrated=true;s.storageError=true;}
+      return false;
+    }
+  }
   // A bounded two-direction head read and explicit older pages, using the
   // same shared batch/foreground request accounting as other Guide reads.
   let attackSession=null;
@@ -824,18 +843,18 @@ const tornGuideApi=(()=>{
   const attackDemand=route=>["attacking","attackHistory"].includes(route)&&routeName()==="attacking"&&["overview","log","analytics"].includes(attackTab())&&(typeof document==="undefined"||document.visibilityState==="visible");
   function attackDue(force=false,older=false){
     const s=attackContext();if(!s)return false;
-    if(!s.hydrated)return true;
+    if(archiveDue(s,force))return true;
     return tornAttackModel.dirs.some(dir=>older?tornAttackModel.canOlder(s.record,dir):force||now()-(s.tries[dir]||0)>=5*mins&&now()-(s.record.sources[dir]?.headAt||0)>=5*mins);
   }
   async function updatePersonalAttacks(currentEpoch,currentKey,force,older){
     const s=attackContext();if(!s)return {requested:0,success:0,failures:0};
     const current=()=>epoch===currentEpoch&&secret===currentKey&&attackContext()===s;
     let requested=0,success=0,failures=0;
-    if(!s.hydrated){
-      try{const record=await tornFactionDataCache.getPersonalAttacks(s.owner);if(current())s.record=tornAttackModel.combine(s.record,record,s.owner);}
-      catch{if(current())s.storageError=true;}
+    const recover=()=>recoverArchive(s,current,()=>tornFactionDataCache.getPersonalAttacks(s.owner),r=>tornFactionDataCache.putPersonalAttacks(s.owner,r),(a,b)=>tornAttackModel.combine(a,b,s.owner),force);
+    if(archiveDue(s,force)){
+      await recover();
       if(!current())return {requested,success,failures};
-      s.hydrated=true;announce();
+      announce();
       if(routeName()==="attacking"&&typeof renderTopic==="function")renderTopic("attacking");
     }
     for(const dir of tornAttackModel.dirs){
@@ -850,8 +869,7 @@ const tornGuideApi=(()=>{
         const page=tornAttackModel.decode(payload,s.owner,dir,now());
         if(older&&page.rows.some(r=>r.started>to&&r.ended>to))throw Error("Earlier attack response exceeded requested boundary.");
         s.record=tornAttackModel.apply(s.record,s.owner,dir,page,older);
-        try{const saved=await tornFactionDataCache.putPersonalAttacks(s.owner,s.record);if(current()){s.record=tornAttackModel.combine(s.record,saved,s.owner);s.storageError=false;}}
-        catch{if(current())s.storageError=true;}
+        s.dirty=true;await recover();
         if(!current())break;
         delete s.errors[dir];success++;
       }catch(e){if(!current())break;s.errors[dir]=String(e.message??e);failures++;}
@@ -873,17 +891,17 @@ const tornGuideApi=(()=>{
   const raceAge={races:5*mins,garage:15*mins,records:6*hrs,upgrades:7*days,tracks:7*days};
   function racingDue(force=false,older=false){
     const s=racingContext();if(!s)return false;
-    return !s.hydrated||racingKinds(older).some(k=>older?tornRacingModel.canOlder(s.record):force||now()-(s.tries[k]??0)>=5*mins&&now()-((k==="races"?s.record.head:s.record[k])?.at??0)>=raceAge[k]);
+    return archiveDue(s,force)||racingKinds(older).some(k=>older?tornRacingModel.canOlder(s.record):force||now()-(s.tries[k]??0)>=5*mins&&now()-((k==="races"?s.record.head:s.record[k])?.at??0)>=raceAge[k]);
   }
   async function updateRacing(currentEpoch,currentKey,force,older){
     const s=racingContext();if(!s)return {requested:0,success:0,failures:0};
     const current=()=>epoch===currentEpoch&&secret===currentKey&&racingContext()===s;
     let requested=0,success=0,failures=0;
-    if(!s.hydrated){
-      try{const record=await tornFactionDataCache.getRacing(s.owner);if(current())s.record=tornRacingModel.combine(s.record,record,s.owner);}
-      catch{if(current())s.storageError=true;}
+    const recover=()=>recoverArchive(s,current,()=>tornFactionDataCache.getRacing(s.owner),r=>tornFactionDataCache.putRacing(s.owner,r),(a,b)=>tornRacingModel.combine(a,b,s.owner),force);
+    if(archiveDue(s,force)){
+      await recover();
       if(!current())return {requested,success,failures};
-      s.hydrated=true;announce();if(routeName()==="racing"&&typeof renderTopic==="function")renderTopic("racing");
+      announce();if(routeName()==="racing"&&typeof renderTopic==="function")renderTopic("racing");
     }
     const paths={races:"user/races?limit=100&sort=DESC",garage:"user/enlistedcars",records:"user/racingrecords",upgrades:"racing/carupgrades",tracks:"racing/tracks"};
     for(const k of racingKinds(older)){
@@ -896,7 +914,7 @@ const tornGuideApi=(()=>{
         const at=now(),page=tornRacingModel.decode(k,payload,s.owner,at);
         if(older&&page.rows.some(x=>x.start>to))throw Error("Earlier races exceeded requested timestamp boundary.");
         s.record=tornRacingModel.apply(s.record,s.owner,k,page,older);
-        try{const saved=await tornFactionDataCache.putRacing(s.owner,s.record);if(current()){s.record=tornRacingModel.combine(s.record,saved,s.owner);s.storageError=false;}}catch{if(current())s.storageError=true;}
+        s.dirty=true;await recover();
         if(!current())break;
         delete s.errors[k];success++;
       }catch(e){if(!current())break;s.errors[k]=String(e.message??e);failures++;}
