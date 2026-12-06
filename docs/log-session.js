@@ -1,29 +1,32 @@
 "use strict";
 /* L3 isolated consent/lifecycle controller. No timers or live wiring.
- * UI must supply reviewed state from inspect(), then explicit start.
+ * A detached exact review must be approved on the same verified lease.
  * Persisted consent is not authority to restart after reload.
  */
 const tornLogSession=(()=>{
   function create({api,openArchive,visible,clock=Date.now,onStatus=()=>{}}){
     const worker=tornLogCollector.create({api,openArchive,visible,clock,onStatus,requireConsent:true});
-    let operation=null,serial=0;
+    let operation=null,review=null,serial=0;
     const lease=()=>api.idleLogSession();
     const verified=l=>!!l&&l.isCurrent()===true&&l.isVerified()===true;
+    const current=l=>verified(l)&&visible()===true;
+    const copy=x=>JSON.parse(JSON.stringify(x));
+    const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+    function cancelOperation(){
+      serial++;review=null;
+      const old=operation;operation=null;old?.store?.abortPending();
+    }
     function lifecycle(){
       worker.lifecycle();
-      if(operation&&(!verified(operation.lease)||visible()!==true)){
-        serial++;operation.store?.abortPending();
-      }
+      if(operation&&!current(operation.lease)||review&&!current(review.lease))cancelOperation();
     }
-    function stop(){
-      serial++;worker.stop();operation?.store?.abortPending();
-    }
+    function stop(){cancelOperation();worker.stop();}
     async function withStore(l,fn){
       if(operation)return {status:"busy"};
       if(!verified(l))return {status:"verification-required"};
       if(visible()!==true)return {status:"hidden"};
       const token=++serial,op={lease:l,store:null};operation=op;
-      const guard=()=>token===serial&&verified(l)&&visible()===true;
+      const guard=()=>token===serial&&current(l);
       try{
         op.store=await openArchive();
         if(!guard())return {status:"cancelled"};
@@ -33,37 +36,64 @@ const tornLogSession=(()=>{
       }catch{return {status:guard()?"storage-error":"cancelled"};}
       finally{op.store?.close();if(operation===op)operation=null;}
     }
-    async function inspect(){
+    async function inspect(kind="start"){
+      lifecycle();
+      if(operation)return {status:"busy"};
+      review=null;
       const l=lease();
-      return withStore(l,async(store,guard)=>({status:"ready",state:await store.state(l.playerId,guard)}));
+      return withStore(l,async(store,guard)=>{
+        const state=kind==="purge"?await store.reviewSources(l.playerId,guard):await store.state(l.playerId,guard);
+        if(!guard())return {status:"cancelled"};
+        if(kind==="purge"?(state.api?.playerId!==l.playerId||state.companion?.playerId!==l.playerId):state.playerId!==l.playerId)throw Error("Foreign archive review");
+        review={kind,lease:l,state:copy(state)};
+        return {status:"ready",state:copy(state)};
+      });
+    }
+    function takeReview(kind,expected,l){
+      if(!review||review.kind!==kind||!current(review.lease)||review.lease.playerId!==l.playerId||!same(review.state,expected))return null;
+      const selected=review.state;review=null;return selected;
     }
     async function start(reviewed,approved){
+      lifecycle();
       if(approved!==true)return {status:"not-authorized"};
       if(operation||worker.active())return {status:"busy"};
+      if(visible()!==true)return {status:"hidden"};
       const l=lease();
       if(!verified(l)){
-        // Only identity verification; no DB access or persistent consent.
+        // Verification only, never a collection grant.
         return worker.start();
       }
-      if(!reviewed||reviewed.playerId!==l.playerId)return {status:"review-required"};
+      const selected=takeReview("start",reviewed,l);
+      if(!selected)return {status:"review-required"};
       return withStore(l,async(store,guard)=>{
-        const result=await store.setConsent(l.playerId,reviewed,true,guard);
+        const result=await store.setConsent(l.playerId,selected,true,guard);
         if(!guard())return {status:"cancelled"};
         if(result.status!=="committed")return result;
-        // A fresh lease is checked by the collector. The persisted generation
-        // is the reviewed start fence; pause before first tick invalidates it.
-        return worker.start({generation:result.state.generation});
+        return worker.start({generation:result.state.generation,expectedLease:l});
       });
     }
     async function pause(){
-      stop();
-      return worker.pause();
+      // Non-destructive pause may cancel a pending approval. It is not
+      // tied to a stale review: invalidate the latest generation.
+      const l=lease();stop();
+      return withStore(l,async(store,guard)=>{
+        const state=await store.invalidate(l.playerId,guard);
+        return {status:"paused",generation:state.generation};
+      });
     }
-    async function purge(approved){
+    async function purge(reviewed,approved){
+      lifecycle();
       if(approved!==true)return {status:"not-authorized"};
-      stop();return worker.purge(true);
+      if(operation)return {status:"busy"};
+      const l=lease();
+      if(!verified(l))return {status:"verification-required"};
+      if(visible()!==true)return {status:"hidden"};
+      const selected=takeReview("purge",reviewed,l);
+      if(!selected)return {status:"review-required"};
+      stop();
+      return withStore(l,async(store,guard)=>store.purgeReviewed(l.playerId,selected,true,guard));
     }
-    return Object.freeze({inspect,start,pause,purge,stop,lifecycle,tick:()=>worker.tick(),active:()=>worker.active()});
+    return Object.freeze({inspect:()=>inspect("start"),inspectPurge:()=>inspect("purge"),start,pause,purge,stop,lifecycle,tick:()=>worker.tick(),active:()=>worker.active()});
   }
   return Object.freeze({create});
 })();
