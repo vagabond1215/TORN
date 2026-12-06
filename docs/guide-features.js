@@ -1867,11 +1867,36 @@ function wireStocksPanel(view){
 }
 const inventoryExpanded=new Set();
 const inventoryTabs=new Map();
+function inventoryIdentity(item,category){
+ const rawId=item.item_id??item.item?.id??item.id,uid=item.uid??item.unique_id;
+ const id=/^\d+$/.test(String(rawId??""))&&Number.isSafeInteger(Number(rawId))&&Number(rawId)>0?String(Number(rawId)):null;
+ const unique=(typeof uid==="string"||Number.isSafeInteger(uid))&&/^[A-Za-z0-9_-]{1,100}$/.test(String(uid))&&String(uid)!=="0"?String(uid):null;
+ const name=String(item.name??item.item?.name??"").trim().toLowerCase();
+ return unique?JSON.stringify([category,"uid",unique]):id?JSON.stringify([category,"item",id]):name?JSON.stringify([category,"name",name.slice(0,160)]):null;
+}
+function inventoryRowKeys(items,category){
+ const ids=items.map(item=>inventoryIdentity(item,category)),counts=new Map();
+ for(const id of ids)counts.set(id,(counts.get(id)||0)+1);
+ return ids.map((id,index)=>id&&counts.get(id)===1?{key:"stable:"+id,persistent:true}:{key:"ambiguous:"+JSON.stringify([category,index]),persistent:false});
+}
+function resetInventoryDetails(){
+ const owner=tornGuideApi.state.identity?.id??null;
+ if(owner!==inventoryExpandedOwner){inventoryExpanded.clear();inventoryTabs.clear();inventoryExpandedOwner=owner;}
+}
+function inventorySavedTab(key,persistent){
+ if(!persistent)return "details";
+ const value=inventoryTabs.get(key)??(typeof tornDisclosureState!=="undefined"?tornDisclosureState.get(tornDisclosureState.ownKey("inventory-tab:"+key),"details"):"details");
+ return value==="market"?"market":"details";
+}
 const inventoryEquippedIcon='<span class="inventory-equipped-icon" title="Equipped" role="img" aria-label="Equipped"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="6" r="3"/><path d="M5 21v-3a7 7 0 0 1 14 0v3"/></svg></span>';
 function inventorySelectTab(row,tab){
-  if(!row||!["details","market"].includes(tab))return;
+  if(!row||!row.isConnected||location.hash!=="#inventory"||inventoryOwner()!==inventoryFilterOwner||!["details","market"].includes(tab))return;
   const detail=row.querySelector("[data-inventory-detail]");
-  inventoryTabs.set(detail.dataset.inventoryDetail,tab);
+  if(!detail)return;
+  if(!detail.hasAttribute("data-disclosure-transient")){
+   const key=detail.dataset.inventoryDetail;inventoryTabs.set(key,tab);
+   if(typeof tornDisclosureState!=="undefined")tornDisclosureState.set(tornDisclosureState.ownKey("inventory-tab:"+key),tab);
+  }
   for(const button of row.querySelectorAll("[data-inventory-tab]"))button.setAttribute("aria-pressed",String(button.dataset.inventoryTab===tab));
   for(const panel of row.querySelectorAll("[data-inventory-tab-panel]"))panel.hidden=panel.dataset.inventoryTabPanel!==tab;
 }
@@ -2229,9 +2254,8 @@ if(typeof document!=="undefined")document.addEventListener("click",async event=>
   finally{if(button.isConnected){button.disabled=false;button.removeAttribute("aria-busy");}}
 });
 
-function inventoryDetailRow(item,category,index){
-  const owner=tornGuideApi.state.identity?.id??null;
-  if(owner!==inventoryExpandedOwner){inventoryExpanded.clear();inventoryTabs.clear();inventoryExpandedOwner=owner;}
+function inventoryDetailRow(item,category,index,identity){
+  const {key:rowKey,persistent}=identity??{key:"ambiguous:"+JSON.stringify([category,index]),persistent:false};
   const raw=payload("itemCatalog","items");
   const catalog=Array.isArray(raw)?raw:Object.entries(raw||{}).map(([id,x])=>({...x,id:x.id??id}));
   const name=String(item.name??item.item?.name??"Unknown item");
@@ -2240,7 +2264,6 @@ function inventoryDetailRow(item,category,index){
   const exact=catalog.filter(x=>String(x.name??"").trim().toLowerCase()===name.trim().toLowerCase());
   const record=exact.find(x=>numericId(x.id)===supplied)??(exact.length===1?exact[0]:null);
   const id=numericId(record?.id)??(!catalog.length?numericId(item.item_id??item.item?.id):null);
-  const rowKey=category+":"+String(id??name)+":"+String(item.uid??item.unique_id??index);
   const info=record??item.item??item;
   const description=typeof info.description==="string"&&info.description.trim()?info.description:"Description unavailable in cached item data.";
   const effectText=value=>{
@@ -2256,18 +2279,18 @@ function inventoryDetailRow(item,category,index){
   const url=id?inventoryMarketplaceUrl(id):"";
   const uid=tornGuideApi.gearUid(item.uid??item.unique_id);
   const gear=["Primary","Secondary","Melee","Defensive"].includes(category);
-  const tab=inventoryTabs.get(rowKey)??"details";
+  const tab=inventorySavedTab(rowKey,persistent);
   const tabbar='<div class="inventory-item-tabs" role="group" aria-label="Item information">'+["details","market"].map(t=>'<button type="button" data-inventory-tab="'+t+'" aria-pressed="'+(tab===t)+'">'+(t==="details"?"Details":"Market")+'</button>').join("")+(gear&&uid?'<button type="button" class="inventory-gear-refresh inventory-refresh-icon" data-load-gear aria-label="Refresh equipment details" title="Refresh equipment / mods / ammo">'+inventoryRefreshIcon+'</button>':"")+'</div>';
-  return '<li class="inventory-detail-row" '+(gear?'data-gear-uid="'+safe(uid??"")+'" data-gear-category="'+safe(category)+'" data-gear-equipped="'+Boolean(item.equipped)+'" ':"")+'data-buyer-item="'+(id??"")+'" data-buyer-qty="'+(Number.isSafeInteger(qty)&&qty>0?qty:0)+'"><details data-inventory-detail="'+safe(rowKey)+'" '+(inventoryExpanded.has(rowKey)?"open":"")+'><summary><span class="inventory-row-title" data-title-name="'+safe(name)+'" data-title-equipped="'+Boolean(item.equipped)+'">'+(gear?inventoryGearTitle(uid,category,name,item.equipped,info):safe(name)+(item.equipped?inventoryEquippedIcon:""))+'</span><span class="inventory-buyer-badge">'+inventoryBuyerIcon(id)+'</span>'+(id?'<button type="button" class="inventory-inline-search" data-query-buyers aria-label="Query Weav3r buyers for '+safe(name)+'" title="Query Weav3r buyers" '+(weav3rBuyers.pending(id)?'disabled aria-busy="true"':'')+'>'+inventorySearchIcon+'</button>':'')+'<strong>×'+safe(formatNumber(item.amount??item.quantity))+'</strong></summary><div class="inventory-detail-body">'+tabbar+'<div data-inventory-tab-panel="details" '+(tab!=="details"?"hidden":"")+'><p>'+safe(description)+'</p>'+inventoryGearMarkup(uid,category,info,item.equipped)+(effects?'<section class="inventory-item-effects"><h4>Effects</h4><p>'+safe(effects)+'</p></section>':"")+'</div><div data-inventory-tab-panel="market" '+(tab!=="market"?"hidden":"")+'><div class="inventory-market-summary">'+(url?'<a class="inventory-weav3r-icon" href="'+safe(url)+'" target="_blank" rel="noopener noreferrer" aria-label="Open Weav3r marketplace" title="Open Weav3r marketplace"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2 6 5 12 5-8 5 8 5-12M7 6l5 7 5-7"/></svg></a>':'')+'<span title="Market value per item">MV: '+(validPrice?'$'+safe(formatNumber(Number(price))):'Unavailable')+'</span><span class="inventory-market-qty">× '+(Number.isFinite(qty)&&qty>=0?safe(formatNumber(qty)):'—')+'</span><strong class="inventory-market-gross" title="Estimated gross stack value">'+(validPrice&&Number.isFinite(qty)&&qty>=0?'$'+safe(formatNumber(Number(price)*qty)):'—')+'</strong></div>'+(info.circulation!=null&&Number.isFinite(Number(info.circulation))?'<p class="fine-print">Circulation: '+safe(formatNumber(Number(info.circulation)))+'</p>':'')+(item.equipped?'<p class="fine-print">Equipped item: verify what you can spare before trading.</p>':'')+
+  return '<li class="inventory-detail-row" '+(gear?'data-gear-uid="'+safe(uid??"")+'" data-gear-category="'+safe(category)+'" data-gear-equipped="'+Boolean(item.equipped)+'" ':"")+'data-buyer-item="'+(id??"")+'" data-buyer-qty="'+(Number.isSafeInteger(qty)&&qty>0?qty:0)+'"><details data-inventory-detail="'+safe(rowKey)+'" '+(!persistent?'data-disclosure-transient ':"")+(persistent&&inventoryExpanded.has(rowKey)?"open":"")+'><summary><span class="inventory-row-title" data-title-name="'+safe(name)+'" data-title-equipped="'+Boolean(item.equipped)+'">'+(gear?inventoryGearTitle(uid,category,name,item.equipped,info):safe(name)+(item.equipped?inventoryEquippedIcon:""))+'</span><span class="inventory-buyer-badge">'+inventoryBuyerIcon(id)+'</span>'+(id?'<button type="button" class="inventory-inline-search" data-query-buyers aria-label="Query Weav3r buyers for '+safe(name)+'" title="Query Weav3r buyers" '+(weav3rBuyers.pending(id)?'disabled aria-busy="true"':'')+'>'+inventorySearchIcon+'</button>':'')+'<strong>×'+safe(formatNumber(item.amount??item.quantity))+'</strong></summary><div class="inventory-detail-body">'+tabbar+'<div data-inventory-tab-panel="details" '+(tab!=="details"?"hidden":"")+'><p>'+safe(description)+'</p>'+inventoryGearMarkup(uid,category,info,item.equipped)+(effects?'<section class="inventory-item-effects"><h4>Effects</h4><p>'+safe(effects)+'</p></section>':"")+'</div><div data-inventory-tab-panel="market" '+(tab!=="market"?"hidden":"")+'><div class="inventory-market-summary">'+(url?'<a class="inventory-weav3r-icon" href="'+safe(url)+'" target="_blank" rel="noopener noreferrer" aria-label="Open Weav3r marketplace" title="Open Weav3r marketplace"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2 6 5 12 5-8 5 8 5-12M7 6l5 7 5-7"/></svg></a>':'')+'<span title="Market value per item">MV: '+(validPrice?'$'+safe(formatNumber(Number(price))):'Unavailable')+'</span><span class="inventory-market-qty">× '+(Number.isFinite(qty)&&qty>=0?safe(formatNumber(qty)):'—')+'</span><strong class="inventory-market-gross" title="Estimated gross stack value">'+(validPrice&&Number.isFinite(qty)&&qty>=0?'$'+safe(formatNumber(Number(price)*qty)):'—')+'</strong></div>'+(info.circulation!=null&&Number.isFinite(Number(info.circulation))?'<p class="fine-print">Circulation: '+safe(formatNumber(Number(info.circulation)))+'</p>':'')+(item.equipped?'<p class="fine-print">Equipped item: verify what you can spare before trading.</p>':'')+
     (gear&&id?'<div class="inventory-rw-slot">'+inventoryRwMarket(uid,id)+'</div>':"")+
     (id?'<p class="inventory-buyer-status" role="status"></p><div class="inventory-buyer-results">'+inventoryBuyerResults(id,qty)+'</div>':"")+
     '</div></div></details></li>';
 }
 if(typeof document!=="undefined")document.addEventListener("toggle",event=>{
   const el=event.target,key=el.dataset?.inventoryDetail;
-  if(!key||!el.isConnected)return;
+  if(!key||!el.isConnected||location.hash!=="#inventory"||inventoryOwner()!==inventoryFilterOwner)return;
   if(!el.open){inventoryExpanded.delete(key);return;}
-  inventoryExpanded.add(key);
+  if(!el.hasAttribute("data-disclosure-transient"))inventoryExpanded.add(key);
   const row=el.closest("[data-buyer-item]");
   const id=Number(row.dataset.buyerItem);
   const result=id&&weav3rBuyers.read(id);
@@ -2346,7 +2369,7 @@ function layoutInventoryTiles(view){
 }
 
 function renderInventoryPage(){
-  restoreInventoryFilter();
+  restoreInventoryFilter();resetInventoryDetails();
   let out=inventoryFilterBar()+'<h1 id="topic-title" tabindex="-1" class="sr-only">Inventory</h1>'+inventoryRwDiagnostics();
   if(!tornGuideApi.isConnected())return out+'<section class="panel"><div class="panel-content">Connect your account to load inventory.</div></section>';
   const st=tornGuideApi.state;
@@ -2358,7 +2381,7 @@ function renderInventoryPage(){
     if(error)out+='<p class="api-error">'+safe(error)+'</p>';
     if(!items)out+='<p>Not requested yet.</p>';
     else if(!items.length)out+='<p>Nothing held.</p>';
-    else out+='<ul class="item-list inventory-detail-list">'+items.map((item,index)=>inventoryDetailRow(item,cat,index)).join("")+'</ul>';
+    else {const keys=inventoryRowKeys(items,cat);out+='<ul class="item-list inventory-detail-list">'+items.map((item,index)=>inventoryDetailRow(item,cat,index,keys[index])).join("")+'</ul>';}
     out+='</section>';
   }
   return out+'</div>';
