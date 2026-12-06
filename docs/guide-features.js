@@ -795,12 +795,27 @@ const tornGuideApi=(()=>{
     gearAttempts.set(key,now());
     try{await gearRequest("user/itemmods");announce();}catch{}
   }
-  async function fetchInventory(cat,key){
-    const list=[];let total=null;
+  async function fetchInventory(cat,key,current=()=>true){
+    const list=[],seenUids=new Set(),fullPages=new Set();let total=null;
     for(let offset=0;offset<2500;offset+=250){
+      if(!current())throw Error("Account changed during inventory pagination.");
       const data=await request("user/inventory?cat="+encodeURIComponent(cat)+"&limit=250&offset="+offset,key);
+      if(!current())throw Error("Account changed during inventory pagination.");
       const page=data?.inventory?.items;
       if(!Array.isArray(page)||page.length>250||page.some(x=>!x||typeof x!=="object"||Array.isArray(x)))throw Error("Unexpected inventory page; previous observation retained.");
+      // Individual equipment UIDs must not occur twice. Stack item IDs are
+      // not assumed unique: multiple legitimate stacks may share an item ID.
+      for(const item of page){
+        const raw=item.uid??item.unique_id;
+        const uid=(typeof raw==="string"&&/^[1-9]\d*$/.test(raw)||Number.isSafeInteger(raw)&&raw>0)?String(raw):null;
+        if(uid&&seenUids.has(uid))throw Error("Duplicate inventory UID during pagination; retry.");
+        if(uid)seenUids.add(uid);
+      }
+      if(page.length===250){
+        const signature=JSON.stringify(page);
+        if(fullPages.has(signature))throw Error("Repeated inventory page during pagination; retry.");
+        fullPages.add(signature);
+      }
       const reported=data?._metadata?.total;
       const pageTotal=Number.isSafeInteger(reported)&&reported>=0?reported:null;
       if(pageTotal!==null){
@@ -1129,7 +1144,7 @@ const tornGuideApi=(()=>{
       });
     }else for(const name of userNames)jobs.push({name,run:()=>request(endpoint(name),currentKey)});
     for(const name of otherNames)jobs.push({name,run:()=>request(endpoint(name),currentKey)});
-    for(const cat of selectedCats)jobs.push({name:"inventory:"+cat,run:()=>fetchInventory(cat,currentKey)});
+    for(const cat of selectedCats)jobs.push({name:"inventory:"+cat,run:()=>fetchInventory(cat,currentKey,()=>currentEpoch===epoch&&currentKey===secret)});
     // At most three simultaneous requests; a visit does not spend the entire
     // per-user quota in a burst. Failed selections back off for ten minutes.
     let cursor=0;
