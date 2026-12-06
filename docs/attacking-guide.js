@@ -41,7 +41,7 @@ const tornAttackingGuide=(()=>{
   const v=data(),r=v?.record,errors=Object.entries(v?.errors??{}).map(([k,e])=>k+": "+e).join(" · ");
   if(!v)return '<p class="fine-print">Connect Torn API to view personal attacks. Detailed attack records require Limited access.</p>';
   if(!v.hydrated)return '<p class="fine-print">Restoring retained attack archive…</p>';
-  return '<p class="fine-print" role="status">'+fmt(r.rows.length)+' retained records · '+M.dirs.map(k=>esc(k)+': '+esc(time(r.sources[k]?.headAt))+(r.sources[k]?.headAt&&Date.now()-r.sources[k].headAt>300000?" (stale)":"")).join(" · ")+(errors?" · "+esc(errors)+" · Last observations retained.":"")+(v.storageError?" · Browser archive unavailable; latest observations may only be in this session.":"")+'</p><p class="fine-print">Observed personal records only, not lifetime totals or verified complete history. Newest pages may omit attacks between refreshes.</p>';
+  return '<p class="fine-print">'+fmt(r.rows.length)+' retained records</p>'+M.dirs.map(k=>tornWorkspace.sourceStatus(k==="incoming"?"Incoming attacks":"Outgoing attacks",{at:r.sources[k]?.headAt,error:v.errors?.[k],maxAge:300000})).join("")+(v.storageError?'<p class="fine-print">Browser archive unavailable; latest observations may only be in this session.</p>':"")+'<p class="fine-print">Observed personal records only, not lifetime totals or verified complete history. Newest pages may omit attacks between refreshes.</p>';
  }
  function headline(list){
   const s=M.summary(list),v=data(),known=!!v?.record?.sources?.outgoing?.headAt||list.some(r=>r.direction==="outgoing"),inKnown=!!v?.record?.sources?.incoming?.headAt||list.some(r=>r.direction==="incoming");
@@ -81,7 +81,7 @@ const tornAttackingGuide=(()=>{
  }
  function render(){
   prefs();const connected=tornGuideApi.isConnected(),busy=tornGuideApi.state.loading;
-  const head='<div class="attacking-docked"><div class="panel-heading faction-management-titlebar"><h1 id="topic-title" class="sr-only" tabindex="-1">Attacking</h1><nav class="faction-management-nav" aria-label="Attacking sections">'+tabs.map(([id,label])=>'<button type="button" data-attack-tab="'+id+'" '+(id===tab?'aria-current="page"':"")+'>'+esc(label)+'</button>').join("")+'</nav><div class="faction-management-actions"><button type="button" class="nice-refresh-button faction-management-refresh" data-attack-refresh aria-label="Refresh attacking data" title="Refresh attacking data" '+(!connected||busy||tab==="targets"?"disabled":"")+'><svg class="refresh-symbol" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.6-4.6L3 9m0-6v6h6M4 13a8 8 0 0 0 14.6 4.6L21 15m0 6v-6h-6"/></svg></button></div></div>';
+  const head='<div class="attacking-docked"><div class="panel-heading faction-management-titlebar"><h1 id="topic-title" class="sr-only" tabindex="-1">Attacking</h1><nav class="faction-management-nav" aria-label="Attacking sections">'+tabs.map(([id,label])=>'<button type="button" data-attack-tab="'+id+'" '+(id===tab?'aria-current="page"':"")+'>'+esc(label)+'</button>').join("")+'</nav><div class="faction-management-actions">'+tornWorkspace.refreshButton("Attacking","data-attack-refresh",{connected,busy,allowed:tab!=="targets"})+'</div></div>';
   const content=!connected?panel("Connect your account","<p>Connect Torn API to view your personal attack records, equipment and notes. No gameplay actions are executed.</p>"):({overview,log,targets:targetPanel,equipment,analytics}[tab])();
   return head+'<div class="attacking-content">'+content+'</div></div>';
  }
@@ -94,7 +94,7 @@ const tornAttackingGuide=(()=>{
    if(location.hash!=="#attacking"||key()!==owner)return;
    const b=e.target.closest("[data-attack-tab],[data-attack-refresh],[data-attack-page],[data-attack-clear],[data-attack-older],[data-attack-remove]");if(!b||b.disabled)return;
    if(b.dataset.attackTab&&tabs.some(x=>x[0]===b.dataset.attackTab)){tab=b.dataset.attackTab;save({tab});draw();view.querySelector('[data-attack-tab="'+tab+'"]')?.focus({preventScroll:true});if(tab!=="targets")request();}
-   else if(b.hasAttribute("data-attack-refresh")){b.disabled=true;request("attacking",true);}
+   else if(b.hasAttribute("data-attack-refresh")){tornWorkspace.beginRefresh(b);request("attacking",true);}
    else if(b.hasAttribute("data-attack-older")){b.disabled=true;request("attackHistory");}
    else if(b.hasAttribute("data-attack-clear")){filters=defaults();page=0;save({},filters);draw();}
    else if(b.dataset.attackPage){page+=Number(b.dataset.attackPage);updateResults();}
