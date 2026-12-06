@@ -35,7 +35,7 @@ const tornJobsGuide=(()=>{
   const owner=activeProfile||"guest";
   let raw=null;
   try{raw=read(activeProfile?activeKey("playstyle:selection"):"playstyle:guest");}catch{}
-  if(styleOwner!==owner){styleOwner=owner;manualStyle=false;lastStyleRaw=null;}
+  if(styleOwner!==owner){styleOwner=owner;manualStyle=false;lastStyleRaw=undefined;}
   if(raw===lastStyleRaw)return;
   manualStyle=false;
   lastStyleRaw=raw;
@@ -226,10 +226,18 @@ const tornJobsGuide=(()=>{
   sort=["name","position","manual_labor","intelligence","endurance","total","effect","days","activity","lastAction","wage","value"].includes(p.sort)?p.sort:"effect";
   descending=p.descending!==false;employeeTerm=typeof p.employeeTerm==="string"?p.employeeTerm.slice(0,120):"";
   term=typeof p.term==="string"?p.term.slice(0,120):"";recommendedOnly=p.recommendedOnly===true;
-  if(styles.includes(p.style)){selected=p.style;manualStyle=true;}
+  if(styles.includes(p.style)){selected=p.style;manualStyle=true;}else{manualStyle=false;lastStyleRaw=undefined;syncRoadmapStyle();}
   for(const k of Array.isArray(p.collapsed)?p.collapsed:[])if(typeof k==="string")collapsedPanels.add(k);
  }
- function savePreferences(){try{localStorage.setItem("torn-guide:jobs-view:v1:"+ownerKey(),JSON.stringify({tab,sort,descending,employeeTerm,term,style:selected,recommendedOnly,collapsed:[...collapsedPanels]}));}catch{}}
+ function savePreferences(patch,panelChange=null){
+   if(ownerKey()!==tabOwner)return false;
+   return tornWorkspace.editStored("torn-guide:jobs-view:v1:"+tabOwner,{},prior=>{
+    if(!prior||typeof prior!=="object"||Array.isArray(prior))throw Error("Invalid preferences");
+    const next={...prior,...patch};
+    if(panelChange){const [key,closed]=panelChange,items=new Set(Array.isArray(prior.collapsed)?prior.collapsed:[]);if(closed)items.add(key);else items.delete(key);next.collapsed=[...items];}
+    return next;
+   }).ok;
+  }
  function currentTab(){preferences();return tab;}
  const money=x=>x==null?"—":"$"+fmt(x);
  const time=x=>Number.isFinite(x)&&x>0?new Date(x).toISOString().slice(0,16).replace("T"," ")+" TCT":"Not yet observed";
@@ -296,14 +304,14 @@ const tornJobsGuide=(()=>{
  }
  function wire(view){
   if(view.dataset.jobsBound)return;view.dataset.jobsBound="1";
-  view.addEventListener("toggle",e=>{const el=e.target;if(!el.matches?.("[data-job-panel]")||!el.isConnected)return;if(location.hash!=="#jobs")return;if(el.open)collapsedPanels.delete(el.dataset.jobPanel);else collapsedPanels.add(el.dataset.jobPanel);savePreferences();},true);
+  view.addEventListener("toggle",e=>{const el=e.target;if(!el.matches?.("[data-job-panel]")||!el.isConnected)return;if(location.hash!=="#jobs"||ownerKey()!==tabOwner)return;const k=el.dataset.jobPanel,closed=!el.open;if(collapsedPanels.has(k)===closed)return;if(closed)collapsedPanels.add(k);else collapsedPanels.delete(k);savePreferences({},[k,closed]);},true);
   const draw=()=>{view.innerHTML=render();};
   view.addEventListener("click",e=>{
-   if(location.hash!=="#jobs")return;
+   if(location.hash!=="#jobs"||ownerKey()!==tabOwner)return;
    const b=e.target.closest("[data-job-tab],[data-job-refresh],[data-job-sort],[data-job-employee]");if(!b)return;
-   if(b.dataset.jobTab&&tabs.some(x=>x[0]===b.dataset.jobTab)){tab=b.dataset.jobTab;savePreferences();draw();view.querySelector('[data-job-tab="'+tab+'"]')?.focus({preventScroll:true});if(tornGuideApi.isConnected()&&tab!=="catalog")void tornGuideApi.loadPage("jobs").catch(()=>{});}
+   if(b.dataset.jobTab&&tabs.some(x=>x[0]===b.dataset.jobTab)){tab=b.dataset.jobTab;savePreferences({tab});draw();view.querySelector('[data-job-tab="'+tab+'"]')?.focus({preventScroll:true});if(tornGuideApi.isConnected()&&tab!=="catalog")void tornGuideApi.loadPage("jobs").catch(()=>{});}
    else if(b.hasAttribute("data-job-refresh")&&!b.disabled){b.disabled=true;void tornGuideApi.loadPage("jobs",true).catch(()=>{}).finally(()=>{if(location.hash==="#jobs")draw();});}
-   else if(b.dataset.jobSort){const k=b.dataset.jobSort;descending=sort===k?!descending:!["name","position","activity"].includes(k);sort=k;savePreferences();const a=view.querySelector("#job-employee-rows");if(a)a.innerHTML=coworkerRows(context());a?.querySelector('[data-job-sort="'+sort+'"]')?.focus({preventScroll:true});}
+   else if(b.dataset.jobSort){const k=b.dataset.jobSort;descending=sort===k?!descending:!["name","position","activity"].includes(k);sort=k;savePreferences({sort,descending});const a=view.querySelector("#job-employee-rows");if(a)a.innerHTML=coworkerRows(context());a?.querySelector('[data-job-sort="'+sort+'"]')?.focus({preventScroll:true});}
    else if(b.dataset.jobEmployee){employeeId=Number(b.dataset.jobEmployee);const r=context()?.roster?.value?.rows.find(x=>x.id===employeeId),el=view.querySelector("#job-employee-detail");if(el)el.innerHTML=coworkerDetail(r);}
   });
   const redraw=()=>{
@@ -311,11 +319,13 @@ const tornJobsGuide=(()=>{
    if(a)a.innerHTML=results();if(b)b.innerHTML=highlights();
   };
   view.addEventListener("change",e=>{
-   if(e.target.id==="job-style"){selected=e.target.value;manualStyle=true;savePreferences();redraw();}
-   if(e.target.id==="job-recommended"){recommendedOnly=e.target.checked;savePreferences();redraw();}
+    if(location.hash!=="#jobs"||ownerKey()!==tabOwner)return;
+   if(e.target.id==="job-style"){selected=e.target.value;manualStyle=true;savePreferences({style:selected});redraw();}
+   if(e.target.id==="job-recommended"){recommendedOnly=e.target.checked;savePreferences({recommendedOnly});redraw();}
   });
   view.addEventListener("input",e=>{
-   if(e.target.id==="job-search"){term=e.target.value.trim().toLowerCase();savePreferences();redraw();}if(e.target.id==="job-employee-search"){employeeTerm=e.target.value.slice(0,120);savePreferences();const a=view.querySelector("#job-employee-rows");if(a)a.innerHTML=coworkerRows(context());}
+    if(location.hash!=="#jobs"||ownerKey()!==tabOwner)return;
+   if(e.target.id==="job-search"){term=e.target.value.trim().toLowerCase().slice(0,120);savePreferences({term});redraw();}if(e.target.id==="job-employee-search"){employeeTerm=e.target.value.slice(0,120);savePreferences({employeeTerm});const a=view.querySelector("#job-employee-rows");if(a)a.innerHTML=coworkerRows(context());}
   });
  }
  return {render,wire,currentTab,city,features,styles,catalog:tornCompanyCatalog};
