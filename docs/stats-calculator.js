@@ -401,7 +401,17 @@ const tornStatPlanner = (() => {
     buildOwner=owner;buildChoice="";buildTotal=0;
     try{const saved=JSON.parse(localStorage.getItem("torn-city-guide:build:"+owner));if(buildOptions.some(x=>x[0]===saved?.choice))buildChoice=saved.choice;buildTotal=clamp(saved?.total,0,1e15);}catch{}
   }
-  function saveBuild(){if(typeof tornTrainingRecovery!=="undefined"&&tornTrainingRecovery.journalHeld(localStorage,buildOwner))return;try{const key="torn-city-guide:build:"+buildOwner,value=JSON.stringify({choice:buildChoice,total:buildTotal});if(typeof tornAccountStorage!=="undefined")tornAccountStorage.trackedWrite(localStorage,buildOwner,key,value);else localStorage.setItem(key,value);}catch{}}
+  function saveBuild(patch){
+    if(buildOwner!==String(tornGuideApi.state.identity?.id??"guest"))return false;
+    if(typeof tornTrainingRecovery!=="undefined"&&tornTrainingRecovery.journalHeld(localStorage,buildOwner))return false;
+    try{
+      const key="torn-city-guide:build:"+buildOwner,raw=localStorage.getItem(key),prior=raw===null?{}:JSON.parse(raw);
+      if(!prior||typeof prior!=="object"||Array.isArray(prior))return false;
+      const next={choice:"",total:0,...prior,...patch},value=JSON.stringify(next);
+      if(typeof tornAccountStorage!=="undefined")tornAccountStorage.trackedWrite(localStorage,buildOwner,key,value);else localStorage.setItem(key,value);
+      return true;
+    }catch{return false;}
+  }
   // Display-only targets use the same ratios as the optimizer, independently
   // of travel, cooldown and other readiness gates. No simulated stat fallback.
   function homeBuildSnapshot(){
@@ -601,10 +611,10 @@ const tornStatPlanner = (() => {
       if(event.target.closest("#tc-sequencer") || Object.keys(event.target.dataset||{}).some(key=>key.startsWith("ts"))) return;
       const el=event.target;
       if(location.hash==="#stats"&&el.matches("[data-tc-build]")){
-        loadBuild();
-        if(el.dataset.tcBuild==="choice"&&(el.value===""||buildOptions.some(x=>x[0]===el.value)))buildChoice=el.value;
-        if(el.dataset.tcBuild==="total")buildTotal=clamp(el.value,0,1e15);
-        saveBuild();view.innerHTML=render();return;
+        if(buildOwner!==String(tornGuideApi.state.identity?.id??"guest"))return;
+        if(el.dataset.tcBuild==="choice"&&(el.value===""||buildOptions.some(x=>x[0]===el.value))){buildChoice=el.value;saveBuild({choice:buildChoice});}
+        else if(el.dataset.tcBuild==="total"){buildTotal=clamp(el.value,0,1e15);saveBuild({total:buildTotal});}
+        view.innerHTML=render();return;
       }
       if(location.hash!=="#stats" || !el.matches("[data-tc],[data-tc-stat],[data-tc-extra]")) return;
       if(el.dataset.tc) {
@@ -630,9 +640,10 @@ const tornStatPlanner = (() => {
     view.addEventListener("click",event=>{
       if(location.hash!=="#stats") return;
       if(event.target.closest("#tc-sequencer") || Object.keys(event.target.dataset||{}).some(key=>key.startsWith("ts"))) return;
-      if(event.target.closest("[data-tc-build-reset]")){loadBuild();buildTotal=0;saveBuild();view.innerHTML=render();return;}
+      if(event.target.closest("[data-tc-build-reset]")){if(buildOwner!==String(tornGuideApi.state.identity?.id??"guest"))return;buildTotal=0;saveBuild({total:0});view.innerHTML=render();return;}
       const tab=event.target.closest("[data-tc-view]");
       if(tab){
+        if(statsViewOwner!==String(tornGuideApi.state.identity?.id??"guest"))return;
         if(statsTabs.some(([id])=>id===tab.dataset.tcView)){
           state.subpage=tab.dataset.tcView;statsPrefs?.patch({tab:state.subpage});statsHistoryPage=0;
           view.innerHTML=render();
