@@ -137,7 +137,7 @@ const tornGuideApi=(()=>{
     if(error?.apiBackoff||error?.httpStatus===429||[5,8,9,14].includes(error?.tornCode))return "backoff";
     if(error?.httpStatus===401||error?.tornCode===2)return "authentication";
     if(error?.httpStatus===403||error?.tornCode===16)return "permission";
-    return error?"transport":"invalid-response";
+    return error?(error.tornCode||error.httpStatus?"unknown":"transport"):"invalid-response";
   }
   function normalizeSourceMeta(raw,observedAt,failedAt,at){
     const out={};
@@ -179,6 +179,10 @@ const tornGuideApi=(()=>{
   }
   function noteSourceFailure(name,at,error,kind){
     const prior=normalizeSourceMeta(state.sourceMeta[name],state.fetchedAt[name],state.failedAt[name],at);
+    // Legacy capped lists predate metadata; retain the known cap on failure.
+    if(!prior.coverage&&name.startsWith("inventory:")&&state.fetchedAt[name]&&!state.failedAt[name]&&/capped at 2,500 items/i.test(String(state.inventoryErrors[name.slice(10)]??""))&&Array.isArray(state.inventory[name.slice(10)])){
+      Object.assign(prior,{at:state.fetchedAt[name],coverage:"partial",count:state.inventory[name.slice(10)].length});
+    }
     state.sourceMeta[name]={...prior,failedAt:at,failure:kind??sourceFailure(error)};
   }
   function sourceInfo(name){
@@ -2616,13 +2620,13 @@ function renderInventoryPage(){
   out+='<div class="inventory-grid">';
   for(const cat of tornGuideApi.inventoryTypes){
     const items=st.inventory[cat],stamp=Number(st.fetchedAt["inventory:"+cat])||0;
-    const error=st.inventoryErrors[cat],busy=inventoryRefreshState(cat),capped=!!error&&/capped at 2,500 items/i.test(String(error))&&!st.failedAt?.["inventory:"+cat],observed=Array.isArray(items);
+    const info=tornGuideApi.sourceInfo("inventory:"+cat),error=info.error,busy=inventoryRefreshState(cat),partial=info.coverage==="partial",observed=Array.isArray(items);
     const label=(busy?"Refreshing ":observed?"Refresh ":"Load ")+cat;
     out+='<section class="inventory-panel" data-inventory-category="'+safe(cat)+'" '+(inventoryFilter!=="All"&&inventoryFilter!==cat?'hidden':'')+'><div class="inventory-tile-head"><h3>'+safe(cat)+(observed?' ('+items.length+')':'')+'</h3><span class="inventory-age" data-inventory-age="'+stamp+'" title="'+(stamp?'Updated '+safe(tornGuidePreferences.formatDate(stamp)):'Not loaded')+'">'+inventoryAge(stamp)+'</span><button type="button" class="inventory-refresh-icon" data-inventory-load="'+safe(cat)+'" aria-label="'+safe(label)+'" title="'+safe(label)+'" aria-busy="'+busy+'" '+(busy?"disabled":"")+'>'+inventoryRefreshIcon+'</button></div>';
-    if(error||st.cachedSources?.["inventory:"+cat])out+=tornWorkspace.sourceStatus(cat,{at:stamp,cached:!!st.cachedSources?.["inventory:"+cat],error:capped?null:error,maxAge:tornGuideApi.TTL?.["inventory:"+cat]??900000});
-    if(capped)out+='<p class="fine-print">'+safe(error)+' Partial list; item count is not a complete total.</p>';
+    if(observed||error)out+=tornWorkspace.sourceStatus(cat,{...info,maxAge:tornGuideApi.TTL?.["inventory:"+cat]??900000});
+    if(partial)out+='<p class="fine-print">Partial list; item count is not a complete total.</p>';
     if(!observed)out+='<p>'+(busy?"Loading category…":error?"Inventory unavailable. Refresh to retry.":"Not requested yet.")+'</p>';
-    else if(!items.length)out+='<p>'+(error&&!capped?"No items in the retained observation.":"Nothing held in the observed list.")+'</p>';
+    else if(!items.length)out+='<p>'+(error?"No items in the retained observation.":info.coverage==="page-end"?"No items reported in this collection.":"No items in the observed list; completeness not established.")+'</p>';
     else {const keys=inventoryRowKeys(items,cat);out+='<ul class="item-list inventory-detail-list">'+items.map((item,index)=>inventoryDetailRow(item,cat,index,keys[index])).join("")+'</ul>';}
     out+='</section>';
   }
