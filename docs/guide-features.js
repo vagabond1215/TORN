@@ -197,6 +197,58 @@ const tornGuideApi=(()=>{
     return {...m,at,present,coverage,cached:!!(at&&state.cachedSources[name]),error:legacyCap||coverage==="partial"&&!state.failedAt[name]?null:warning??null,
       failure:m.failure??(state.failedAt[name]?"unknown":null),count:inventory&&present?value.length:m.count};
   }
+  // Merge independent selections, not fields from different observation times.
+  function mergeApiSnapshot(saved,local,owner,at){
+    const blank=()=>({version:2,playerId:owner,data:{},inventory:{},errors:{},inventoryErrors:{},fetchedAt:{},failedAt:{},sourceMeta:{},updated:null});
+    const safe=x=>x&&x.version===2&&x.playerId===owner?x:blank();
+    const a=safe(saved),b=safe(local),out=blank();
+    const obj=x=>x&&typeof x==="object"&&!Array.isArray(x)?x:{};
+    const stamp=x=>Number.isSafeInteger(x)&&x>0&&x<=at?x:0;
+    const own=(x,k)=>Object.hasOwn(obj(x),k)?x[k]:undefined;
+    const names=new Set();
+    for(const x of [a,b]){
+      for(const key of ["data","fetchedAt","failedAt","errors","sourceMeta"])for(const k of Object.keys(obj(x[key])))names.add(k);
+      for(const key of ["inventory","inventoryErrors"])for(const k of Object.keys(obj(x[key])))names.add("inventory:"+k);
+    }
+    for(const name of names){
+      const inv=name.startsWith("inventory:"),key=inv?name.slice(10):name;
+      if(!key||["__proto__","constructor","prototype"].includes(key))continue;
+      const read=x=>{
+        const value=own(inv?x.inventory:x.data,key),present=inv?Array.isArray(value):value!==null&&typeof value==="object"&&!Array.isArray(value);
+        const t=present?stamp(own(x.fetchedAt,name)):0,f=stamp(own(x.failedAt,name)),error=own(inv?x.inventoryErrors:x.errors,key);
+        const meta=normalizeSourceMeta(own(x.sourceMeta,name),t,f,at);
+        if(inv&&t&&!meta.coverage&&typeof error==="string"&&/capped at 2,500 items/i.test(error)&&!f)Object.assign(meta,{at:t,coverage:"partial",count:value.length});
+        return {present,value,t,f,error:typeof error==="string"?error:null,meta};
+      };
+      const left=read(a),right=read(b);
+      let chosen=!left.present?right:!right.present?left:right.t>left.t?right:left;
+      const older=chosen===left?right:left;
+      let rejected=null;
+      if(chosen.present&&older.present&&chosen.t>older.t&&older.t){
+        if(inv&&chosen.meta.coverage==="partial"&&older.meta.coverage!=="partial"){
+          rejected={f:chosen.t,error:"Partial inventory replacement not saved; prior observation retained.",meta:{failure:"invalid-response"}};chosen=older;
+        }else if(name==="money"&&!validSelection(name,chosen.value,older.value)){
+          rejected={f:chosen.t,error:"Incomplete balance replacement not saved; prior observation retained.",meta:{failure:"invalid-response"}};chosen=older;
+        }
+      }
+      if(chosen.present){
+        (inv?out.inventory:out.data)[key]=chosen.value;
+        if(chosen.t)out.fetchedAt[name]=chosen.t;
+        if(chosen.meta.coverage){const {failedAt,failure,...obs}=chosen.meta;out.sourceMeta[name]=obs;}
+      }
+      const failure=[left,right,rejected].filter(x=>x&&x.f>0&&x.f>=chosen.t&&x.error).sort((x,y)=>y.f-x.f)[0];
+      if(failure){
+        out.failedAt[name]=failure.f;(inv?out.inventoryErrors:out.errors)[key]=failure.error;
+        out.sourceMeta[name]={...out.sourceMeta[name],failedAt:failure.f,failure:failure.meta.failure??"unknown"};
+      }else if(chosen.present&&chosen.meta.coverage==="partial"&&inv){
+        out.inventoryErrors[key]=chosen.error&&!chosen.f?chosen.error:"Inventory list capped at 2,500 items.";
+      }else if(!chosen.t){
+        const warning=left.error??right.error;if(warning)(inv?out.inventoryErrors:out.errors)[key]=warning;
+      }
+    }
+    out.updated=Math.max(stamp(a.updated),stamp(b.updated),...Object.values(out.fetchedAt))||null;
+    return out;
+  }
   const cacheKey=id=>cachePrefix+id;
   const now=()=>Date.now();
   const routeName=()=>{
