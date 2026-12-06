@@ -96,6 +96,22 @@
     a=await open();const capped=await a.begin(1,yes,now+240000);
     assert((await a.commit(capped,page([row("g",now-1000)],"89"),yes,now+240000)).status==="limit","retention hold");
     assert((await a.state(1,yes)).checkpoint.older==="90","limit does not advance");
+    // Review is compared inside the same transaction as deletion. A
+    // stale consent generation cannot authorize destruction of later data.
+    b=await open();
+    const purgeReview=await a.reviewSources(1,yes);
+    await b.invalidate(1,yes);
+    assert((await a.purgeReviewed(1,purgeReview,true,yes)).status==="stale","reviewed purge rejects stale generation");
+    assert((await b.readPage(1,yes)).records.length===1,"stale purge preserves rows");
+    const exactReview=await a.reviewSources(1,yes);
+    await rejects(()=>a.purgeReviewed(1,exactReview,false,yes),"purge requires explicit approval");
+    const purged=await a.purgeReviewed(1,exactReview,true,yes);
+    assert(purged.status==="purged"&&purged.state.count===0&&purged.state.consent===false,"reviewed API-only purge");
+    assert((await b.readPage(1,yes)).records.length===0,"reviewed purge removed API records");
+    assert((await b.reviewSources(1,yes)).companion.count===3,"reviewed purge preserves companion history");
+    assert((await b.state(2,yes)).count===1,"reviewed purge preserves other owner");
+    assert((await a.purgeReviewed(1,exactReview,true,yes)).status==="stale","review cannot be replayed");
+    b.close();b=null;
     // A newer database version closes current connections instead of
     // silently deleting data or letting stale writers continue.
     await new Promise((resolve,reject)=>{
