@@ -721,12 +721,23 @@ const tornGuideApi=(()=>{
     const list=[];let total=null;
     for(let offset=0;offset<2500;offset+=250){
       const data=await request("user/inventory?cat="+encodeURIComponent(cat)+"&limit=250&offset="+offset,key);
-      const batch=data.inventory&&Array.isArray(data.inventory.items)?data.inventory.items:[];
-      list.push(...batch);
-      total=Number(data._metadata&&data._metadata.total);
-      if(batch.length<250||Number.isFinite(total)&&total>=0&&list.length>=total)break;
+      const page=data?.inventory?.items;
+      if(!Array.isArray(page)||page.length>250||page.some(x=>!x||typeof x!=="object"||Array.isArray(x)))throw Error("Unexpected inventory page; previous observation retained.");
+      const reported=data?._metadata?.total;
+      const pageTotal=Number.isSafeInteger(reported)&&reported>=0?reported:null;
+      if(pageTotal!==null){
+        if(total!==null&&pageTotal!==total)throw Error("Inventory count changed during pagination; retry.");
+        total=pageTotal;
+      }
+      list.push(...page);
+      if(total!==null&&list.length>total)throw Error("Inventory pagination count mismatch; retry.");
+      if(page.length<250){
+        if(total!==null&&list.length<total||data?._metadata?.links?.next)throw Error("Inventory pagination incomplete; retry.");
+        return {list,truncated:false};
+      }
+      if(total!==null&&list.length===total&&!data?._metadata?.links?.next)return {list,truncated:false};
     }
-    return {list,truncated:Number.isFinite(total)&&total>list.length};
+    return {list,truncated:true};
   }
   // Company reads are sequential, scoped to the verified current employer, and
   // run inside the same foreground batch/request budget as other selections.
