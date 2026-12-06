@@ -100,7 +100,7 @@ const tornCrimeGuide = (() => {
   function planningInventoryCategories(){
     const raw=payload("itemCatalog","items"),catalog=Array.isArray(raw)?raw:Object.values(raw||{});
     const categories=new Set(["Tool","Enhancer","Material","Other"]);
-    for(const ref of reference)for(const [name,hint] of equipment(ref)){
+    for(const ref of reference)for(const [name,hint] of planningEquipment(ref)){
       const item=catalog.find(x=>normalize(x?.name)===normalize(name));
       const cat=tornGuideApi.inventoryTypes.find(x=>[item?.type,item?.category,hint].some(v=>normalize(v)===normalize(x)));
       if(cat)categories.add(cat);
@@ -128,13 +128,48 @@ const tornCrimeGuide = (() => {
     const [name,enhancer,,,tools]=ref;
     return [[enhancer,"Enhancer",name==="Arson"?"Crime-specific enhancer; check current effect":"5% crime experience and skill gains"],...tools];
   }
+  // Planning-only supply reference. Keep short recommendation lists and
+  // existing reserve/optimizer logic separate from this broader catalog.
+  // Sources: https://wiki.torn.com/wiki/Forgery ; /Tool ; /Material ;
+  // /Bootlegging ; /Cracking ; /Disposal ; /Search_For_Cash ; /Arson.
+  const supplyGroups={
+    "Search for Cash":[["Tool","Additional subway outcomes",0,["Lost and Found Office Key"]],["Material","Additional beach outcomes",0,["Bucket"]]],
+    "Bootlegging":[["Tool","Computer alternatives (one supported device)",0,["Personal Computer","Laptop","Gold Laptop"]],["Material","Copying stock; loaded DVDs may be outside inventory",0,["Blank DVDs"]]],
+    "Graffiti":[["Material","Paint color alternatives; consumed in game",0,["Black","Blue","Green","Orange","Pink","Purple","Red","White"].map(c=>"Spray Paint : "+c)]],
+    "Disposal":[["Tool","Method or job equipment",0,["Shovel","Wheelbarrow","Double Cut File","Handkerchief"]],["Material","Job-dependent supplies",0,["Gasoline","Hydrochloric Acid","Disposable Mask","Bleach","Paper Towels","Lye","Rope","Anchor"]]],
+    "Burglary":[["Tool","Target-dependent additional outcomes",0,["Jemmy","Lockpicks","Window Breaker","Credit Card","Skeleton Key"]],["Material","Target-dependent additional outcomes",0,["Rope"]]],
+    "Cracking":[["Tool","Computer alternatives (one supported device)",0,["Personal Computer","Laptop"]],["Tool","Rig components; installed stock may be outside inventory",25,["CPU","eCPU","HPCPU","PSU","Computer Fan","Water Block","Heat Sink"]]],
+    "Forgery":[
+      ["Tool","Drafting device alternatives",1,["Personal Computer","Laptop"]],
+      ["Tool","Project equipment",1,["Printer","Scissors","Perforator"]],
+      ["Material","Project consumables",1,["Toner","PVC Cards","Cardstock","Adhesive Plastic","Bucket","Glue"]],
+      ["Tool","Project equipment",25,["Fountain Pen","Typewriter","Wax Seal Stamp","Embosser","Lump of Coal","Hand Drill","Permanent Marker","Hot Foil Stamper","Stapler"]],
+      ["Material","Project consumables",25,["Bond Paper","Certificate Seal","Inkwell","Candle","Aluminum Plate","Spray Paint : White","Spray Paint : Black","Picture Frame"]],
+      ["Tool","Project equipment or template",50,["Skeleton Key","Crucible","Double Cut File","Polishing Pad","Scalpel","Graver","Card Programmer"]],
+      ["Material","Project materials or consumables",50,["Sand","Brass Ingot","Medical Bill","Glow Stick","Lanyard"]],
+      ["Tool","Project input (consumed)",50,["Credit Card"]],
+      ["Other","Project input (consumed)",50,["Birthday Wrapping Paper"]],
+      ["Tool","Project equipment or template",75,["Police Badge","Grinding Stone","Thimble","Sewing Kit","Hole Punch"]],
+      ["Melee","Project equipment",75,["Hammer"]],
+      ["Material","Project consumables",75,["Bank Statement","Crushed Enamel","Blowtorch","Bonded Latex","Binder"]]
+    ],
+    "Arson":[["Material","In-game contract supplies; unlocks may apply",0,["Gasoline","Diesel","Kerosene","Potassium Nitrate","Magnesium Shavings","Thermite","Oxygen Tank","Methane Tank","Hydrogen Tank","Sand","Fire Extinguisher"]],["Tool","In-game contract equipment",0,["Blanket"]]]
+  };
+  function planningEquipment(ref){
+    const name=ref?.[0],rows=equipment(ref),seen=new Set(rows.map(x=>normalize(x[0])));
+    for(const [cat,reason,min,names] of supplyGroups[name]??[])for(const item of names){
+      const key=normalize(item);if(seen.has(key))continue;seen.add(key);
+      rows.push([item,cat,reason,min||undefined]);
+    }
+    return rows;
+  }
   function wiki(name){return "https://wiki.torn.com/wiki/"+encodeURIComponent(name==="Search for Cash"?"Search_For_Cash":name.replace(/ /g,"_"));}
   const index="https://www.torn.com/forums.php?p=threads&t=16414425";
   function detailSections(){
     return '<section class="panel"><div class="panel-heading"><h2>Crime reference</h2></div><div class="panel-content"><p class="fine-print">Expand a crime for activities, equipment, unique counts and source tables. Profit per nerve requires observed cash, loot, costs and failed attempts; no unsupported averages are substituted.</p>'+
       reference.map(ref=>{
         const [name,,uniques,activities]=ref,cs=skill(name);
-        return '<details class="crime-reference" data-collapse-key="crime-reference:'+esc(name)+'"><summary><strong>'+esc(name)+'</strong><small>'+(cs===null?"CS unavailable":"CS "+number(cs))+' · '+uniques+' documented uniques</small></summary><div class="crime-reference-body"><h3>Tools &amp; enhancers</h3><ul class="crime-equipment">'+equipment(ref).map(([item,cat,reason,min])=>{
+        return '<details class="crime-reference" data-collapse-key="crime-reference:'+esc(name)+'"><summary><strong>'+esc(name)+'</strong><small>'+(cs===null?"CS unavailable":"CS "+number(cs))+' · '+uniques+' documented uniques</small></summary><div class="crime-reference-body"><h3>Equipment &amp; supplies</h3><ul class="crime-equipment">'+planningEquipment(ref).map(([item,cat,reason,min])=>{
           const owned=crimeInventoryEvidence(item),price=market(item);
           return '<li><strong>'+esc(item)+'</strong><span>'+esc(reason)+'</span><small>'+esc(inventoryOwnershipLabel(owned))+(price===null?"":" · $"+number(price))+'</small></li>';
         }).join("")+'</ul><h3>Activities &amp; unlocks</h3><div class="crime-table-scroll"><table class="crime-table"><thead><tr><th>Activity / requirement</th><th>Average net $/N</th></tr></thead><tbody>'+activities.map(x=>'<tr><td>'+esc(x)+'</td><td>—</td></tr>').join("")+'</tbody></table></div>'+
@@ -2384,8 +2419,8 @@ const tornCrimeGuide = (() => {
     return '<div class="workspace-metrics">'+[["Skills observed",known.length+" / "+rows.length],["CS 100",done+" / "+rows.length],["Unique details observed",rows.filter(x=>x.uniques!==null).length+" / "+rows.length]].map(([k,v])=>'<div><small>'+esc(k)+'</small><strong>'+esc(v)+'</strong></div>').join("")+'</div>'+tornWorkspace.apiSource("Crime skills","skills")+'<p class="fine-print">Unknown values are not zero. Unique totals use the existing documented reference, not a guarantee of all available rewards.</p><div class="workspace-table-wrap"><table class="crime-table workspace-table"><thead><tr><th>Crime</th><th>Skill</th><th>Documented uniques</th><th>Detail status</th></tr></thead><tbody>'+rows.map(x=>'<tr><td data-label="Crime">'+esc(x.name)+'</td><td data-label="Skill">'+show(x.cs)+(x.cs===null?'':'<div class="workspace-progress"><span style="width:'+Math.max(0,Math.min(100,x.cs))+'%"></span></div>')+'</td><td data-label="Uniques">'+(x.total>0?show(x.uniques)+" / "+x.total:"No documented count")+'</td><td data-label="Detail status">'+(x.loaded?"Retained observation":"Not loaded")+' <button type="button" class="text-button" data-crime-load="'+crimeIds[x.name]+'" '+(!tornGuideApi.isConnected()||workspaceBusy?"disabled":"")+'>Refresh</button></td></tr>').join("")+'</tbody></table></div>';
   }
   function equipmentMarkup(rows){
-    const items=rows.flatMap(x=>equipment(x.ref).map(([name,cat,reason,min])=>({crime:x.name,name,cat,reason,min,cs:x.cs,owned:crimeInventoryEvidence(name),price:market(name)})));
-    return '<p class="fine-print">Ownership checks all loaded inventory categories. Not owned requires a completed observation of the catalog category; retained or incomplete evidence is identified separately. Prices are catalog market values, not purchase quotes.</p><div class="workspace-table-wrap"><table class="crime-table workspace-table"><thead><tr><th>Crime</th><th>Item</th><th>Requirement / purpose</th><th>Inventory</th><th>Market value</th></tr></thead><tbody>'+items.map(x=>'<tr><td data-label="Crime">'+esc(x.crime)+'</td><td data-label="Item">'+esc(x.name)+'</td><td data-label="Purpose">'+esc(x.reason)+(x.min?' · CS '+x.min:'')+'</td><td data-label="Inventory">'+esc(inventoryOwnershipLabel(x.owned))+'</td><td data-label="Market value">'+(x.price===null?"—":"$"+number(x.price))+'</td></tr>').join("")+'</tbody></table></div>';
+    const items=rows.flatMap(x=>planningEquipment(x.ref).map(([name,cat,reason,min])=>({crime:x.name,name,cat,reason,min,cs:x.cs,owned:crimeInventoryEvidence(name),price:market(name)})));
+    return '<p class="fine-print">Includes documented tools, enhancers, materials and rig components. Project-specific supplies and alternatives are not all required together; listed CS indicates the earliest referenced project or chassis, not confirmed readiness. Stock installed or loaded into a crime may be outside personal inventory. Not owned requires a completed observation of the catalog category. Prices are catalog market values, not purchase quotes.</p><div class="workspace-table-wrap"><table class="crime-table workspace-table"><thead><tr><th>Crime</th><th>Item</th><th>Requirement / purpose</th><th>Inventory</th><th>Market value</th></tr></thead><tbody>'+items.map(x=>'<tr><td data-label="Crime">'+esc(x.crime)+'</td><td data-label="Item">'+esc(x.name)+'</td><td data-label="Purpose">'+esc(x.reason)+(x.min?' · CS '+x.min:'')+'</td><td data-label="Inventory">'+esc(inventoryOwnershipLabel(x.owned))+'</td><td data-label="Market value">'+(x.price===null?"—":"$"+number(x.price))+'</td></tr>').join("")+'</tbody></table></div>';
   }
   function historyMarkup(){
     const p=workspace().get(),all=typeof tornLogGuide!=="undefined"?tornLogGuide.crimeEvents():[],q=String(p.historyQuery??"").toLowerCase(),day=String(p.historyDate??""),outcome=String(p.historyOutcome??"all");
@@ -2441,7 +2476,7 @@ const tornCrimeGuide = (() => {
       '<p><strong>Safe completionist route:</strong> Search for Cash → Bootlegging → Graffiti → Shoplifting / Card Skimming → Pickpocketing / Hustling → Disposal / Burglary → Cracking → Forgery / Scamming / Arson.</p>'+
       '<p>Aim to approach <strong>CS 100</strong> in early crimes before taking on difficult targets; you can work on skimmers and time-gated Disposal jobs in parallel once safe. This is a <em>suggested</em> path, not a hard unlock order. If your goal is CE/NNB rather than every honor, a faster alternative is <strong>Graffiti → Hustling → Disposal → Cracking</strong>, once you have enough CE to avoid critical failures.</p>'+
       '<p class="fine-print">Crimes are not uniformly harder just because they appear later: the subcrime, target and current opportunity can matter more than the category. If a harder option is failing repeatedly, return to a safer option to rebuild CE and your crime chain.</p></div></section>';
-    out+=crimePanel("Equipment checklist",equipmentMarkup(rows));
+    out+=crimePanel("Equipment & supplies checklist",equipmentMarkup(rows));
     }
     if(tab==="reference"){
     out+='<section class="panel"><div class="panel-heading"><h2>Each crime at a glance</h2></div><div class="panel-content"><p class="fine-print">Difficulty labels are qualitative, not official success percentages; they assume a relatively new player and vary by subcrime.</p>'+
