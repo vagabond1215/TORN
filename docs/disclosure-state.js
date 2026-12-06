@@ -19,20 +19,21 @@ const tornDisclosureState=(()=>{
     return result;
   }
   function createStore(storage){
-    let memory=new Map(),dirty=new Map(),lastRaw=undefined;
+    let memory=new Map(),dirty=new Map(),lastRaw=undefined,readOK=false;
     function read(){
-      try{if(storage){const raw=storage.getItem(storageKey);if(raw!==lastRaw){memory=decode(raw);lastRaw=raw;for(const [k,v] of dirty)memory.set(k,v);}}}catch{}
+      readOK=false;
+      try{if(storage){const raw=storage.getItem(storageKey);if(raw!==null){if(typeof raw!=="string"||raw.length>maxRaw||!Array.isArray(JSON.parse(raw)))return memory;}if(raw!==lastRaw){memory=decode(raw);lastRaw=raw;for(const [k,v] of dirty)memory.set(k,v);}readOK=true;}}catch{}
       return memory;
     }
     function get(k,fallback){const v=read().get(k);return typeof v===typeof fallback?v:fallback;}
     function set(k,v){
       if(!validKey(k)||!validValue(v))return;
       const data=read();
-      if(data.get(k)===v&&!dirty.has(k))return;
+      if(data.get(k)===v&&!dirty.size)return;
       data.delete(k);data.set(k,v);dirty.delete(k);dirty.set(k,v);
       while(data.size>cap)data.delete(data.keys().next().value);
       while(dirty.size>cap)dirty.delete(dirty.keys().next().value);
-      try{if(storage){const raw=JSON.stringify([...data]);if(raw.length<=maxRaw){storage.setItem(storageKey,raw);lastRaw=raw;dirty.clear();}}}catch{}
+      try{if(storage&&readOK){const raw=JSON.stringify([...data]);if(raw.length<=maxRaw){storage.setItem(storageKey,raw);lastRaw=raw;dirty.clear();}}}catch{}
     }
     return {get,set};
   }
@@ -41,7 +42,7 @@ const tornDisclosureState=(()=>{
   const account=()=>{try{return String(tornGuideApi.state.identity?.id??"guest");}catch{return "guest";}};
   const ownKey=name=>"account:"+account()+":"+name;
   const attrs=[["data-inventory-detail","inventory",true],["data-edu-group","edu-group",true],["data-tc-bonus-stat","stat-bonus",true],["data-rail-section","rail",false],["data-job-panel","job-panel",false],["data-ts-optimizer-settings","optimizer-settings",true],["data-ts-manual-settings","manual-settings",true],["data-rec-group","recommendation",true],["data-ts-timeline","training-timeline",true]];
-  const delegated=el=>el.id==="sidebar-character"||el.hasAttribute("data-rec-group")||el.hasAttribute("data-ts-timeline");
+  const delegated=el=>el.id==="sidebar-character"||el.hasAttribute("data-rec-group")||el.hasAttribute("data-ts-timeline")||el.hasAttribute("data-job-panel")||el.hasAttribute("data-disclosure-transient");
   const part=el=>{
     const explicit=el.getAttribute("data-collapse-key");
     if(explicit)return explicit;
@@ -73,7 +74,7 @@ const tornDisclosureState=(()=>{
     const previous=initialized.get(el);
     // Initial toggles from freshly rendered HTML are not user decisions.
     if(!previous){restore(el);return;}
-    if(previous.open===el.open)return;
+    if(previous.key!==keyFor(el)||previous.open===el.open)return;
     previous.open=el.open;prefs.set(previous.key,el.open);
   }
   function scan(node){
@@ -93,7 +94,9 @@ const tornDisclosureState=(()=>{
   }
   function remember(el,value){
     if(!el||!el.isConnected||typeof value!=="boolean")return;
-    const key=initialized.get(el)?.key??keyFor(el);
+    const current=keyFor(el),oldKey=initialized.get(el)?.key;
+    if(!current||oldKey&&oldKey!==current)return;
+    const key=current;
     if(key){prefs.set(key,value);const old=initialized.get(el);if(old)old.open=value;el.open=value;}
   }
   return Object.freeze({createStore,decode,keyFor,init,remember,get:prefs.get,set:prefs.set,ownKey,storageKey});
