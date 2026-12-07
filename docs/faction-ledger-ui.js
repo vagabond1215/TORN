@@ -131,7 +131,7 @@ const tornFactionLedger=(()=>{
   const annotated=all.map(x=>{const q=reviews.find(r=>sameReview(x,r)&&r.at===x.at&&r.text===x.text);if(!q)return x;try{return {...x,...H().reviewEffect(x,q.category),category:q.category,account:q.account};}catch{return x;}});
   const q=query.trim().toLowerCase();
   const observed=mode==="ledger"?annotated:tornFactionMoneyHistory.latestTotals(annotated,snapshot?.members??[],historyCoverage);
-  const rows=observed.filter(x=>mode==="ledger"?x.factionDelta!==0:x.kind!=="OC income"&&(!q||x.text.toLowerCase().includes(q)));
+  const rows=observed.filter(x=>mode==="ledger"?(x.factionDelta!==0||x.category==="Player withdrawal"):x.kind!=="OC income"&&(!q||x.text.toLowerCase().includes(q)));
   const signed=x=>x===null||x===undefined?"—":(x>0?"+":"")+money(x);
   const intro='<p class="ledger-status">'+esc((mode!=="ledger"&&/^Waiting for shared API budget\b/i.test(historyStatus)?"":historyStatus)||all.length+" observed funds / OC records · newest 200 displayed")+' · Historical coverage incomplete; unknown effects are not booked.</p>';
   if(mode!=="ledger"){
