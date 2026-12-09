@@ -35,7 +35,7 @@ assert.ok(!ui.payoutShortcut({id:1,name:"A"},{payout:0},true).includes("<a "));
 assert.ok(!ui.payoutShortcut({id:null,name:"A"},{payout:100},true).includes("<a "));
 assert.ok(!ui.payoutShortcut({id:1,name:"A"},null,true).includes("<a "));
 // Player payout and faction cost are now distinct tables; both must remain present.
-assert.ok(source.includes('["Member [ID]","Hits","Payout","Check","Credit"]'));
+assert.ok(source.includes('["Member [ID]","Hits","Payout","Check","Credit","Log evidence"]'));
 assert.ok(source.includes('["Member [ID]","Xanax","Cost","Faction earned","Net profit"]'));
 assert.ok(source.includes('!!o.official&&!!financialScope()&&eligible.has(x.id)'));
 console.log("War sale formatting, layout and manual payout prefill shortcuts passed.");
@@ -44,3 +44,9 @@ const s={owner:1,faction:2},c={id:42,end:123},map=new Map(),storage={getItem:k=>
 assert.equal(ui.payoutAttempt(storage,s,c,1),null);assert.equal(ui.rememberAttempt(storage,s,c,1,100,1000),true);assert.equal(ui.rememberAttempt(storage,s,c,1,100,1001),false);
 assert.equal(ui.payoutAttempt(storage,s,c,1).amount,100);assert.equal(ui.payoutAttempt(storage,s,{...c,id:43},1),null);assert.equal(ui.payoutAttempt(storage,{...s,owner:2},c,1),null);assert.equal(ui.payoutAttempt(storage,s,c,2),null);
 const attempt=ui.payoutAttempt(storage,s,c,1);const pending=ui.payoutShortcut({id:1,name:"A"},{payout:100},true,{attempt,matched:false});assert.ok(pending.includes("✓"));assert.ok(!pending.includes("href="));assert.ok(pending.includes("Not proof of payment"));assert.ok(ui.payoutShortcut({id:1,name:"A"},{payout:200},true,{attempt,matched:true}).includes("Previous Give amount differs"));ui.clearAttempt(storage,s,c,1);assert.equal(ui.payoutAttempt(storage,s,c,1),null);
+
+const credited=ui.payoutShortcut({id:1,name:"A"},{payout:100},true,{review:{state:"credit-reviewed",credit:{id:"r1"}}});
+assert.ok(credited.includes("Credited"));assert.ok(!credited.includes("href="));assert.ok(!credited.includes("Reset"));
+assert.ok(ui.payoutShortcut({id:1,name:"A"},{payout:101},true,{review:{state:"discrepancy",credit:{id:"r1"}}}).includes("Review required"));
+assert.ok(!ui.payoutShortcut({id:1,name:"A"},{payout:100},true,{review:{state:"unavailable"}}).includes("href="));
+assert.ok(source.includes('data-war-review-member'));assert.ok(source.includes('War payout attribution history'));

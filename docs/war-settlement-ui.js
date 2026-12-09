@@ -227,18 +227,26 @@ const tornWarSettlementUi=(()=>{
   storage.setItem(attemptKey(s,c,id),JSON.stringify({amount,at}));return true;
  }
  function clearAttempt(storage,s,c,id){storage.removeItem(attemptKey(s,c,id));}
+ function payoutReview(id,amount){
+  try{
+   const s=financialScope(),c=chosen();
+   if(!s||!c||c.local||!c.end||!Number.isSafeInteger(id)||id<=0||!Number.isSafeInteger(amount)||amount<=0)return {state:"unavailable"};
+   return tornWarPayoutEvidence.reviewStatus(localStorage,s,c,id,amount,tornFactionLedgerModel.linkedWithdrawals(localStorage,s));
+  }catch(e){return {state:"unavailable",error:String(e.message??e)};}
+ }
  function trackingFor(id,amount,record){
   try{
    const attempt=payoutAttempt(sessionStorage,financialScope(),chosen(),id);
    const evidence=typeof tornWarPayoutEvidence!=="undefined"?tornWarPayoutEvidence.match(record,id,amount):null;
-   return {attempt,matched:evidence?.state==="matched"};
+   return {attempt,matched:evidence?.state==="matched",review:payoutReview(id,amount)};
   }catch{return {unavailable:true};}
  }
  function payoutShortcut(member,allocation,allowed,tracking=null){
   const url=allowed?payoutUrl(member.id,allocation?.payout):null;
   if(!url)return '<span class="war-payout-unavailable" title="Requires a positive calculated payout and a verified current faction member">—</span>';
   const label="Open Torn Add to balance for "+member.name+" ["+member.id+"] · "+money(allocation.payout)+"; review and submit manually";
-  if(tracking?.unavailable)return '<span class="war-payout-unavailable" title="Attempt tracking unavailable; reload before retrying">—</span>';
+  if(tracking?.review?.credit)return '<span class="war-verified" title="War credit already reviewed; use evidence correction before another Give">'+(tracking.review.state==="discrepancy"?"Review required":"✓ Credited")+'</span>';
+  if(tracking?.review?.state==="unavailable"||tracking?.unavailable)return '<span class="war-payout-unavailable" title="Attempt tracking unavailable; reload before retrying">—</span>';
   if(tracking?.attempt){
    const changed=tracking.attempt.amount!==allocation.payout,matched=tracking.matched&&!changed;
    const note=changed?"Previous Give amount differs: "+money(tracking.attempt.amount)+". Reconcile before retry.":matched?"Give opened; observed balance increase matches, not proof of payment.":"Give opened; awaiting balance evidence. Not proof of payment.";
@@ -250,12 +258,75 @@ const tornWarSettlementUi=(()=>{
  function verificationBar(){
   const c=chosen();if(!c||c.local||!c.end)return "";
   const v=verification(),r=v.record;
-  return '<div class="war-verify-bar"><span>'+esc(r?"Baseline "+new Date(r.baseline.at).toISOString().slice(0,16).replace("T"," ")+" TCT · "+(r.mode==="manual"?"manual / late":"first observed after war")+" · checked "+new Date(r.checked).toISOString().slice(11,16):"No end-of-war balance baseline")+'</span><button type="button" data-war-verify '+(v.busy?"disabled":"")+'>'+(r?"Check balances":"Capture baseline")+'</button></div>'+(v.error?'<small class="war-status">'+esc(v.error)+'</small>':"")+'<small class="war-status">Give ✓ = opened payout form, not submitted or verified. Check column ✓ = observed balance increase at least equal to payout, not proof of payment. Capture baseline before crediting.</small>';
+  return '<div class="war-verify-bar"><span>'+esc(r?"Baseline "+new Date(r.baseline.at).toISOString().slice(0,16).replace("T"," ")+" TCT · "+(r.mode==="manual"?"manual / late":"first observed after war")+" · checked "+new Date(r.checked).toISOString().slice(11,16):"No end-of-war balance baseline")+'</span><button type="button" data-war-verify '+(v.busy?"disabled":"")+'>'+(r?"Check balances":"Capture baseline")+'</button></div>'+(v.error?'<small class="war-status">'+esc(v.error)+'</small>':"")+'<small class="war-status">Give ✓ = opened payout form, not submitted or verified. Check column ✓ = observed balance increase at least equal to payout, not proof of payment. Review log evidence separately: credit adds to the player account; cash is a separate linked withdrawal. A log without a war ID requires manual attribution. Open Ledger to collect funds history, then review here.</small>';
  }
  function checkMarkup(record,id,amount){
   if(typeof tornWarPayoutEvidence==="undefined")return "—";
   const x=tornWarPayoutEvidence.match(record,id,amount);
   return x.state==="matched"?'<span class="war-verified" title="'+esc("Observed increase $"+x.delta+"; other deposits may contribute")+'" aria-label="Balance increase matches payout">✓</span>':x.state==="pending"?'<span title="'+esc("Observed change $"+x.delta)+'">○</span>':"—";
+ }
+ function payoutReviewAudit(){
+  const s=financialScope(),w=chosen();if(!s||!w||w.local||!w.end)return "";
+  try{
+   const all=tornWarPayoutEvidence.reviews(localStorage,s),targets=new Map(all.map(x=>[x.id,x])),rows=all.filter(x=>x.kind==="revoke"?targets.get(x.target)?.warId===w.id:x.warId===w.id);
+   if(!rows.length)return "";
+   return '<details data-war-payout-audit><summary>War payout attribution history ('+rows.length+')</summary>'+table(["Time (TCT)","Action","Member","Amount","Evidence / reason"],rows.slice().reverse().slice(0,50).map(x=>{
+    const t=x.kind==="revoke"?targets.get(x.target):x,detail=t.kind==="credit"?t.credit.text:t.cash.text+" / "+t.debit.text;
+    return [esc(new Date(x.at).toISOString()),esc(x.kind==="revoke"?"Corrected "+t.kind:x.kind+" attributed"),esc(t.member+" ["+t.memberId+"]"),esc(money(t.amount)),esc(detail+" · "+x.note)];
+   }),"war-member-table")+(rows.length>50?'<small>Showing latest 50 audit entries; older evidence remains stored locally.</small>':"")+'</details>';
+  }catch(e){return '<small class="war-status">'+esc(String(e.message??e))+'</small>';}
+ }
+ function payoutReviewMarkup(member,amount,allowed){
+  if(!allowed||!Number.isSafeInteger(amount)||amount<=0)return "—";
+  const r=payoutReview(member.id,amount);
+  if(r.state==="unavailable")return '<span title="'+esc(r.error??"Verified payout required")+'">Unavailable</span>';
+  const label=r.state==="cash-reviewed"?"Cash attributed":r.state==="credit-reviewed"?"Credit attributed · cash unverified":r.state==="discrepancy"?"Payout changed · review required":r.state==="cash-conflict"?"Linked withdrawal corrected · review required":"Unreviewed";
+  const details=r.credit?'<small title="'+esc(r.credit.credit.text+" · "+new Date(r.credit.credit.at).toISOString()+" · "+r.credit.note)+'">'+esc(label)+'</small>':'<small>'+esc(label)+'</small>';
+  return details+' <button type="button" data-war-review-member="'+member.id+'">Review</button>';
+ }
+ async function readPayoutFunds(s){
+  const sources=["depositFunds","giveFunds"],records=await Promise.all(sources.map(source=>tornFactionDataCache.getNews(s,source)));
+  return tornFactionLog.rowsFor("funds",new Map(sources.map((source,i)=>[source,records[i]?.rows??[]]))).map(tornFactionMoneyHistory.transaction);
+ }
+ async function reviewPayout(id){
+  const s=financialScope(),c=chosen(),token=seq,v=mounted(),o=observed(),p=o?.official?payout(o).result?.members.find(x=>x.id===id):null,member=M.adjustmentRecipients(roster()).find(x=>x.id===id);
+  if(!s||!c||c.local||!c.end||!v||!member||!Number.isSafeInteger(p?.payout)||p.payout<=0)return;
+  const amount=p.payout,model=tornWarPayoutEvidence,ledger=tornFactionLedgerModel;
+  const guard=()=>{const live=financialScope(),war=chosen(),o=observed();return !!live&&seq===token&&mounted()===v&&live.owner===s.owner&&live.faction===s.faction&&live.connection===s.connection&&war?.id===c.id&&war.end===c.end&&o?.official&&payout(o).result?.members.find(x=>x.id===id)?.payout===amount;};
+  try{
+   if(!navigator.locks?.request||!crypto.randomUUID)throw Error("Browser Web Locks and secure random ID required.");
+   if(!guard())throw Error("War or payout changed; reopen review.");
+   const links=ledger.linkedWithdrawals(localStorage,s),r=model.reviewStatus(localStorage,s,c,id,amount,links);
+   const evidence=[r.credit&&"Credit: "+r.credit.credit.text+" · "+r.credit.note,r.cash&&"Cash: "+r.cash.cash.text+" / "+r.cash.debit.text+" · "+r.cash.note].filter(Boolean).join("\n");
+   const choice=r.cash?window.prompt(evidence+"\nEnter 1 to correct cash attribution. Cancel to retain.",""):r.credit?window.prompt(evidence+"\nEnter 1 to attribute a linked cash withdrawal, or 2 to correct credit attribution. Cancel to retain.",""):window.prompt("Review war-specific payout for "+member.name+" · "+money(amount)+".\nEnter 1 to attribute an explicit war credit from retained Funds history.","");
+   if(choice===null)return;
+   let q;
+   if(r.cash&&choice.trim()==="1"||r.credit&&!r.cash&&choice.trim()==="2"){
+    const target=r.cash??r.credit,note=window.prompt("Reason for correcting the existing attribution:","");
+    if(note===null)return;if(!note.trim())throw Error("Enter a correction reason.");
+    if(!window.confirm("Correct this attribution only? The original evidence and review remain in history; no funds move."))return;
+    q={id:crypto.randomUUID(),kind:"revoke",target:target.id,note,at:Date.now()};
+   }else if(choice.trim()==="1"&&!r.cash){
+    const cash=!!r.credit,rows=cash?[]:await readPayoutFunds(s);if(!guard())throw Error("War or payout changed; reopen review.");
+    const options=model.candidates(localStorage,s,c,member,amount,rows,links,M.adjustmentRecipients(roster())),list=cash?options.withdrawals:options.credits;
+    const diagnostic=cash?"":("\nOther credit amounts: "+options.diagnostics.otherAmounts.length+"; already attributed: "+options.diagnostics.alreadyAttributed+"; conflicting IDs: "+options.diagnostics.conflictingIdentities+". These may belong to other wars.");
+    if(!list.length)throw Error(cash?"No eligible exact linked withdrawal. Confirm the debit/cash pair in Ledger first.":"No eligible exact explicit war credit in saved Funds history. Open Ledger to collect history; missing logs do not prove nonpayment."+diagnostic);
+    if(list.length>20)throw Error("Too many matching observations; attribution is ambiguous.");
+    const selection=window.prompt("Select evidence to attribute to this war (not automatic proof):"+diagnostic+"\n"+list.map((x,i)=>(i+1)+". "+(cash?new Date(x.cash.at).toISOString()+" "+x.cash.text+" / "+x.debit.text:new Date(x.at).toISOString()+" "+x.text)).join("\n"),"");
+    if(selection===null)return;const index=Number(selection.trim())-1;
+    if(!Number.isInteger(index)||index<0||index>=list.length)throw Error("Select a listed observation.");
+    const picked=list[index],note=window.prompt("Explain why this observation belongs to this war"+(cash?" and not older player funds":"")+":","");
+    if(note===null)return;if(!note.trim())throw Error("Enter an attribution reason.");
+    if(!window.confirm("Attribute the selected "+money(amount)+(cash?" cash withdrawal":" explicit balance credit")+" to this war? This is a local human-reviewed association, not a new financial posting."))return;
+    q={id:crypto.randomUUID(),kind:cash?"cash":"credit",warId:c.id,end:c.end,memberId:id,member:member.name,amount,at:Date.now(),note,...(cash?{creditId:r.credit.id,linkId:picked.id,cash:picked.cash,debit:picked.debit}:{credit:picked})};
+   }else throw Error("Choose a listed review action.");
+   await navigator.locks.request("torn-guide:war-earmarks:"+JSON.stringify([s.owner,s.faction]),{mode:"exclusive",ifAvailable:true},async lock=>{
+    if(!lock||!guard())throw Error("War, recipient or payout changed; retry.");
+    const freshRows=q.kind==="credit"?await readPayoutFunds(s):[];if(!guard())throw Error("War or payout changed; retry.");
+    model.saveReview(localStorage,s,q,c,member,amount,freshRows,ledger.linkedWithdrawals(localStorage,s),M.adjustmentRecipients(roster()));
+   });
+   if(guard()){saleNotice="Payout attribution saved locally; no funds moved.";paint();}
+  }catch(e){if(guard()){saleNotice=String(e.message??e);paint();}}
  }
  function members(side="players"){
   const v=verification(),o=observed(),p=payout(o),paid=new Map(p.result?.members.map(x=>[x.id,x])??[]),eligible=new Set(M.adjustmentRecipients(roster()).map(x=>x.id));
@@ -266,11 +337,11 @@ const tornWarSettlementUi=(()=>{
     const e=M.memberEconomics(x,allocation?.factionEarned??null,o.knownArmory,o.price);
     return [name,esc(fmt(e.xanax)),esc(money(e.xanaxValue)),esc(money(e.factionEarned)),esc(money(e.factionProfit))];
    }
-   return [name,'<span title="'+esc("Assists: "+(o.knownAttacks?fmt(x.assists):"—"))+'">'+esc(o.knownHits?fmt(x.hits):"—")+'</span>',esc(money(allocation?.payout??null)),o.official?checkMarkup(v.record,x.id,allocation?.payout):"—",payoutShortcut(x,allocation,!!o.official&&!!financialScope()&&eligible.has(x.id),o.official&&eligible.has(x.id)&&allocation?.payout>0?trackingFor(x.id,allocation.payout,v.record):null)];
+   return [name,'<span title="'+esc("Assists: "+(o.knownAttacks?fmt(x.assists):"—"))+'">'+esc(o.knownHits?fmt(x.hits):"—")+'</span>',esc(money(allocation?.payout??null)),o.official?checkMarkup(v.record,x.id,allocation?.payout):"—",payoutShortcut(x,allocation,!!o.official&&!!financialScope()&&eligible.has(x.id),o.official&&eligible.has(x.id)&&allocation?.payout>0?trackingFor(x.id,allocation.payout,v.record):null),payoutReviewMarkup(x,allocation?.payout,!!o.official&&eligible.has(x.id))];
   });
   const note=o?.knownArmory&&!complete("armory")?'<small class="war-status">Observed Xanax usage; history may be incomplete.</small>':"";
   const hitNote=o?.official?'<small class="war-status">Hits and payouts use the official ranked-war report.</small>':p.result?'<small class="war-status">Estimated payouts from observed eligible hits and saved sale value. Final amounts may change; credits remain locked until the official completed-war report.</small>':"";
-  return side==="faction"?table(["Member [ID]","Xanax","Cost","Faction earned","Net profit"],rows,"war-member-table war-faction-member-table")+note:table(["Member [ID]","Hits","Payout","Check","Credit"],rows,"war-member-table war-player-member-table")+hitNote;
+  return side==="faction"?table(["Member [ID]","Xanax","Cost","Faction earned","Net profit"],rows,"war-member-table war-faction-member-table")+note:table(["Member [ID]","Hits","Payout","Check","Credit","Log evidence"],rows,"war-member-table war-player-member-table")+hitNote+payoutReviewAudit();
  }
  function diagnostics(){
   const o=observed(),c=chosen(),d=draft(),cov=war?M.coverage(war,done):null,p=payout(o).result;
@@ -390,7 +461,7 @@ const tornWarSettlementUi=(()=>{
   const apply=panel.querySelector("[data-war-local-apply]");if(apply){const state=localApplyState(a,draft());const b=apply.querySelector("button");if(b)b.disabled=!state.enabled;}
  }
  function replace(sel,fn){const el=mounted()?.querySelector(sel);if(el)el.innerHTML=fn();}
- function paint(){const v0=mounted(),choices=JSON.stringify(M.adjustmentRecipients(roster()));if(v0&&v0.dataset.warRecipientRoster!==choices&&!v0.querySelector("[data-war-finance]")?.contains(document.activeElement)){v0.dataset.warRecipientRoster=choices;paintFinance();}replace("[data-war-adjusted]",adjustedMarkup);replace("[data-war-faction-values]",()=>branchValues("faction"));replace("[data-war-player-values]",()=>branchValues("players"));replace("[data-war-totals]",metrics);paintAllocation();replace("[data-war-members]",members);replace("[data-war-faction-members]",()=>members("faction"));replace("[data-war-verify-status]",verificationBar);const v=mounted(),detail=v?.querySelector("[data-war-diagnostics]");if(detail&&detailsOpen&&!detail.contains(document.activeElement))detail.innerHTML=diagnostics();const adj=v?.querySelector("[data-war-adj-total]");if(adj)adj.textContent=money(adjTotal());}
+ function paint(){const v0=mounted(),choices=JSON.stringify(M.adjustmentRecipients(roster()));if(v0&&v0.dataset.warRecipientRoster!==choices&&!v0.querySelector("[data-war-finance]")?.contains(document.activeElement)){v0.dataset.warRecipientRoster=choices;paintFinance();}replace("[data-war-adjusted]",adjustedMarkup);replace("[data-war-faction-values]",()=>branchValues("faction"));replace("[data-war-player-values]",()=>branchValues("players"));replace("[data-war-totals]",metrics);paintAllocation();const auditOpen=!!mounted()?.querySelector("[data-war-payout-audit]")?.open;replace("[data-war-members]",members);if(auditOpen){const audit=mounted()?.querySelector("[data-war-payout-audit]");if(audit)audit.open=true;}replace("[data-war-faction-members]",()=>members("faction"));replace("[data-war-verify-status]",verificationBar);const v=mounted(),detail=v?.querySelector("[data-war-diagnostics]");if(detail&&detailsOpen&&!detail.contains(document.activeElement))detail.innerHTML=diagnostics();const adj=v?.querySelector("[data-war-adj-total]");if(adj)adj.textContent=money(adjTotal());}
  function refreshStatus(){const b=mounted()?.querySelector(".faction-management-refresh[data-war-refresh]");if(b){b.disabled=busy;b.setAttribute("aria-busy",String(busy));}}
  function paintSelect(){replace("[data-war-selector]",selector);refreshStatus();}
  function paintFinance(){replace("[data-war-finance]",financial);}
@@ -473,6 +544,7 @@ const tornWarSettlementUi=(()=>{
   if(view.dataset.warSettlementWired)return;view.dataset.warSettlementWired="1";
   view.addEventListener("toggle",e=>{if(e.target.matches?.("[data-war-details]")){detailsOpen=e.target.open;if(detailsOpen)paintDetails();}},true);
   view.addEventListener("click",async e=>{
+   const review=e.target.closest?.("[data-war-review-member]");if(review){review.disabled=true;try{await reviewPayout(Number(review.dataset.warReviewMember));}finally{review.disabled=false;}return;}
    const give=e.target.closest?.("[data-war-give],[data-war-attempt-reset]");
    if(give){
     const s=sync()&&financialScope(),c=chosen(),id=Number(give.dataset.warGive??give.dataset.warAttemptReset);
@@ -480,6 +552,7 @@ const tornWarSettlementUi=(()=>{
     const allowed=!!allocation&&M.adjustmentRecipients(roster()).some(x=>x.id===id);
     if(!allowed){e.preventDefault();return;}
     try{
+     const reviewed=payoutReview(id,allocation.payout);if(reviewed.credit||reviewed.state==="unavailable"){e.preventDefault();replace("[data-war-members]",members);return;}
      if(give.hasAttribute("data-war-attempt-reset")){
       e.preventDefault();if(window.confirm("Reset this attempt only if the payout was not made. Check Torn before giving again.")){clearAttempt(sessionStorage,s,c,id);replace("[data-war-members]",members);}return;
      }
@@ -540,5 +613,6 @@ const tornWarSettlementUi=(()=>{
   if(fast){fast=false;paintSelect();}
  }
  window.addEventListener("torn-guide-payout-verification",()=>{if(mounted())paint();});
+ window.addEventListener("storage",e=>{const s=financialScope();if(s&&mounted()&&(e.key===null||e.key==="torn-guide:war-payout-reviews:v1:"+JSON.stringify([s.owner,s.faction])||e.key==="torn-guide:war-earmarks:v1:"+JSON.stringify([s.owner,s.faction])))paint();});
  return {render,wire,sync,tick,formatSale,parseSale,payoutUrl,payoutShortcut,payoutAttempt,rememberAttempt,clearAttempt,saleBreakdown,flowData,payoutFlow};
 })();
