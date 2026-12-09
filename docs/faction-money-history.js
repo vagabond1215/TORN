@@ -145,6 +145,21 @@ const tornFactionMoneyHistory=(()=>{
   out.sort((a,b)=>(b.cash.at??0)-(a.cash.at??0)||String(a.cash.id??"").localeCompare(String(b.cash.id??"")));
   return {candidates:out,unmatched,windowMs};
  }
- return {transaction,headCoverage,latestTotals,reviewKey,reviewOptions,reviewEffect,unmarked,withdrawalCandidates};
+ // Display-only projection: count a complete withdrawal once; keep both source rows.
+ function linkedWithdrawalRows(rows,links){
+  const byId=new Map(),out=new Map(),idOf=row=>{const k=reviewKey(row);return k?JSON.parse(k)[1]:null;};
+  for(const row of rows){const id=idOf(row);if(id)byId.set(id,[...(byId.get(id)??[]),row]);}
+  for(const link of links){
+   const find=leg=>{const list=byId.get(JSON.parse(leg.key)[1])??[],exact=list.length===1&&list[0].at===leg.at&&list[0].text===leg.text;return {list,exact};};
+   const cash=find(link.cash),debit=find(link.debit),complete=cash.exact&&debit.exact;
+   for(const [leg,role] of [[cash,"cash"],[debit,"debit"]])for(const row of leg.list){
+    const status=!leg.exact?"conflict":!complete?"incomplete":role;
+    const effects=status==="debit"?{cashDelta:-link.amount,memberDelta:-link.amount,factionDelta:0}:status==="cash"?{cashDelta:0,memberDelta:0,factionDelta:0}:{cashDelta:null,memberDelta:null,factionDelta:null};
+    out.set(row,{...effects,linkedRole:status,linkedId:link.id,category:status==="debit"?"Player withdrawal":"Linked withdrawal evidence",account:"Player account",kind:status==="debit"?"Confirmed linked withdrawal (combined)":status==="cash"?"Linked cash evidence (not counted)":status==="conflict"?"Linked identity conflict":"Linked withdrawal (other leg unavailable)",memberDeltaSource:"linked withdrawal"});
+   }
+  }
+  return out;
+ }
+ return {transaction,headCoverage,latestTotals,reviewKey,reviewOptions,reviewEffect,unmarked,withdrawalCandidates,linkedWithdrawalRows};
 })();
 if(typeof module!=="undefined")module.exports=tornFactionMoneyHistory;
