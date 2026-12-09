@@ -97,6 +97,54 @@ const tornFactionMoneyHistory=(()=>{
    return !found;
   });
  }
- return {transaction,headCoverage,latestTotals,reviewKey,reviewOptions,reviewEffect,unmarked};
+ // Read-only matching. Equal amounts and nearby timestamps are candidates, never proof.
+ // Credit + cash is not a debit/cash pair; the player may have withdrawn older funds.
+ function withdrawalCandidates(rows,members=[],coverage={},reviews=[],now=Date.now()){
+  if(!Array.isArray(rows)||!Array.isArray(members)||!Array.isArray(reviews)||!Number.isSafeInteger(now))throw Error("Invalid reconciliation input.");
+  const windowMs=60000,normalize=v=>String(v??"").trim().toLowerCase(),keyCounts=new Map(),idCounts=new Map(),groups=new Map(),names=new Map(),unknownTimes=[];
+  const validTime=x=>Number.isSafeInteger(x.at)&&x.at>0&&x.at<=now;
+  const stable=x=>{const k=reviewKey(x);return k&&keyCounts.get(k)===1&&idCounts.get(JSON.parse(k)[1])===1?k:null;};
+  for(const b of members){const k=normalize(b.name);if(k)names.set(k,[...(names.get(k)??[]),b]);}
+  for(const x of rows){
+   const k=reviewKey(x);if(k){keyCounts.set(k,(keyCounts.get(k)??0)+1);const id=JSON.parse(k)[1];idCounts.set(id,(idCounts.get(id)??0)+1);}
+   if(!validTime(x))continue;
+   const member=normalize(x.member);
+   if(!member&&x.kind!=="OC income")unknownTimes.push(x.at);
+   if(member){if(!groups.has(member))groups.set(member,[]);groups.get(member).push(x);}
+  }
+  const out=[],unmatched=[];
+  const isDebit=x=>x.kind==="Balance adjustment"&&Number.isSafeInteger(x.amount)&&x.amount>0&&x.memberDelta===-x.amount&&x.cashDelta===0;
+  const isCash=x=>x.kind==="Money given / withdrawal"&&Number.isSafeInteger(x.amount)&&x.amount>0&&x.cashDelta===-x.amount;
+  const covers=(lo,hi)=>["depositFunds","giveFunds"].every(s=>{const c=coverage?.[s];return Number.isSafeInteger(c?.from)&&c.from>=0&&Number.isSafeInteger(c?.through)&&c.from<lo&&c.through>=hi&&c.through<=now;});
+  const reviewFor=x=>{const k=reviewKey(x);return k?reviews.find(r=>r.at===x.at&&r.text===x.text&&(r.key===k||JSON.parse(r.key)[1]===JSON.parse(k)[1]))??null:null;};
+  for(const cash of rows.filter(isCash)){
+   if(!validTime(cash)||!normalize(cash.member)){unmatched.push({cash,reason:"Missing or invalid observation time/member"});continue;}
+   const member=normalize(cash.member),near=(groups.get(member)??[]).filter(x=>Math.abs(x.at-cash.at)<=windowMs),debits=near.filter(x=>isDebit(x)&&x.amount===cash.amount);
+   if(!debits.length){unmatched.push({cash,reason:"No nearby equal balance decrease"});continue;}
+   if(debits.length!==1){out.push({cash,debit:null,status:"ambiguous",reasons:["Multiple possible balance decreases"],effect:null,review:reviewFor(cash)});continue;}
+   const debit=debits[0],lo=Math.min(cash.at,debit.at),hi=Math.max(cash.at,debit.at),reasons=[];
+   const ck=stable(cash),dk=stable(debit);
+   if(!ck||!dk||ck===dk)reasons.push("Missing or duplicate stable observation identity");
+   if(!normalize(cash.actor)||normalize(cash.actor)!==normalize(debit.actor))reasons.push("Different or unknown actor");
+   const found=names.get(member)??[];
+   if(found.length!==1||found[0].current!==true||!Number.isSafeInteger(found[0].id)||found[0].id<=0)reasons.push("Member identity not uniquely established by current roster");
+   // Rival cash legs for this debit, or other same-member records within the
+   // matching window, make attribution uncertain even when the amount agrees.
+   const group=groups.get(member)??[],rivals=group.filter(x=>isCash(x)&&x.amount===debit.amount&&Math.abs(x.at-debit.at)<=windowMs);
+   if(rivals.length!==1||near.some(x=>x!==cash&&x!==debit)||group.some(x=>x!==cash&&x!==debit&&Math.abs(x.at-debit.at)<=windowMs))reasons.push("Competing nearby member observations");
+   if(unknownTimes.some(at=>at>=lo-windowMs&&at<=hi+windowMs))reasons.push("Nearby unclassified observation");
+   const covered=covers(Math.max(1,lo-windowMs),hi+windowMs);
+   if(!covered)reasons.push("Both funds sources lack complete coverage of matching window");
+   const review=reviewFor(cash),debitReview=reviewFor(debit);
+   if(review)reasons.push("Existing cash classification: "+review.category+"; review for possible duplicate attribution");
+   if(debitReview)reasons.push("Existing balance-decrease classification: "+debitReview.category);
+   // Effects are hypothetical for this pair only: never change source rows.
+   const effect={cashDelta:-cash.amount,memberDelta:-cash.amount,factionDelta:0};
+   out.push({cash,debit,status:reasons.length?"review":"candidate",reasons,effect,review});
+  }
+  out.sort((a,b)=>(b.cash.at??0)-(a.cash.at??0)||String(a.cash.id??"").localeCompare(String(b.cash.id??"")));
+  return {candidates:out,unmatched,windowMs};
+ }
+ return {transaction,headCoverage,latestTotals,reviewKey,reviewOptions,reviewEffect,unmarked,withdrawalCandidates};
 })();
 if(typeof module!=="undefined")module.exports=tornFactionMoneyHistory;

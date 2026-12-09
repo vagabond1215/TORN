@@ -3,12 +3,12 @@
 const tornFactionLedger=(()=>{
  const M=tornFactionLedgerModel,esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
  const fmt=x=>x===null||x===undefined?"—":Number(x).toLocaleString("en-US"),money=x=>x===null||x===undefined?"—":(x<0?"−$":"$")+fmt(Math.abs(x));
- let scope=null,seq=0,snapshot=null,checked=null,busy=false,next=0,requested=true,status="",query="",playerSort="name",playerDirection="asc",newName="",accountError="",accounts=[],mode="ledger",historyStatus="",historyNext=0,historySources=new Map(),historyLocal=new Map(),historyLocalAt=new Map(),historyRequest=null,historySeq=0,historyBusy=false,historyLoaded=false,historyRestoring=false,historyChecked=new Map(),historyCoverage={},balanceLoaded=false,balanceRestoring=false,balanceRecord=null,balanceRoster=null,cacheStatus="",balanceDenied=false,reviewTarget=null,reviewNotice="",unmarkedPage=0,auditPage=0,reviewRevision=null;
+ let scope=null,seq=0,snapshot=null,checked=null,busy=false,next=0,requested=true,status="",query="",playerSort="name",playerDirection="asc",newName="",accountError="",accounts=[],mode="ledger",historyStatus="",historyNext=0,historySources=new Map(),historyLocal=new Map(),historyLocalAt=new Map(),historyRequest=null,historySeq=0,historyBusy=false,historyLoaded=false,historyRestoring=false,historyChecked=new Map(),historyCoverage={},balanceLoaded=false,balanceRestoring=false,balanceRecord=null,balanceRoster=null,cacheStatus="",balanceDenied=false,reviewTarget=null,reviewNotice="",unmarkedPage=0,auditPage=0,reviewRevision=null,reconciliationPage=0;
  const defaults=()=>[];
  function current(){
   const a=tornGuideApi.factionAccess(),s=a.snapshot,valid=s&&!a.stale&&s.owner===tornGuideApi.state.identity?.id&&Array.isArray(s.rows);
   const k=valid?JSON.stringify([s.owner,s.faction,s.connection]):null;
-  if(scope!==k){scope=k;seq++;snapshot=null;checked=null;busy=false;next=0;requested=true;status="";query="";playerSort="name";playerDirection="asc";newName="";accountError="";accounts=defaults();historyStatus="";historyNext=0;historySources=new Map();historyLocal=new Map();historyLocalAt=new Map();historyRequest=null;historyBusy=false;historyLoaded=false;historyRestoring=false;historyChecked=new Map();historyCoverage={};balanceLoaded=false;balanceRestoring=false;balanceRecord=null;balanceRoster=null;cacheStatus="";balanceDenied=false;reviewTarget=null;reviewNotice="";unmarkedPage=0;auditPage=0;reviewRevision=null;}
+  if(scope!==k){scope=k;seq++;snapshot=null;checked=null;busy=false;next=0;requested=true;status="";query="";playerSort="name";playerDirection="asc";newName="";accountError="";accounts=defaults();historyStatus="";historyNext=0;historySources=new Map();historyLocal=new Map();historyLocalAt=new Map();historyRequest=null;historyBusy=false;historyLoaded=false;historyRestoring=false;historyChecked=new Map();historyCoverage={};balanceLoaded=false;balanceRestoring=false;balanceRecord=null;balanceRoster=null;cacheStatus="";balanceDenied=false;reviewTarget=null;reviewNotice="";unmarkedPage=0;auditPage=0;reviewRevision=null;reconciliationPage=0;}
   if(valid&&balanceRecord&&balanceRoster!==s.rows){const restored=M.restoreBalance(balanceRecord,s,s.rows);snapshot=restored?.snapshot??null;checked=restored?.at??null;balanceRoster=s.rows;}
   return valid?s:null;
  }
@@ -186,18 +186,31 @@ const tornFactionLedger=(()=>{
   const options=H().reviewOptions(row);if(!key||!options.length||!uniqueReviewRow(key))return esc(row.category?row.category+(row.account?" · "+row.account:""):"Unclassified");
   return (row.category?esc(row.category+(row.account?" · "+row.account:""))+" ":"")+'<button type="button" data-ledger-review="'+esc(key)+'">Classify</button>';
  }
+ function matchingFor(rows,reviews){return H().withdrawalCandidates(rows,snapshot?.members??[],historyCoverage,reviews);}
+ function pairNotice(row){
+  if(row.kind!=="Money given / withdrawal")return "";
+  try{
+   const p=matchingFor(transactionRows(),reviewRows()).candidates.find(x=>H().reviewKey(x.cash)===H().reviewKey(row)&&x.cash.at===row.at&&x.cash.text===row.text);
+   if(!p)return "";
+   return '<p role="status" class="ledger-status"><strong>Possible paired withdrawal:</strong> '+(p.debit?esc(p.debit.text):"Multiple possible balance decreases.")+' '+esc(p.reasons.join(" · "))+' If these are two legs of one withdrawal, the combined faction effect is zero. Do not classify the cash leg as a separate expense or a second player debit. Paired confirmation is not yet available.</p>';
+  }catch{return '<p class="ledger-status">Pairing evidence unavailable.</p>';}
+ }
  function reviewPanel(){
   if(!reviewTarget)return "";
   const row=uniqueReviewRow(reviewTarget);if(!row)return '<p>Observation unavailable or ambiguous.</p>';
   localWarRows();const prior=reviewRevision?.current,names=["General","Player account",...accounts.map(x=>x.name).filter(x=>x!=="General"&&x!=="Player account")];
   const options=(values,selected)=>values.map(x=>'<option '+(x===selected?"selected":"")+'>'+esc(x)+'</option>').join("");
-  return '<section class="panel-content" data-ledger-review-form><strong>'+(prior?"Correct saved classification":"Classify observed transaction")+'</strong>'+(prior?'<p>Current: '+esc(prior.category+" · "+prior.account+" · "+prior.note)+'. Original will be retained.</p>':"")+'<p>'+esc(row.text)+'</p><label>Category <select data-review-category>'+options(H().reviewOptions(row),prior?.category)+'</select></label> <label>Funding account <select data-review-account>'+options(names,prior?.account)+'</select></label> <label>Reason / what for <input data-review-note maxlength="500"></label><p class="fine-print">Player deposits and withdrawals use Player account; donations and war payouts use General. Named-account withdrawals reduce combined available earmarks after a newer complete balance observation. For cash payments, confirm this is not a second entry for an already credited payout. Corrections change local attribution only.</p><label><input type="checkbox" data-review-confirm> I reviewed this observation and funding source.</label> <button type="button" data-ledger-review-save>Save '+(prior?"correction":"classification")+'</button> <button type="button" data-ledger-review-cancel>Cancel</button></section>';
+  return '<section class="panel-content" data-ledger-review-form><strong>'+(prior?"Correct saved classification":"Classify observed transaction")+'</strong>'+(prior?'<p>Current: '+esc(prior.category+" · "+prior.account+" · "+prior.note)+'. Original will be retained.</p>':"")+'<p>'+esc(row.text)+'</p>'+pairNotice(row)+'<label>Category <select data-review-category>'+options(H().reviewOptions(row),prior?.category)+'</select></label> <label>Funding account <select data-review-account>'+options(names,prior?.account)+'</select></label> <label>Reason / what for <input data-review-note maxlength="500"></label><p class="fine-print">Player deposits and withdrawals use Player account; donations and war payouts use General. Named-account withdrawals reduce combined available earmarks after a newer complete balance observation. For cash payments, confirm this is not a second entry for an already credited payout. Corrections change local attribution only.</p><label><input type="checkbox" data-review-confirm> I reviewed this observation and funding source.</label> <button type="button" data-ledger-review-save>Save '+(prior?"correction":"classification")+'</button> <button type="button" data-ledger-review-cancel>Cancel</button></section>';
  }
  async function saveReview(){
   const s=current(),v=mounted(),key=reviewTarget,row=uniqueReviewRow(key),token=seq;if(!s||!v||!row)return;
   const category=v.querySelector("[data-review-category]")?.value,account=v.querySelector("[data-review-account]")?.value,note=v.querySelector("[data-review-note]")?.value,approved=v.querySelector("[data-review-confirm]")?.checked;
   try{
    if(!approved||!note?.trim())throw Error("Review the transaction and enter a reason.");
+   // A possible debit/cash pair must not be independently booked through the
+   // ordinary classification path. Leave it visible until a linked review exists.
+   const paired=()=>row.kind==="Money given / withdrawal"&&matchingFor(transactionRows(),reviewRows()).candidates.some(x=>H().reviewKey(x.cash)===key&&x.cash.at===row.at&&x.cash.text===row.text);
+   if(paired()&&["Player withdrawal","Fund withdrawal"].includes(category))throw Error("Possible paired withdrawal; independent classification would risk double-counting. Leave for linked reconciliation.");
    const effect=H().reviewEffect(row,category),named=account!=="General"&&account!=="Player account",prior=reviewRevision;
    if(prior&&(!Number.isSafeInteger(checked)||Date.now()-checked>=300000||snapshot?.liquid==null))throw Error("Refresh complete balances before correcting.");
    if(["Player withdrawal","Player deposit"].includes(category)!==(account==="Player account")||["War payout","Donation"].includes(category)&&account!=="General")throw Error("Select the appropriate funding account.");
@@ -208,6 +221,7 @@ const tornFactionLedger=(()=>{
    await navigator.locks.request("torn-guide:war-earmarks:"+JSON.stringify([s.owner,s.faction]),{mode:"exclusive",ifAvailable:true},lock=>{
     const live=current(),fresh=uniqueReviewRow(key);if(!lock||!live||seq!==token||reviewTarget!==key||!mounted()||fresh?.text!==row.text||fresh?.at!==row.at)throw Error("Observation or account changed; retry.");
     if(named&&(!Number.isSafeInteger(checked)||checked<row.at+1000||snapshot?.liquid==null))throw Error("Balance observation changed; retry.");
+    if(paired()&&["Player withdrawal","Fund withdrawal"].includes(category))throw Error("New pairing evidence; leave for linked reconciliation.");
     if(JSON.stringify(revisionFor(fresh))!==JSON.stringify(prior))throw Error("Classification changed; reopen review.");
     if(correction){if(Date.now()-checked>=300000||snapshot?.liquid==null)throw Error("Refresh complete balances first.");M.saveCorrection(localStorage,s,correction,snapshot.liquid);}
     else M.saveReview(localStorage,s,q,[],snapshot?.liquid??null);
@@ -219,6 +233,13 @@ const tornFactionLedger=(()=>{
   const rows=H().unmarked(all,reviews),size=50,pages=Math.max(1,Math.ceil(rows.length/size));
   unmarkedPage=Math.min(Math.max(0,unmarkedPage),pages-1);
   return '<section class="ledger-unmarked"><div class="ledger-heading"><h3>Unmarked transactions ('+rows.length+')</h3><div class="war-inline"><button type="button" data-ledger-unmarked-page="-1" '+(unmarkedPage===0?"disabled":"")+'>Previous</button><span>Page '+(unmarkedPage+1)+' / '+pages+'</span><button type="button" data-ledger-unmarked-page="1" '+(unmarkedPage+1>=pages?"disabled":"")+'>Next</button></div></div><p class="ledger-status">All retained unmarked funds observations; OC income/payouts and explicit war payouts excluded. Ordinary deposits are included even with zero faction change. Unknown or ambiguous observations remain visible; history coverage is incomplete.</p>'+ (error?'<p>Reviews unavailable; count may include previously reviewed observations.</p>':"")+(rows.length?table(["Time (TCT)","Movement","Amount","Category / funding","Detail"],rows.slice(unmarkedPage*size,(unmarkedPage+1)*size).map(x=>[new Date(x.at).toISOString().slice(0,19).replace("T"," "),esc(x.kind),esc(money(x.amount)),error?"Review unavailable":reviewMarkup(x,reviews),esc(x.text)])):"<p>No unmarked transactions in retained observations.</p>")+'</section>';
+ }
+ function reconciliationMarkup(all,reviews,error){
+  if(error)return '<p class="ledger-status">Reconciliation unavailable while local reviews cannot be read.</p>';
+  const result=matchingFor(all,reviews),rows=result.candidates,size=25,pages=Math.max(1,Math.ceil(rows.length/size));
+  reconciliationPage=Math.min(Math.max(0,reconciliationPage),pages-1);
+  const ready=rows.filter(x=>x.status==="candidate").length;
+  return '<section class="ledger-unmarked"><div class="ledger-heading"><h3>Withdrawal reconciliation ('+rows.length+' possible pairs)</h3><div class="war-inline"><button type="button" data-ledger-reconcile-page="-1" '+(reconciliationPage===0?"disabled":"")+'>Previous</button><span>Page '+(reconciliationPage+1)+' / '+pages+'</span><button type="button" data-ledger-reconcile-page="1" '+(reconciliationPage+1>=pages?"disabled":"")+'>Next</button></div></div><p class="ledger-status">'+ready+' strong candidates · '+(rows.length-ready)+' require additional evidence · '+result.unmatched.length+' cash withdrawals without nearby matching decrease. Candidates use a 60-second window, exact amount and member; actor, stable identity, roster and coverage checked. No pair is confirmed or booked automatically. Matching credits are not assumed to be withdrawals.</p>'+(rows.length?table(["Cash observation","Possible balance decrease","Amount","If paired: faction effect","Evidence / status"],rows.slice(reconciliationPage*size,(reconciliationPage+1)*size).map(x=>[esc(x.cash.text),x.debit?esc(x.debit.text):"Multiple candidates",money(x.cash.amount),x.effect?money(x.effect.factionDelta):"—",esc(x.status==="candidate"?"Candidate only; manual confirmation needed":x.reasons.join(" · "))])):"<p>No possible debit/cash pairs in retained observations.</p>")+'</section>';
  }
  function transactions(){
   const all=transactionRows();let reviews=[],reviewError="";try{reviews=reviewRows();}catch(e){reviewError=String(e.message??e);}
@@ -232,7 +253,7 @@ const tornFactionLedger=(()=>{
    const warning=historyStatus&&!/^Waiting for shared API budget\b/i.test(historyStatus)&&!/^API coordinator busy\b/i.test(historyStatus)&&!/^Shared API slot busy\b/i.test(historyStatus)?'<p class="ledger-status" role="status">'+esc(historyStatus)+'</p>':"";
    return warning+playerHistory(rows,signed);
   }
-  return intro+'<p data-ledger-review-notice role="status">'+esc(reviewError||reviewNotice)+'</p>'+(reviewError?"":reviewPanel())+unmarkedMarkup(all,reviews,reviewError)+'<h3>Observed faction fund movements</h3>'+table(["Time (TCT)","Movement","Amount","Vault change","Player change","Faction change","Category / funding","Detail"],rows.slice(0,200).map(x=>{
+  return intro+'<p data-ledger-review-notice role="status">'+esc(reviewError||reviewNotice)+'</p>'+(reviewError?"":reviewPanel())+reconciliationMarkup(all,reviews,reviewError)+unmarkedMarkup(all,reviews,reviewError)+'<h3>Observed faction fund movements</h3>'+table(["Time (TCT)","Movement","Amount","Vault change","Player change","Faction change","Category / funding","Detail"],rows.slice(0,200).map(x=>{
    const at=new Date(x.at).toISOString().slice(0,19).replace("T"," ");
    return [at,esc(x.kind),esc(money(x.amount)),esc(signed(x.cashDelta)),esc(signed(x.memberDelta)),esc(signed(x.factionDelta)),reviewError?"Review unavailable":reviewMarkup(x,reviews),esc(x.text)];
   }));
@@ -363,10 +384,11 @@ const tornFactionLedger=(()=>{
  function wire(view){
   if(view.dataset.ledgerWired)return;view.dataset.ledgerWired="1";
   view.addEventListener("click",async e=>{
-   if(!mounted()||!current())return;const b=e.target.closest("[data-ledger-refresh],[data-ledger-add],[data-ledger-remove],[data-ledger-opening],[data-ledger-transfer],[data-ledger-reverse],[data-ledger-audit-page],[data-ledger-sort],[data-ledger-review],[data-ledger-review-save],[data-ledger-review-cancel],[data-ledger-unmarked-page]");if(!b)return;
+   if(!mounted()||!current())return;const b=e.target.closest("[data-ledger-refresh],[data-ledger-add],[data-ledger-remove],[data-ledger-opening],[data-ledger-transfer],[data-ledger-reverse],[data-ledger-audit-page],[data-ledger-sort],[data-ledger-review],[data-ledger-review-save],[data-ledger-review-cancel],[data-ledger-unmarked-page],[data-ledger-reconcile-page]");if(!b)return;
    if(b.hasAttribute("data-ledger-audit-page")){auditPage+=Number(b.dataset.ledgerAuditPage);paint("[data-ledger-account-audit]",accountAuditMarkup);mounted()?.querySelector("[data-ledger-account-audit] details")?.setAttribute("open","");return;}
    if(b.hasAttribute("data-ledger-reverse")){b.disabled=true;try{await reverseTransfer(b.dataset.ledgerReverse);}finally{b.disabled=false;}return;}
    if(b.hasAttribute("data-ledger-transfer")){b.disabled=true;try{await transferAccount();}finally{b.disabled=false;}return;}
+   if(b.hasAttribute("data-ledger-reconcile-page")){if(!reviewTarget){reconciliationPage+=Number(b.dataset.ledgerReconcilePage);paintHistory();}return;}
    if(b.hasAttribute("data-ledger-unmarked-page")){if(!reviewTarget){unmarkedPage+=Number(b.dataset.ledgerUnmarkedPage);paintHistory();}return;}
    if(b.hasAttribute("data-ledger-review")){const row=uniqueReviewRow(b.dataset.ledgerReview);if(!row)return;try{reviewRevision=revisionFor(row);reviewTarget=b.dataset.ledgerReview;reviewNotice="";paint("[data-ledger-history]",transactions);mounted()?.querySelector("[data-ledger-review-form]")?.scrollIntoView?.({block:"nearest"});}catch(err){reviewNotice=String(err.message??err);}return;}
    if(b.hasAttribute("data-ledger-review-cancel")){reviewTarget=null;reviewRevision=null;reviewNotice="";paintHistory();return;}
