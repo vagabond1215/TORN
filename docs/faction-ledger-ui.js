@@ -3,12 +3,12 @@
 const tornFactionLedger=(()=>{
  const M=tornFactionLedgerModel,esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
  const fmt=x=>x===null||x===undefined?"—":Number(x).toLocaleString("en-US"),money=x=>x===null||x===undefined?"—":(x<0?"−$":"$")+fmt(Math.abs(x));
- let scope=null,seq=0,snapshot=null,checked=null,busy=false,next=0,requested=true,status="",query="",playerSort="name",playerDirection="asc",newName="",accountError="",accounts=[],mode="ledger",historyStatus="",historyNext=0,historySources=new Map(),historyLocal=new Map(),historyLocalAt=new Map(),historyRequest=null,historySeq=0,historyBusy=false,historyLoaded=false,historyRestoring=false,historyChecked=new Map(),historyCoverage={},balanceLoaded=false,balanceRestoring=false,balanceRecord=null,balanceRoster=null,cacheStatus="",balanceDenied=false,reviewTarget=null,reviewNotice="";
+ let scope=null,seq=0,snapshot=null,checked=null,busy=false,next=0,requested=true,status="",query="",playerSort="name",playerDirection="asc",newName="",accountError="",accounts=[],mode="ledger",historyStatus="",historyNext=0,historySources=new Map(),historyLocal=new Map(),historyLocalAt=new Map(),historyRequest=null,historySeq=0,historyBusy=false,historyLoaded=false,historyRestoring=false,historyChecked=new Map(),historyCoverage={},balanceLoaded=false,balanceRestoring=false,balanceRecord=null,balanceRoster=null,cacheStatus="",balanceDenied=false,reviewTarget=null,reviewNotice="",unmarkedPage=0;
  const defaults=()=>["Armory","Xanax","Events"].map(name=>({name,value:"0"}));
  function current(){
   const a=tornGuideApi.factionAccess(),s=a.snapshot,valid=s&&!a.stale&&s.owner===tornGuideApi.state.identity?.id&&Array.isArray(s.rows);
   const k=valid?JSON.stringify([s.owner,s.faction,s.connection]):null;
-  if(scope!==k){scope=k;seq++;snapshot=null;checked=null;busy=false;next=0;requested=true;status="";query="";playerSort="name";playerDirection="asc";newName="";accountError="";accounts=defaults();historyStatus="";historyNext=0;historySources=new Map();historyLocal=new Map();historyLocalAt=new Map();historyRequest=null;historyBusy=false;historyLoaded=false;historyRestoring=false;historyChecked=new Map();historyCoverage={};balanceLoaded=false;balanceRestoring=false;balanceRecord=null;balanceRoster=null;cacheStatus="";balanceDenied=false;reviewTarget=null;reviewNotice="";}
+  if(scope!==k){scope=k;seq++;snapshot=null;checked=null;busy=false;next=0;requested=true;status="";query="";playerSort="name";playerDirection="asc";newName="";accountError="";accounts=defaults();historyStatus="";historyNext=0;historySources=new Map();historyLocal=new Map();historyLocalAt=new Map();historyRequest=null;historyBusy=false;historyLoaded=false;historyRestoring=false;historyChecked=new Map();historyCoverage={};balanceLoaded=false;balanceRestoring=false;balanceRecord=null;balanceRoster=null;cacheStatus="";balanceDenied=false;reviewTarget=null;reviewNotice="";unmarkedPage=0;}
   if(valid&&balanceRecord&&balanceRoster!==s.rows){const restored=M.restoreBalance(balanceRecord,s,s.rows);snapshot=restored?.snapshot??null;checked=restored?.at??null;balanceRoster=s.rows;}
   return valid?s:null;
  }
@@ -83,7 +83,7 @@ const tornFactionLedger=(()=>{
    const movement=(x.member?x.member+" · ":"")+x.kind;
    const hasChange=Number.isSafeInteger(x.memberDelta),hasCash=Number.isSafeInteger(x.cashDelta);
    const amount=hasChange?signed(x.memberDelta):hasCash?signed(x.cashDelta):money(x.amount);
-   const amountTip=hasChange?(x.memberDeltaSource==="reviewed withdrawal"?"Player balance effect attributed by local review; not independently reported.":x.memberDeltaSource?"Deposit amount; balance change derived from deposit rule.":"Confirmed member balance change."):hasCash?"Cash movement only; member balance effect not verified.": "Transaction direction not verified.";
+   const amountTip=hasChange?(["reviewed withdrawal","reviewed deposit"].includes(x.memberDeltaSource)?"Player balance effect attributed by local review; not independently reported.":x.memberDeltaSource?"Deposit amount; balance change derived from deposit rule.":"Confirmed member balance change."):hasCash?"Cash movement only; member balance effect not verified.": "Transaction direction not verified.";
    return '<article class="ledger-history-item" role="listitem"><time class="ledger-history-time" datetime="'+esc(iso)+'"><strong>'+esc(day)+'</strong><span>'+esc(time)+' TCT</span></time>'+
     '<div class="ledger-history-main"><div class="ledger-history-summary">'+cell("Player / type",movement,"ledger-history-movement")+cell("Amount",amount,"",amountTip)+cell("Total",x.displayAfterSource?money(x.displayAfter)+"*":money(x.after),"",x.displayAfterSource?"Derived from latest balance observed "+new Date(x.displayAfterAt).toISOString().slice(0,19).replace("T"," ")+" TCT; funds history checked through observation, no later known change.":x.after==null?"Ending balance not included in this record":"Confirmed balance after transaction")+'</div>'+
     '<div class="ledger-history-detail">'+esc(x.text)+'</div></div></article>';
@@ -106,7 +106,7 @@ const tornFactionLedger=(()=>{
   if(!reviewTarget)return "";
   const row=uniqueReviewRow(reviewTarget);if(!row)return '<p>Observation unavailable or ambiguous.</p>';
   const names=[...localWarRows()].filter(([,n])=>n>0).map(([k])=>accounts.find(a=>a.name.toLowerCase()===k)?.name??k);
-  return '<section class="panel-content" data-ledger-review-form><strong>Classify observed transaction</strong><p>'+esc(row.text)+'</p><label>Category <select data-review-category>'+H().reviewOptions(row).map(x=>'<option>'+esc(x)+'</option>').join("")+'</select></label> <label>Funding account <select data-review-account><option>General</option><option>Player account</option>'+names.filter(x=>x!=="General"&&x!=="Player account").map(x=>'<option>'+esc(x)+'</option>').join("")+'</select></label> <label>Reason / what for <input data-review-note maxlength="500"></label><p class="fine-print">Player withdrawals use Player account; war payouts use General. Named-account withdrawals release only retained war earmarks after a newer complete balance observation. For cash payments, confirm this is not a second entry for an already credited payout.</p><label><input type="checkbox" data-review-confirm> I reviewed this observation and funding source.</label> <button type="button" data-ledger-review-save>Save classification</button> <button type="button" data-ledger-review-cancel>Cancel</button></section>';
+  return '<section class="panel-content" data-ledger-review-form><strong>Classify observed transaction</strong><p>'+esc(row.text)+'</p><label>Category <select data-review-category>'+H().reviewOptions(row).map(x=>'<option>'+esc(x)+'</option>').join("")+'</select></label> <label>Funding account <select data-review-account><option>General</option><option>Player account</option>'+names.filter(x=>x!=="General"&&x!=="Player account").map(x=>'<option>'+esc(x)+'</option>').join("")+'</select></label> <label>Reason / what for <input data-review-note maxlength="500"></label><p class="fine-print">Player deposits and withdrawals use Player account; donations and war payouts use General. Named-account withdrawals release only retained war earmarks after a newer complete balance observation. For cash payments, confirm this is not a second entry for an already credited payout.</p><label><input type="checkbox" data-review-confirm> I reviewed this observation and funding source.</label> <button type="button" data-ledger-review-save>Save classification</button> <button type="button" data-ledger-review-cancel>Cancel</button></section>';
  }
  async function saveReview(){
   const s=current(),v=mounted(),key=reviewTarget,row=uniqueReviewRow(key),token=seq;if(!s||!v||!row)return;
@@ -114,7 +114,7 @@ const tornFactionLedger=(()=>{
   try{
    if(!approved||!note?.trim())throw Error("Review the transaction and enter a reason.");
    const effect=H().reviewEffect(row,category),named=account!=="General"&&account!=="Player account";
-   if(category==="Player withdrawal"?account!=="Player account":account==="Player account"||category==="War payout"&&account!=="General")throw Error("Select the appropriate funding account.");
+   if(["Player withdrawal","Player deposit"].includes(category)!==(account==="Player account")||["War payout","Donation"].includes(category)&&account!=="General")throw Error("Select the appropriate funding account.");
    if(named&&(!localWarRows().has(account.toLowerCase())||effect.factionDelta!==-row.amount||!Number.isSafeInteger(checked)||checked<row.at+1000||snapshot?.liquid==null))throw Error("Named funding requires a confirmed faction expense and a newer complete vault snapshot.");
    if(typeof navigator==="undefined"||!navigator.locks?.request)throw Error("Browser Web Locks required.");
    const q={key,text:row.text,at:row.at,category,note,account,amount:row.amount,reviewedAt:Date.now(),release:named?row.amount:0};
@@ -125,6 +125,11 @@ const tornFactionLedger=(()=>{
    });
    if(seq===token){reviewTarget=null;reviewNotice="Classification saved locally; no money moved.";redraw();paintHistory();}
   }catch(e){if(seq===token){reviewNotice=String(e.message??e);const n=mounted()?.querySelector("[data-ledger-review-notice]");if(n)n.textContent=reviewNotice;}}
+ }
+ function unmarkedMarkup(all,reviews,error){
+  const rows=H().unmarked(all,reviews),size=50,pages=Math.max(1,Math.ceil(rows.length/size));
+  unmarkedPage=Math.min(Math.max(0,unmarkedPage),pages-1);
+  return '<section class="ledger-unmarked"><div class="ledger-heading"><h3>Unmarked transactions ('+rows.length+')</h3><div class="war-inline"><button type="button" data-ledger-unmarked-page="-1" '+(unmarkedPage===0?"disabled":"")+'>Previous</button><span>Page '+(unmarkedPage+1)+' / '+pages+'</span><button type="button" data-ledger-unmarked-page="1" '+(unmarkedPage+1>=pages?"disabled":"")+'>Next</button></div></div><p class="ledger-status">All retained unmarked funds observations; OC income/payouts and explicit war payouts excluded. Ordinary deposits are included even with zero faction change. Unknown or ambiguous observations remain visible; history coverage is incomplete.</p>'+ (error?'<p>Reviews unavailable; count may include previously reviewed observations.</p>':"")+(rows.length?table(["Time (TCT)","Movement","Amount","Category / funding","Detail"],rows.slice(unmarkedPage*size,(unmarkedPage+1)*size).map(x=>[new Date(x.at).toISOString().slice(0,19).replace("T"," "),esc(x.kind),esc(money(x.amount)),error?"Review unavailable":reviewMarkup(x,reviews),esc(x.text)])):"<p>No unmarked transactions in retained observations.</p>")+'</section>';
  }
  function transactions(){
   const all=transactionRows();let reviews=[],reviewError="";try{reviews=reviewRows();}catch(e){reviewError=String(e.message??e);}
@@ -138,7 +143,7 @@ const tornFactionLedger=(()=>{
    const warning=historyStatus&&!/^Waiting for shared API budget\b/i.test(historyStatus)&&!/^API coordinator busy\b/i.test(historyStatus)&&!/^Shared API slot busy\b/i.test(historyStatus)?'<p class="ledger-status" role="status">'+esc(historyStatus)+'</p>':"";
    return warning+playerHistory(rows,signed);
   }
-  return intro+'<p data-ledger-review-notice role="status">'+esc(reviewError||reviewNotice)+'</p>'+(reviewError?"":reviewPanel())+table(["Time (TCT)","Movement","Amount","Vault change","Player change","Faction change","Category / funding","Detail"],rows.slice(0,200).map(x=>{
+  return intro+'<p data-ledger-review-notice role="status">'+esc(reviewError||reviewNotice)+'</p>'+(reviewError?"":reviewPanel())+unmarkedMarkup(all,reviews,reviewError)+'<h3>Observed faction fund movements</h3>'+table(["Time (TCT)","Movement","Amount","Vault change","Player change","Faction change","Category / funding","Detail"],rows.slice(0,200).map(x=>{
    const at=new Date(x.at).toISOString().slice(0,19).replace("T"," ");
    return [at,esc(x.kind),esc(money(x.amount)),esc(signed(x.cashDelta)),esc(signed(x.memberDelta)),esc(signed(x.factionDelta)),reviewError?"Review unavailable":reviewMarkup(x,reviews),esc(x.text)];
   }));
@@ -272,7 +277,8 @@ const tornFactionLedger=(()=>{
  function wire(view){
   if(view.dataset.ledgerWired)return;view.dataset.ledgerWired="1";
   view.addEventListener("click",async e=>{
-   if(!mounted()||!current())return;const b=e.target.closest("[data-ledger-refresh],[data-ledger-add],[data-ledger-remove],[data-ledger-sort],[data-ledger-review],[data-ledger-review-save],[data-ledger-review-cancel]");if(!b)return;
+   if(!mounted()||!current())return;const b=e.target.closest("[data-ledger-refresh],[data-ledger-add],[data-ledger-remove],[data-ledger-sort],[data-ledger-review],[data-ledger-review-save],[data-ledger-review-cancel],[data-ledger-unmarked-page]");if(!b)return;
+   if(b.hasAttribute("data-ledger-unmarked-page")){if(!reviewTarget){unmarkedPage+=Number(b.dataset.ledgerUnmarkedPage);paintHistory();}return;}
    if(b.hasAttribute("data-ledger-review")){reviewTarget=b.dataset.ledgerReview;reviewNotice="";paint("[data-ledger-history]",transactions);return;}
    if(b.hasAttribute("data-ledger-review-cancel")){reviewTarget=null;reviewNotice="";paintHistory();return;}
    if(b.hasAttribute("data-ledger-review-save")){b.disabled=true;try{await saveReview();}finally{b.disabled=false;}return;}
@@ -301,7 +307,7 @@ const tornFactionLedger=(()=>{
  }
  // Other tabs may apply the same local earmark journal. Do not replace a focused edit.
  let earmarkRedraw=false;
- window.addEventListener("storage",e=>{const s=current(),v=mounted();if(!s||!v||mode!=="ledger"||e.key!==null&&e.key!=="torn-guide:war-earmarks:v1:"+JSON.stringify([s.owner,s.faction]))return;const panel=v.querySelector("[data-ledger-accounts]");if(panel?.contains(document.activeElement)){earmarkRedraw=true;updateTotals();}else redraw();});
+ window.addEventListener("storage",e=>{const s=current(),v=mounted();if(!s||!v||mode!=="ledger"||e.key!==null&&e.key!=="torn-guide:war-earmarks:v1:"+JSON.stringify([s.owner,s.faction]))return;const panel=v.querySelector("[data-ledger-accounts]");if(panel?.contains(document.activeElement)){earmarkRedraw=true;updateTotals();}else redraw();paintHistory();});
  function tick(){
   const was=scope,s=current();if(was!==scope&&mounted()){const v=mounted();v.innerHTML='<div class="panel-content">Faction access changed. Reopen Ledger.</div>';return;}
   if(!s||!mounted()||document.visibilityState!=="visible")return;

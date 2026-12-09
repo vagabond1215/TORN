@@ -39,3 +39,8 @@ assert.ok(source.includes('["Member [ID]","Hits","Payout","Check","Credit"]'));
 assert.ok(source.includes('["Member [ID]","Xanax","Cost","Faction earned","Net profit"]'));
 assert.ok(source.includes('!!o.official&&!!financialScope()&&eligible.has(x.id)'));
 console.log("War sale formatting, layout and manual payout prefill shortcuts passed.");
+
+const s={owner:1,faction:2},c={id:42,end:123},map=new Map(),storage={getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v),removeItem:k=>map.delete(k)};
+assert.equal(ui.payoutAttempt(storage,s,c,1),null);assert.equal(ui.rememberAttempt(storage,s,c,1,100,1000),true);assert.equal(ui.rememberAttempt(storage,s,c,1,100,1001),false);
+assert.equal(ui.payoutAttempt(storage,s,c,1).amount,100);assert.equal(ui.payoutAttempt(storage,s,{...c,id:43},1),null);assert.equal(ui.payoutAttempt(storage,{...s,owner:2},c,1),null);assert.equal(ui.payoutAttempt(storage,s,c,2),null);
+const attempt=ui.payoutAttempt(storage,s,c,1);const pending=ui.payoutShortcut({id:1,name:"A"},{payout:100},true,{attempt,matched:false});assert.ok(pending.includes("✓"));assert.ok(!pending.includes("href="));assert.ok(pending.includes("Not proof of payment"));assert.ok(ui.payoutShortcut({id:1,name:"A"},{payout:200},true,{attempt,matched:true}).includes("Previous Give amount differs"));ui.clearAttempt(storage,s,c,1);assert.equal(ui.payoutAttempt(storage,s,c,1),null);

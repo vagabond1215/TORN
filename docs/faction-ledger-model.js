@@ -112,10 +112,10 @@ const tornFactionLedgerModel=(()=>{
  function readWarEarmarks(storage,s){return readJournal(storage,s).receipts;}
  function readReviews(storage,s){return readJournal(storage,s).reviews;}
  function reviewRecord(x){
-  if(typeof x?.key!=="string"||x.key.length>300||typeof x.text!=="string"||!x.text||x.text.length>4000||!Number.isSafeInteger(x.at)||x.at<=0||!["War payout","Fund withdrawal","Other","Player withdrawal"].includes(x.category)||typeof x.note!=="string"||x.note.length>500||!x.note.trim()||typeof x.account!=="string"||!x.account.trim()||x.account.length>60||!Number.isSafeInteger(x.amount)||x.amount<=0||!Number.isSafeInteger(x.reviewedAt)||x.reviewedAt<x.at||!Number.isSafeInteger(x.release)||x.release<0||x.release>x.amount)throw Error("Invalid transaction review.");
+  if(typeof x?.key!=="string"||x.key.length>300||typeof x.text!=="string"||!x.text||x.text.length>4000||!Number.isSafeInteger(x.at)||x.at<=0||!["War payout","Fund withdrawal","Other","Player withdrawal","Player deposit","Donation"].includes(x.category)||typeof x.note!=="string"||x.note.length>500||!x.note.trim()||typeof x.account!=="string"||!x.account.trim()||x.account.length>60||!Number.isSafeInteger(x.amount)||x.amount<=0||!Number.isSafeInteger(x.reviewedAt)||x.reviewedAt<x.at||!Number.isSafeInteger(x.release)||x.release<0||x.release>x.amount)throw Error("Invalid transaction review.");
   const key=JSON.parse(x.key);if(!Array.isArray(key)||key.length!==2||!["depositFunds","giveFunds"].includes(key[0])||typeof key[1]!=="string"||!key[1]||key[1].length>120)throw Error("Invalid transaction identity.");
-  if(x.release&&(x.account==="General"||x.category==="Player withdrawal"||x.category==="War payout"||x.release!==x.amount))throw Error("Invalid named account release.");
-  if(x.category==="Player withdrawal"&&x.account!=="Player account"||x.category==="War payout"&&x.account!=="General"||x.category!=="Player withdrawal"&&x.account==="Player account")throw Error("Invalid funding account.");
+  if(x.release&&(x.account==="General"||["Player withdrawal","Player deposit","Donation","War payout"].includes(x.category)||x.release!==x.amount))throw Error("Invalid named account release.");
+  if(["Player withdrawal","Player deposit"].includes(x.category)!==(x.account==="Player account")||["War payout","Donation"].includes(x.category)&&x.account!=="General")throw Error("Invalid funding account.");
   return {key:x.key,text:x.text,at:x.at,category:x.category,note:x.note.trim(),account:x.account,amount:x.amount,reviewedAt:x.reviewedAt,release:x.release};
  }
  function warAmounts(receipts,reviews=[]){

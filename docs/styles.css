@@ -3386,3 +3386,6 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
 #topic-view .inventory-detail-row>details>summary>.inventory-row-title{min-width:0;overflow-wrap:anywhere}
 #topic-view .inventory-item-tabs{flex-wrap:wrap}
 #topic-view .inventory-filterbar button:focus-visible{outline-offset:-2px}
+
+/* Local payout attempt, distinct from observed balance verification. */
+.war-give-attempt{color:#76c893;font-weight:700;font-size:1rem}.war-member-table [data-war-attempt-reset]{font-size:.65rem;padding:2px 4px}.war-member-table [data-war-attempt-reset][hidden]{display:none}.ledger-unmarked{margin-block:1rem;padding-block:.5rem;border-bottom:1px solid var(--border)}

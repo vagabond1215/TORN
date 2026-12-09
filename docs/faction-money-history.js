@@ -72,18 +72,31 @@ const tornFactionMoneyHistory=(()=>{
  function reviewOptions(row){
   if(!reviewKey(row)||!Number.isSafeInteger(row.amount)||row.amount<=0)return [];
   if(row.category==="War payout")return ["War payout"];
+  if(row.kind==="Donation")return ["Donation"];
+  if(row.kind==="Deposit")return ["Player deposit","Donation","Other"];
   if(row.kind==="Balance adjustment")return row.memberDelta>0?["War payout","Fund withdrawal","Other"]:["Other"];
   if(row.kind==="Money given / withdrawal")return ["Player withdrawal","Fund withdrawal","Other"];
   return [];
  }
  function reviewEffect(row,category){
   if(!reviewOptions(row).includes(category))throw Error("Category is not valid for this observation.");
+  if(row.kind==="Deposit"||row.kind==="Donation")return {memberDelta:category==="Player deposit"?row.amount:category==="Donation"?0:null,cashDelta:row.amount,factionDelta:category==="Player deposit"?0:category==="Donation"?row.amount:null,memberDeltaSource:"reviewed deposit"};
   if(row.kind==="Balance adjustment")return {memberDelta:row.memberDelta,cashDelta:0,factionDelta:row.factionDelta};
   if(category==="Player withdrawal")return {memberDelta:-row.amount,cashDelta:-row.amount,factionDelta:0,memberDeltaSource:"reviewed withdrawal"};
   // A cash payment alone cannot establish whether a member balance also changed.
   // Reviewer must explicitly identify an independent faction-funded withdrawal.
   return {memberDelta:category==="Fund withdrawal"?0:null,cashDelta:-row.amount,factionDelta:category==="Fund withdrawal"?-row.amount:null};
  }
- return {transaction,headCoverage,latestTotals,reviewKey,reviewOptions,reviewEffect};
+ // Include ordinary deposits even when their net faction effect is zero.
+ // "Unmarked" means no reviewed classification, except explicit OC/war evidence.
+ function unmarked(rows,reviews){
+  return rows.filter(row=>{
+   if(["OC income","OC payout","War payout"].includes(row.category))return false;
+   const key=reviewKey(row);
+   const found=key&&reviews.some(r=>r.at===row.at&&r.text===row.text&&(r.key===key||JSON.parse(r.key)[1]===JSON.parse(key)[1])&&reviewOptions(row).includes(r.category));
+   return !found;
+  });
+ }
+ return {transaction,headCoverage,latestTotals,reviewKey,reviewOptions,reviewEffect,unmarked};
 })();
 if(typeof module!=="undefined")module.exports=tornFactionMoneyHistory;

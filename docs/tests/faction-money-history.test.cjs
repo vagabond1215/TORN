@@ -87,3 +87,10 @@ assert.equal(tx("Alice deposited $1000").cashDelta,1000);
 assert.equal(tx("Alice deposited $1000").memberDelta,1000);
 
 assert.equal(x.account,"General");assert.deepEqual(M.reviewOptions({...x,id:"war-credit",source:"giveFunds"}),["War payout"]);
+
+const dep=M.transaction({source:"depositFunds",id:"d",at:1000,text:"Alice deposited $100"});
+const donation=M.transaction({source:"depositFunds",id:"don",at:1000,text:"Alice deposited $100 as a donation"});
+assert.deepEqual(M.reviewOptions(dep),["Player deposit","Donation","Other"]);assert.equal(M.reviewEffect(dep,"Player deposit").factionDelta,0);assert.equal(M.reviewEffect(dep,"Donation").factionDelta,100);assert.equal(M.reviewEffect(dep,"Other").factionDelta,null);
+assert.equal(M.unmarked([dep,donation,stable,oc,x],[]).length,3);
+assert.equal(M.unmarked([dep,stable,oc,x],[{key:M.reviewKey(dep),at:dep.at,text:dep.text,category:"Player deposit"}]).length,1);
+assert.equal(M.unmarked([dep],[{key:M.reviewKey(dep),at:dep.at,text:"changed",category:"Player deposit"}]).length,1);

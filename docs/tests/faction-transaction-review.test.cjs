@@ -23,3 +23,7 @@ assert.throws(()=>M.saveReview(store,s,{...review,key:'["giveFunds","d"]'},[],nu
 console.log("Categorized reviews release named earmarks once; observed cash is never booked again.");
 
 assert.equal(M.saveReview(store,s,{...review,key:'["depositFunds","a"]'},[],800),"reviewed");assert.equal(M.readReviews(store,s).length,2);
+
+const deposit={...general,key:'["depositFunds","person"]',category:"Player deposit",account:"Player account",release:0};
+assert.equal(M.saveReview(store,s,deposit,[],800),"reviewed");assert.throws(()=>M.saveReview(store,s,{...deposit,key:'["depositFunds","bad"]',account:"General"},[],800),/Invalid/);
+assert.equal(M.saveReview(store,s,{...deposit,key:'["depositFunds","donation"]',category:"Donation",account:"General"},[],800),"reviewed");
