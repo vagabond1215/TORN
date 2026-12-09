@@ -99,20 +99,22 @@ const tornFactionLedgerModel=(()=>{
  }
  function readJournal(storage,s){
   const raw=storage.getItem(receiptKey(s));
-  if(raw===null)return {receipts:[],reviews:[],accountEvents:[],transfers:[]};
+  if(raw===null)return {receipts:[],reviews:[],accountEvents:[],transfers:[],corrections:[]};
   if(typeof raw!=="string"||raw.length>1048576)throw Error("Local war earmarks exceed storage limit.");
   const v=JSON.parse(raw);
-  if(![1,2,3].includes(v?.version)||v.owner!==s.owner||v.faction!==s.faction||!Array.isArray(v.receipts)||v.receipts.length>1000)throw Error("Invalid local war earmark archive.");
+  if(![1,2,3,4].includes(v?.version)||v.owner!==s.owner||v.faction!==s.faction||!Array.isArray(v.receipts)||v.receipts.length>1000)throw Error("Invalid local war earmark archive.");
   const ids=new Set();
   const receipts=v.receipts.map(x=>{const q=receipt(x);if(ids.has(q.warId))throw Error("Duplicate local war receipt.");ids.add(q.warId);return q;});
   const reviews=v.reviews??[];if(!Array.isArray(reviews)||reviews.length>2000)throw Error("Invalid transaction reviews.");
   const seen=new Set(),clean=reviews.map(x=>{const q=reviewRecord(x);if(seen.has(q.key))throw Error("Duplicate transaction review.");seen.add(q.key);return q;});
   const events=v.version===1?[]:v.accountEvents;
   if(!Array.isArray(events)||events.length>2000)throw Error("Invalid account journal.");
-  const transfers=v.version===3?v.transfers:[];
+  const transfers=v.version>=3?v.transfers:[];
   if(!Array.isArray(transfers)||transfers.length>2000)throw Error("Invalid internal transfer journal.");
   const transferIds=new Set(),moves=transfers.map(x=>{const q=transferRecord(x);if(transferIds.has(q.id))throw Error("Duplicate transfer ID.");transferIds.add(q.id);return q;});
-  const journal={receipts,reviews:clean,accountEvents:events.map(accountEvent),transfers:moves};accountBalances(journal);return journal;
+  const corrections=v.version===4?v.corrections:[];
+  if(!Array.isArray(corrections)||corrections.length>2000)throw Error("Invalid correction journal.");
+  const journal={receipts,reviews:clean,accountEvents:events.map(accountEvent),transfers:moves,corrections:corrections.map(correctionRecord)};accountBalances(journal);return journal;
  }
  function accountEvent(x){
   const name=typeof x?.name==="string"?x.name.trim():"",kind=x?.kind;
@@ -120,6 +122,44 @@ const tornFactionLedgerModel=(()=>{
   const n=amount(x.amount,"opening earmark"),note=typeof x.note==="string"?x.note.trim():"";
   if(kind==="opening"?n<=0||!note||note.length>500:n!==0||note!=="")throw Error("Invalid opening record.");
   return {kind,name,amount:n,at:x.at,note};
+ }
+ // Corrections never change the original transfer, review or observed balance.
+ function correctionRecord(x){
+  const note=typeof x?.note==="string"?x.note.trim():"";
+  if(typeof x?.id!=="string"||!/^[A-Za-z0-9_-]{1,80}$/.test(x.id)||!["reverse-transfer","review"].includes(x.kind)||typeof x.target!=="string"||!x.target||x.target.length>300||!note||note.length>500||!Number.isSafeInteger(x.at)||x.at<=0||x.at>8640000000000000)throw Error("Invalid correction record.");
+  const base={id:x.id,kind:x.kind,target:x.target,note,at:x.at};
+  if(x.kind==="reverse-transfer")return base;
+  if(x.previous!==null&&(typeof x.previous!=="string"||!x.previous))throw Error("Invalid review revision.");
+  return {...base,previous:x.previous,replacement:reviewRecord(x.replacement)};
+ }
+ function correctionState(journal){
+  const transfers=new Map(journal.transfers.map(x=>[x.id,x])),reversed=new Set(),ids=new Set(),reviews=new Map(journal.reviews.map(x=>[x.key,{original:x,current:x,revision:null}]));
+  for(const q of journal.corrections){
+   if(ids.has(q.id))throw Error("Duplicate correction ID.");ids.add(q.id);
+   if(q.kind==="reverse-transfer"){
+    const t=transfers.get(q.target);if(!t||reversed.has(q.target)||q.at<t.at)throw Error("Missing or already reversed transfer.");reversed.add(q.target);
+   }else{
+    const r=reviews.get(q.target),n=q.replacement;
+    if(!r||r.revision!==q.previous||q.at<r.current.reviewedAt||n.reviewedAt!==q.at||n.key!==r.original.key||n.at!==r.original.at||n.text!==r.original.text||n.amount!==r.original.amount)throw Error("Stale review revision or changed observation.");
+    reviews.set(q.target,{original:r.original,current:n,revision:q.id});
+   }
+  }
+  return {reviews:[...reviews.values()],reversed};
+ }
+ function reviewRevisions(storage,s){return correctionState(readJournal(storage,s)).reviews;}
+ function correctionAudit(storage,s){return readJournal(storage,s).corrections;}
+ function saveCorrection(storage,s,input,cash){
+  const q=correctionRecord(input),journal=readJournal(storage,s),old=journal.corrections.find(x=>x.id===q.id);
+  if(old){if(JSON.stringify(old)===JSON.stringify(q))return "corrected";throw Error("Correction ID conflict.");}
+  if(!Number.isSafeInteger(cash)||cash<0)throw Error("Complete verified balance observation required.");
+  if(journal.corrections.length>=2000)throw Error("Correction journal capacity reached; nothing removed.");
+  const next={...journal,corrections:[...journal.corrections,q]};correctionState(next);
+  if(q.kind==="reverse-transfer"){
+   const t=journal.transfers.find(x=>x.id===q.target),before=combinedEarmarks(journal,[],cash);
+   const available=t.to==="General"?before.general:before.rows.find(x=>x.name.toLowerCase()===t.to.toLowerCase())?.amount;
+   if(available==null||available<t.amount)throw Error("Reversal exceeds source balance.");
+  }
+  combinedEarmarks(next,[],cash);writeJournal(storage,s,next);return "corrected";
  }
  function directory(journal){
   const rows=new Map(["Armory","Xanax","Events"].map(name=>[name.toLowerCase(),{name,amount:0,opened:false,warHistory:false}]));
@@ -142,7 +182,7 @@ const tornFactionLedgerModel=(()=>{
    if(name==="General")continue;
    const p=rows.get(name.toLowerCase());if(!p)throw Error("Transfer references missing or retired account.");p.transferHistory=true;
   }
-  for(const x of journal.reviews)if(x.release){
+  for(const x of [...journal.reviews,...journal.corrections.filter(x=>x.kind==="review").map(x=>x.replacement)])if(x.release){
    const p=rows.get(x.account.toLowerCase());if(!p)throw Error("Expense references missing or retired account.");p.expenseHistory=true;
   }
   return [...rows.values()];
@@ -159,8 +199,9 @@ const tornFactionLedgerModel=(()=>{
  function accountBalances(journal){
   const rows=new Map(directory(journal).map(x=>[x.name.toLowerCase(),{...x,opening:x.amount,war:0n,netTransfers:0n,spent:0n}]));
   for(const r of journal.receipts)for(const x of r.rows){const p=rows.get(x.name.toLowerCase());if(!p)throw Error("Missing war account.");p.war+=BigInt(x.amount);}
-  for(const x of journal.transfers){if(x.from!=="General")rows.get(x.from.toLowerCase()).netTransfers-=BigInt(x.amount);if(x.to!=="General")rows.get(x.to.toLowerCase()).netTransfers+=BigInt(x.amount);}
-  for(const x of journal.reviews)if(x.release)rows.get(x.account.toLowerCase()).spent+=BigInt(x.release);
+  const state=correctionState(journal);
+  for(const x of journal.transfers){if(state.reversed.has(x.id))continue;if(x.from!=="General")rows.get(x.from.toLowerCase()).netTransfers-=BigInt(x.amount);if(x.to!=="General")rows.get(x.to.toLowerCase()).netTransfers+=BigInt(x.amount);}
+  for(const {current:x} of state.reviews)if(x.release)rows.get(x.account.toLowerCase()).spent+=BigInt(x.release);
   const safe=n=>{if(n>BigInt(Number.MAX_SAFE_INTEGER)||n<BigInt(Number.MIN_SAFE_INTEGER))throw Error("Account amount exceeds safe range.");return Number(n);};
   return [...rows.values()].map(x=>{
    const total=BigInt(x.opening)+x.war+x.netTransfers-x.spent;
@@ -205,7 +246,7 @@ const tornFactionLedgerModel=(()=>{
   writeJournal(storage,s,next);return directory(next);
  }
  function readWarEarmarks(storage,s){return readJournal(storage,s).receipts;}
- function readReviews(storage,s){return readJournal(storage,s).reviews;}
+ function readReviews(storage,s){return reviewRevisions(storage,s).map(x=>x.current);}
  function reviewRecord(x){
   if(typeof x?.key!=="string"||x.key.length>300||typeof x.text!=="string"||!x.text||x.text.length>4000||!Number.isSafeInteger(x.at)||x.at<=0||!["War payout","Fund withdrawal","Other","Player withdrawal","Player deposit","Donation"].includes(x.category)||typeof x.note!=="string"||x.note.length>500||!x.note.trim()||typeof x.account!=="string"||!x.account.trim()||x.account.length>60||!Number.isSafeInteger(x.amount)||x.amount<=0||!Number.isSafeInteger(x.reviewedAt)||x.reviewedAt<x.at||!Number.isSafeInteger(x.release)||x.release<0||x.release>x.amount)throw Error("Invalid transaction review.");
   const key=JSON.parse(x.key);if(!Array.isArray(key)||key.length!==2||!["depositFunds","giveFunds"].includes(key[0])||typeof key[1]!=="string"||!key[1]||key[1].length>120)throw Error("Invalid transaction identity.");
@@ -223,7 +264,7 @@ const tornFactionLedgerModel=(()=>{
   return [...rows.values()];
  }
  function saveReview(storage,s,record,manual,cash){
-  const q=reviewRecord(record),journal=readJournal(storage,s),prior=journal.reviews.find(x=>x.key===q.key||JSON.parse(x.key)[1]===JSON.parse(q.key)[1]&&x.at===q.at&&x.text===q.text);
+  const q=reviewRecord(record),journal=readJournal(storage,s),prior=correctionState(journal).reviews.map(x=>x.current).find(x=>x.key===q.key||JSON.parse(x.key)[1]===JSON.parse(q.key)[1]&&x.at===q.at&&x.text===q.text);
   if(prior){const exact=x=>JSON.stringify({...x,key:JSON.parse(x.key)[1],reviewedAt:0});if(exact(prior)===exact(q))return "reviewed";throw Error("Transaction already reviewed; correction requires reconciliation.");}
   if(journal.reviews.length>=2000)throw Error("Local review capacity reached.");
   const reviews=[...journal.reviews,q];
@@ -235,7 +276,7 @@ const tornFactionLedgerModel=(()=>{
   writeJournal(storage,s,{...journal,reviews});return "reviewed";
  }
  function writeJournal(storage,s,journal){
-  const raw=JSON.stringify({version:3,owner:s.owner,faction:s.faction,...journal});
+  const raw=JSON.stringify({version:4,owner:s.owner,faction:s.faction,...journal});
   if(raw.length>1048576)throw Error("Local earmark/review capacity reached; nothing removed.");
   storage.setItem(receiptKey(s),raw);
  }
@@ -256,6 +297,6 @@ const tornFactionLedgerModel=(()=>{
   const next={...journal,receipts};combinedEarmarks(next,manual,cash);writeJournal(storage,s,next);
   return "applied";
  }
- return {balances,earmarks,parseMoney,newAccountName,balanceRecord,restoreBalance,chooseBalance,sortPlayers,readWarEarmarks,readReviews,warAmounts,warReceiptState,saveWarEarmark,saveReview,readAccounts,accountAudit,saveAccountEvent,readAllocation,transferAudit,saveTransfer};
+ return {balances,earmarks,parseMoney,newAccountName,balanceRecord,restoreBalance,chooseBalance,sortPlayers,readWarEarmarks,readReviews,warAmounts,warReceiptState,saveWarEarmark,saveReview,readAccounts,accountAudit,saveAccountEvent,readAllocation,transferAudit,saveTransfer,reviewRevisions,correctionAudit,saveCorrection};
 })();
 if(typeof module!=="undefined")module.exports=tornFactionLedgerModel;

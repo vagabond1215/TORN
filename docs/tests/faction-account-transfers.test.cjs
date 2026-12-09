@@ -7,7 +7,7 @@ storage.setItem(key,JSON.stringify({version:2,owner:1,faction:2,receipts:[war],r
 const a=(cash=1000)=>M.readAllocation(storage,s,cash),row=n=>a(null).rows.find(x=>x.name===n);
 assert.equal(a().general,550);assert.equal(row("Armory").amount,450);assert.equal(row("Armory").spent,50);assert.equal(JSON.parse(storage.getItem(key)).version,2);
 const tx=(id,from,to,amount)=>({id,from,to,amount,at:2000,note:"Internal reserve"});
-const t=tx("one","General","Events",200);assert.equal(M.saveTransfer(storage,s,t,1000),"applied");assert.equal(JSON.parse(storage.getItem(key)).version,3);assert.equal(a().general,350);assert.equal(row("Events").amount,200);
+const t=tx("one","General","Events",200);assert.equal(M.saveTransfer(storage,s,t,1000),"applied");assert.equal(JSON.parse(storage.getItem(key)).version,4);assert.equal(a().general,350);assert.equal(row("Events").amount,200);
 assert.equal(M.saveTransfer(storage,s,t,1000),"applied");assert.equal(M.transferAudit(storage,s).length,1);
 assert.throws(()=>M.saveTransfer(storage,s,{...t,amount:201},1000),/conflict/);
 M.saveTransfer(storage,s,tx("two","Armory","Events",350),1000);assert.equal(row("Armory").amount,100);assert.equal(row("Events").amount,550);assert.equal(a().general,350);
