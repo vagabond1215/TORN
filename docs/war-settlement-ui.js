@@ -270,7 +270,7 @@ const tornWarSettlementUi=(()=>{
   try{
    const all=tornWarPayoutEvidence.reviews(localStorage,s),targets=new Map(all.map(x=>[x.id,x])),rows=all.filter(x=>x.kind==="revoke"?targets.get(x.target)?.warId===w.id:x.warId===w.id);
    if(!rows.length)return "";
-   return '<details><summary>War payout attribution history ('+rows.length+')</summary>'+table(["Time (TCT)","Action","Member","Amount","Evidence / reason"],rows.slice().reverse().slice(0,50).map(x=>{
+   return '<details data-war-payout-audit><summary>War payout attribution history ('+rows.length+')</summary>'+table(["Time (TCT)","Action","Member","Amount","Evidence / reason"],rows.slice().reverse().slice(0,50).map(x=>{
     const t=x.kind==="revoke"?targets.get(x.target):x,detail=t.kind==="credit"?t.credit.text:t.cash.text+" / "+t.debit.text;
     return [esc(new Date(x.at).toISOString()),esc(x.kind==="revoke"?"Corrected "+t.kind:x.kind+" attributed"),esc(t.member+" ["+t.memberId+"]"),esc(money(t.amount)),esc(detail+" · "+x.note)];
    }),"war-member-table")+(rows.length>50?'<small>Showing latest 50 audit entries; older evidence remains stored locally.</small>':"")+'</details>';
@@ -309,9 +309,10 @@ const tornWarSettlementUi=(()=>{
    }else if(choice.trim()==="1"&&!r.cash){
     const cash=!!r.credit,rows=cash?[]:await readPayoutFunds(s);if(!guard())throw Error("War or payout changed; reopen review.");
     const options=model.candidates(localStorage,s,c,member,amount,rows,links,M.adjustmentRecipients(roster())),list=cash?options.withdrawals:options.credits;
-    if(!list.length)throw Error(cash?"No eligible exact linked withdrawal. Confirm the debit/cash pair in Ledger first.":"No eligible exact explicit war credit in saved Funds history. Open Ledger to collect history; missing logs do not prove nonpayment.");
+    const diagnostic=cash?"":("\nOther credit amounts: "+options.diagnostics.otherAmounts.length+"; already attributed: "+options.diagnostics.alreadyAttributed+"; conflicting IDs: "+options.diagnostics.conflictingIdentities+". These may belong to other wars.");
+    if(!list.length)throw Error(cash?"No eligible exact linked withdrawal. Confirm the debit/cash pair in Ledger first.":"No eligible exact explicit war credit in saved Funds history. Open Ledger to collect history; missing logs do not prove nonpayment."+diagnostic);
     if(list.length>20)throw Error("Too many matching observations; attribution is ambiguous.");
-    const selection=window.prompt("Select evidence to attribute to this war (not automatic proof):\n"+list.map((x,i)=>(i+1)+". "+(cash?new Date(x.cash.at).toISOString()+" "+x.cash.text+" / "+x.debit.text:new Date(x.at).toISOString()+" "+x.text)).join("\n"),"");
+    const selection=window.prompt("Select evidence to attribute to this war (not automatic proof):"+diagnostic+"\n"+list.map((x,i)=>(i+1)+". "+(cash?new Date(x.cash.at).toISOString()+" "+x.cash.text+" / "+x.debit.text:new Date(x.at).toISOString()+" "+x.text)).join("\n"),"");
     if(selection===null)return;const index=Number(selection.trim())-1;
     if(!Number.isInteger(index)||index<0||index>=list.length)throw Error("Select a listed observation.");
     const picked=list[index],note=window.prompt("Explain why this observation belongs to this war"+(cash?" and not older player funds":"")+":","");
@@ -460,7 +461,7 @@ const tornWarSettlementUi=(()=>{
   const apply=panel.querySelector("[data-war-local-apply]");if(apply){const state=localApplyState(a,draft());const b=apply.querySelector("button");if(b)b.disabled=!state.enabled;}
  }
  function replace(sel,fn){const el=mounted()?.querySelector(sel);if(el)el.innerHTML=fn();}
- function paint(){const v0=mounted(),choices=JSON.stringify(M.adjustmentRecipients(roster()));if(v0&&v0.dataset.warRecipientRoster!==choices&&!v0.querySelector("[data-war-finance]")?.contains(document.activeElement)){v0.dataset.warRecipientRoster=choices;paintFinance();}replace("[data-war-adjusted]",adjustedMarkup);replace("[data-war-faction-values]",()=>branchValues("faction"));replace("[data-war-player-values]",()=>branchValues("players"));replace("[data-war-totals]",metrics);paintAllocation();replace("[data-war-members]",members);replace("[data-war-faction-members]",()=>members("faction"));replace("[data-war-verify-status]",verificationBar);const v=mounted(),detail=v?.querySelector("[data-war-diagnostics]");if(detail&&detailsOpen&&!detail.contains(document.activeElement))detail.innerHTML=diagnostics();const adj=v?.querySelector("[data-war-adj-total]");if(adj)adj.textContent=money(adjTotal());}
+ function paint(){const v0=mounted(),choices=JSON.stringify(M.adjustmentRecipients(roster()));if(v0&&v0.dataset.warRecipientRoster!==choices&&!v0.querySelector("[data-war-finance]")?.contains(document.activeElement)){v0.dataset.warRecipientRoster=choices;paintFinance();}replace("[data-war-adjusted]",adjustedMarkup);replace("[data-war-faction-values]",()=>branchValues("faction"));replace("[data-war-player-values]",()=>branchValues("players"));replace("[data-war-totals]",metrics);paintAllocation();const auditOpen=!!mounted()?.querySelector("[data-war-payout-audit]")?.open;replace("[data-war-members]",members);if(auditOpen){const audit=mounted()?.querySelector("[data-war-payout-audit]");if(audit)audit.open=true;}replace("[data-war-faction-members]",()=>members("faction"));replace("[data-war-verify-status]",verificationBar);const v=mounted(),detail=v?.querySelector("[data-war-diagnostics]");if(detail&&detailsOpen&&!detail.contains(document.activeElement))detail.innerHTML=diagnostics();const adj=v?.querySelector("[data-war-adj-total]");if(adj)adj.textContent=money(adjTotal());}
  function refreshStatus(){const b=mounted()?.querySelector(".faction-management-refresh[data-war-refresh]");if(b){b.disabled=busy;b.setAttribute("aria-busy",String(busy));}}
  function paintSelect(){replace("[data-war-selector]",selector);refreshStatus();}
  function paintFinance(){replace("[data-war-finance]",financial);}
