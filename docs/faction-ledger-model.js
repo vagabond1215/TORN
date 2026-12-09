@@ -99,10 +99,10 @@ const tornFactionLedgerModel=(()=>{
  }
  function readJournal(storage,s){
   const raw=storage.getItem(receiptKey(s));
-  if(raw===null)return {receipts:[],reviews:[],accountEvents:[],transfers:[],corrections:[]};
+  if(raw===null)return {receipts:[],reviews:[],accountEvents:[],transfers:[],corrections:[],links:[]};
   if(typeof raw!=="string"||raw.length>1048576)throw Error("Local war earmarks exceed storage limit.");
   const v=JSON.parse(raw);
-  if(![1,2,3,4].includes(v?.version)||v.owner!==s.owner||v.faction!==s.faction||!Array.isArray(v.receipts)||v.receipts.length>1000)throw Error("Invalid local war earmark archive.");
+  if(![1,2,3,4,5].includes(v?.version)||v.owner!==s.owner||v.faction!==s.faction||!Array.isArray(v.receipts)||v.receipts.length>1000)throw Error("Invalid local war earmark archive.");
   const ids=new Set();
   const receipts=v.receipts.map(x=>{const q=receipt(x);if(ids.has(q.warId))throw Error("Duplicate local war receipt.");ids.add(q.warId);return q;});
   const reviews=v.reviews??[];if(!Array.isArray(reviews)||reviews.length>2000)throw Error("Invalid transaction reviews.");
@@ -112,9 +112,11 @@ const tornFactionLedgerModel=(()=>{
   const transfers=v.version>=3?v.transfers:[];
   if(!Array.isArray(transfers)||transfers.length>2000)throw Error("Invalid internal transfer journal.");
   const transferIds=new Set(),moves=transfers.map(x=>{const q=transferRecord(x);if(transferIds.has(q.id))throw Error("Duplicate transfer ID.");transferIds.add(q.id);return q;});
-  const corrections=v.version===4?v.corrections:[];
+  const corrections=v.version>=4?v.corrections:[];
   if(!Array.isArray(corrections)||corrections.length>2000)throw Error("Invalid correction journal.");
-  const journal={receipts,reviews:clean,accountEvents:events.map(accountEvent),transfers:moves,corrections:corrections.map(correctionRecord)};accountBalances(journal);return journal;
+  const links=v.version===5?v.links:[];
+  if(!Array.isArray(links)||links.length>2000)throw Error("Invalid linked withdrawal journal.");
+  const journal={receipts,reviews:clean,accountEvents:events.map(accountEvent),transfers:moves,corrections:corrections.map(correctionRecord),links:links.map(linkRecord)};accountBalances(journal);linkState(journal);return journal;
  }
  function accountEvent(x){
   const name=typeof x?.name==="string"?x.name.trim():"",kind=x?.kind;
@@ -126,9 +128,9 @@ const tornFactionLedgerModel=(()=>{
  // Corrections never change the original transfer, review or observed balance.
  function correctionRecord(x){
   const note=typeof x?.note==="string"?x.note.trim():"";
-  if(typeof x?.id!=="string"||!/^[A-Za-z0-9_-]{1,80}$/.test(x.id)||!["reverse-transfer","review"].includes(x.kind)||typeof x.target!=="string"||!x.target||x.target.length>300||!note||note.length>500||!Number.isSafeInteger(x.at)||x.at<=0||x.at>8640000000000000)throw Error("Invalid correction record.");
+  if(typeof x?.id!=="string"||!/^[A-Za-z0-9_-]{1,80}$/.test(x.id)||!["reverse-transfer","review","unlink-withdrawal"].includes(x.kind)||typeof x.target!=="string"||!x.target||x.target.length>300||!note||note.length>500||!Number.isSafeInteger(x.at)||x.at<=0||x.at>8640000000000000)throw Error("Invalid correction record.");
   const base={id:x.id,kind:x.kind,target:x.target,note,at:x.at};
-  if(x.kind==="reverse-transfer")return base;
+  if(x.kind!=="review")return base;
   if(x.previous!==null&&(typeof x.previous!=="string"||!x.previous))throw Error("Invalid review revision.");
   return {...base,previous:x.previous,replacement:reviewRecord(x.replacement)};
  }
@@ -136,6 +138,7 @@ const tornFactionLedgerModel=(()=>{
   const transfers=new Map(journal.transfers.map(x=>[x.id,x])),reversed=new Set(),ids=new Set(),reviews=new Map(journal.reviews.map(x=>[x.key,{original:x,current:x,revision:null}]));
   for(const q of journal.corrections){
    if(ids.has(q.id))throw Error("Duplicate correction ID.");ids.add(q.id);
+   if(q.kind==="unlink-withdrawal")continue;
    if(q.kind==="reverse-transfer"){
     const t=transfers.get(q.target);if(!t||reversed.has(q.target)||q.at<t.at)throw Error("Missing or already reversed transfer.");reversed.add(q.target);
    }else{
@@ -151,6 +154,10 @@ const tornFactionLedgerModel=(()=>{
  function saveCorrection(storage,s,input,cash){
   const q=correctionRecord(input),journal=readJournal(storage,s),old=journal.corrections.find(x=>x.id===q.id);
   if(old){if(JSON.stringify(old)===JSON.stringify(q))return "corrected";throw Error("Correction ID conflict.");}
+  if(q.kind==="unlink-withdrawal"){
+   if(journal.corrections.length>=2000)throw Error("Correction journal capacity reached; nothing removed.");
+   const next={...journal,corrections:[...journal.corrections,q]};linkState(next);writeJournal(storage,s,next);return "corrected";
+  }
   if(!Number.isSafeInteger(cash)||cash<0)throw Error("Complete verified balance observation required.");
   if(journal.corrections.length>=2000)throw Error("Correction journal capacity reached; nothing removed.");
   const next={...journal,corrections:[...journal.corrections,q]};correctionState(next);
@@ -160,6 +167,52 @@ const tornFactionLedgerModel=(()=>{
    if(available==null||available<t.amount)throw Error("Reversal exceeds source balance.");
   }
   combinedEarmarks(next,[],cash);writeJournal(storage,s,next);return "corrected";
+ }
+ // Local associations are evidence only, never a new cash posting.
+ const historyModel=()=>typeof module!=="undefined"?require("./faction-money-history.js"):tornFactionMoneyHistory;
+ const observationId=key=>JSON.parse(key)[1];
+ function linkLeg(x){
+  if(typeof x?.key!=="string"||x.key.length>300||typeof x.text!=="string"||!x.text||x.text.length>4000||!Number.isSafeInteger(x.at)||x.at<=0||x.at>8640000000000000)throw Error("Invalid linked observation.");
+  const k=JSON.parse(x.key);
+  if(!Array.isArray(k)||k.length!==2||!["giveFunds","depositFunds"].includes(k[0])||typeof k[1]!=="string"||!k[1]||k[1].length>120||JSON.stringify(k)!==x.key)throw Error("Invalid linked identity.");
+  return {key:x.key,text:x.text,at:x.at};
+ }
+ function linkRecord(x){
+  const note=typeof x?.note==="string"?x.note.trim():"";
+  if(typeof x?.id!=="string"||!/^[A-Za-z0-9_-]{1,80}$/.test(x.id)||!Number.isSafeInteger(x.memberId)||x.memberId<=0||!Number.isSafeInteger(x.at)||x.at<=0||x.at>8640000000000000||!note||note.length>500)throw Error("Invalid linked withdrawal.");
+  const cash=linkLeg(x.cash),debit=linkLeg(x.debit),parse=leg=>{const [source,id]=JSON.parse(leg.key);return historyModel().transaction({source,id,at:leg.at,text:leg.text});},c=parse(cash),d=parse(debit),norm=v=>String(v??"").trim().toLowerCase();
+  if(observationId(cash.key)===observationId(debit.key)||c.kind!=="Money given / withdrawal"||d.kind!=="Balance adjustment"||!Number.isSafeInteger(c.amount)||c.amount<=0||c.amount!==d.amount||d.memberDelta!==-c.amount||!norm(c.member)||norm(c.member)!==norm(d.member)||!norm(c.actor)||norm(c.actor)!==norm(d.actor)||Math.abs(c.at-d.at)>60000||x.at<Math.max(c.at,d.at))throw Error("Invalid debit/cash association.");
+  return {id:x.id,memberId:x.memberId,at:x.at,note,cash,debit,amount:c.amount,member:c.member};
+ }
+ function linkState(journal){
+  const all=new Map(),unlinked=new Map(),active=new Map(),used=new Set();
+  for(const p of journal.links??[]){if(all.has(p.id))throw Error("Duplicate linked withdrawal ID.");all.set(p.id,p);}
+  for(const c of journal.corrections)if(c.kind==="unlink-withdrawal"){
+   const p=all.get(c.target);if(!p||unlinked.has(c.target)||c.at<p.at)throw Error("Missing or already unlinked withdrawal.");
+   unlinked.set(c.target,c);
+  }
+  const reviewed=new Set(correctionState(journal).reviews.map(x=>observationId(x.original.key)));
+  for(const p of all.values())if(!unlinked.has(p.id)){
+   for(const leg of [p.cash,p.debit]){
+    const id=observationId(leg.key);if(used.has(id)||reviewed.has(id))throw Error("Linked observation already associated or independently reviewed.");used.add(id);
+   }
+   active.set(p.id,p);
+  }
+  return {active:[...active.values()],audit:[...all.values()].map(link=>({link,unlinked:unlinked.get(link.id)??null})),used};
+ }
+ function linkedWithdrawals(storage,s){return linkState(readJournal(storage,s)).active;}
+ function linkedWithdrawalAudit(storage,s){return linkState(readJournal(storage,s)).audit;}
+ function saveLinkedWithdrawal(storage,s,input,rows,members,coverage,now=Date.now()){
+  const p=linkRecord(input),journal=readJournal(storage,s),old=journal.links.find(x=>x.id===p.id);
+  if(old){if(JSON.stringify(old)===JSON.stringify(p)&&linkState(journal).active.some(x=>x.id===p.id))return "confirmed";throw Error("Linked withdrawal ID conflict or already unlinked.");}
+  if(p.at>now||journal.links.length>=2000)throw Error("Invalid confirmation time or linked withdrawal capacity reached.");
+  const state=linkState(journal);
+  if([p.cash,p.debit].some(x=>state.used.has(observationId(x.key))))throw Error("Observation already linked.");
+  const reviews=correctionState(journal).reviews.map(x=>x.current),H=historyModel();
+  const same=(row,leg)=>H.reviewKey(row)===leg.key&&row.at===leg.at&&row.text===leg.text;
+  const candidate=H.withdrawalCandidates(rows,members,coverage,reviews,now).candidates.find(x=>x.status==="candidate"&&same(x.cash,p.cash)&&same(x.debit,p.debit));
+  if(!candidate||!members.some(x=>x.current===true&&x.id===p.memberId&&String(x.name).trim().toLowerCase()===p.member.trim().toLowerCase()))throw Error("Pair evidence changed or is incomplete; review again.");
+  const next={...journal,links:[...journal.links,p]};linkState(next);writeJournal(storage,s,next);return "confirmed";
  }
  function directory(journal){
   const rows=new Map(["Armory","Xanax","Events"].map(name=>[name.toLowerCase(),{name,amount:0,opened:false,warHistory:false}]));
@@ -265,6 +318,7 @@ const tornFactionLedgerModel=(()=>{
  }
  function saveReview(storage,s,record,manual,cash){
   const q=reviewRecord(record),journal=readJournal(storage,s),prior=correctionState(journal).reviews.map(x=>x.current).find(x=>x.key===q.key||JSON.parse(x.key)[1]===JSON.parse(q.key)[1]&&x.at===q.at&&x.text===q.text);
+  if(linkState(journal).used.has(observationId(q.key)))throw Error("Observation is linked; unlink it before independent classification.");
   if(prior){const exact=x=>JSON.stringify({...x,key:JSON.parse(x.key)[1],reviewedAt:0});if(exact(prior)===exact(q))return "reviewed";throw Error("Transaction already reviewed; correction requires reconciliation.");}
   if(journal.reviews.length>=2000)throw Error("Local review capacity reached.");
   const reviews=[...journal.reviews,q];
@@ -276,7 +330,8 @@ const tornFactionLedgerModel=(()=>{
   writeJournal(storage,s,{...journal,reviews});return "reviewed";
  }
  function writeJournal(storage,s,journal){
-  const raw=JSON.stringify({version:4,owner:s.owner,faction:s.faction,...journal});
+  const {links=[],...rest}=journal;
+  const raw=JSON.stringify({version:links.length?5:4,owner:s.owner,faction:s.faction,...rest,...(links.length?{links}:{})});
   if(raw.length>1048576)throw Error("Local earmark/review capacity reached; nothing removed.");
   storage.setItem(receiptKey(s),raw);
  }
@@ -297,6 +352,6 @@ const tornFactionLedgerModel=(()=>{
   const next={...journal,receipts};combinedEarmarks(next,manual,cash);writeJournal(storage,s,next);
   return "applied";
  }
- return {balances,earmarks,parseMoney,newAccountName,balanceRecord,restoreBalance,chooseBalance,sortPlayers,readWarEarmarks,readReviews,warAmounts,warReceiptState,saveWarEarmark,saveReview,readAccounts,accountAudit,saveAccountEvent,readAllocation,transferAudit,saveTransfer,reviewRevisions,correctionAudit,saveCorrection};
+ return {balances,earmarks,parseMoney,newAccountName,balanceRecord,restoreBalance,chooseBalance,sortPlayers,readWarEarmarks,readReviews,warAmounts,warReceiptState,saveWarEarmark,saveReview,readAccounts,accountAudit,saveAccountEvent,readAllocation,transferAudit,saveTransfer,reviewRevisions,correctionAudit,saveCorrection,linkedWithdrawals,linkedWithdrawalAudit,saveLinkedWithdrawal};
 })();
 if(typeof module!=="undefined")module.exports=tornFactionLedgerModel;
