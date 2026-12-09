@@ -11,6 +11,7 @@ const save=(x=q,r=rows,l=links,people=roster,war=w,a=amount,storage=store)=>M.sa
 const status=(a=amount,l=links,war=w)=>M.reviewStatus(store,s,war,member.id,a,l);
 assert.equal(status().state,"unreviewed");
 assert.deepEqual(select().credits,[leg(credit)]);assert.deepEqual(select().withdrawals,[]);
+assert.equal(select().diagnostics.otherAmounts[0].amount,99);assert.equal(select([credit,credit]).diagnostics.conflictingIdentities,1);
 assert.equal(select([credit,credit]).credits.length,0);
 assert.equal(select([credit,{...credit,text:bare.text}]).credits.length,0);
 assert.equal(select([{...credit,category:"War payout",text:bare.text}]).credits.length,0);
@@ -30,7 +31,7 @@ assert.equal(select().credits.length,0);assert.deepEqual(select().withdrawals,[l
 assert.equal(select(rows,[{...link,memberId:9}]).withdrawals.length,0);
 assert.equal(select(rows,[{...link,cash:{...link.cash,at:credit.at-1}}]).withdrawals.length,0);
 assert.equal(select(rows,[]).withdrawals.length,0);
-const w2={id:4,end:1000};assert.equal(select(rows,links,roster,w2).credits.length,0);
+const w2={id:4,end:1000};assert.equal(select(rows,links,roster,w2).credits.length,0);assert.equal(select(rows,links,roster,w2).diagnostics.alreadyAttributed,1);
 assert.throws(()=>save({...q,id:"other",warId:4},rows,links,roster,w2),/attributed/);
 assert.throws(()=>save(c,rows,[]),/evidence/i);
 assert.equal(save(c),"saved");assert.equal(status().state,"cash-reviewed");assert.equal(status(amount,[]).state,"cash-conflict");
