@@ -113,7 +113,7 @@ const tornWarPayoutEvidence=(()=>{
  const sameLeg=(a,b)=>idOf(a)===idOf(b)&&a.at===b.at&&a.text===b.text;
  function exactRows(rows){
   const map=new Map();
-  for(const row of rows){const k=H().reviewKey(row);if(!k)continue;const id=JSON.parse(k)[1];if(!map.has(id))map.set(id,[]);const list=map.get(id);if(!list.some(x=>x.at===row.at&&x.text===row.text))list.push(row);}
+  for(const raw of rows){const k=H().reviewKey(raw);if(!k)continue;const id=JSON.parse(k)[1],row=restoreLeg(leg(raw));if(!map.has(id))map.set(id,[]);map.get(id).push(row);}
   return map;
  }
  function candidates(storage,s,w,member,amount,rows,links,roster,now=Date.now()){
