@@ -11,7 +11,7 @@ assert.equal(JSON.parse(storage.getItem(key)).version,1);
 assert.throws(()=>M.saveAccountEvent(storage,s,event("opening","Armory",701,"Too much"),1000),/exceed/);
 assert.equal(JSON.parse(storage.getItem(key)).version,1);
 M.saveAccountEvent(storage,s,event("create","Medical"),1000);
-assert.equal(JSON.parse(storage.getItem(key)).version,2);
+assert.equal(JSON.parse(storage.getItem(key)).version,3);
 assert.equal(find("Medical").amount,0);
 M.saveAccountEvent(storage,s,event("opening","Medical",200,"Opening reserve"),1000);
 assert.equal(find("Medical").amount,200);assert.equal(find("Medical").opened,true);

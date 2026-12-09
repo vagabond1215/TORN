@@ -14,16 +14,14 @@ const tornFactionLedger=(()=>{
  }
  const mounted=()=>location.hash==="#faction-management"?document.querySelector("[data-ledger-workspace]"):null;
  const table=(heads,rows)=>'<div class="faction-table-scroll"><table class="faction-table ledger-table"><thead><tr>'+heads.map(x=>'<th>'+esc(x)+'</th>').join("")+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(v=>'<td>'+v+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>';
- function manualRows(){return accounts.map(x=>({name:x.name,amount:x.amount}));}
  function localWarRows(){
   const s=current();if(!s)throw Error("Verified faction access required.");
-  const rows=M.warAmounts(M.readWarEarmarks(localStorage,s),M.readReviews(localStorage,s));
-  accounts=M.readAccounts(localStorage,s);
-  return new Map(rows.map(x=>[x.name.toLowerCase(),x.amount]));
+  accounts=M.readAllocation(localStorage,s).rows;
+  return new Map(accounts.map(x=>[x.name.toLowerCase(),x.amount]));
  }
  function allocation(){
   let war=new Map(),warKnown=false;
-  try{war=localWarRows();warKnown=true;const rows=manualRows().map(x=>{const n=x.amount+(war.get(x.name.toLowerCase())??0);if(!Number.isSafeInteger(n))throw Error("Earmark exceeds safe range.");return {name:x.name,amount:n};});return {...M.earmarks(snapshot?.liquid??null,rows),war,warKnown,error:""};}
+  try{war=localWarRows();warKnown=true;return {...M.earmarks(snapshot?.liquid??null,accounts),war,warKnown,error:""};}
   catch(e){return {reserved:null,general:null,war,warKnown,error:e.message};}
  }
  function warAllocationStatus(q){
@@ -49,13 +47,36 @@ const tornFactionLedger=(()=>{
  function accountRows(){
   const a=allocation();
   if(!a.warKnown)return '<p class="ledger-status">Local account journal unavailable; balances —; no changes allowed.</p>';
-  return table(["Account","Opening earmark","War earmarks remaining","Total earmarked",""],[...accounts.map(x=>{
-   const credited=a.war.get(x.name.toLowerCase())??0,n=x.amount,total=Number.isSafeInteger(n+credited)?n+credited:null;
-   return ['<strong>'+esc(x.name)+'</strong>',money(n)+(x.opened?'':' <button type="button" data-ledger-opening="'+esc(x.name)+'">Set opening</button>'),money(credited),'<strong>'+money(total)+'</strong>','<button type="button" data-ledger-remove="'+esc(x.name)+'" aria-label="Remove account" '+(!x.opened&&!x.warHistory?"":"disabled")+' title="Only accounts without financial history can be removed">×</button>'];
-  }),["General (unallocated)","","",'<strong data-ledger-general>'+money(a.general)+'</strong>',""]]);
+  return table(["Account","Opening","War allocations","Net transfers","Reviewed spending","Available",""],[...accounts.map(x=>{
+   return ['<strong>'+esc(x.name)+'</strong>',money(x.opening)+(x.opened?'':' <button type="button" data-ledger-opening="'+esc(x.name)+'">Set opening</button>'),money(x.war),money(x.netTransfers),money(x.spent),'<strong>'+money(x.amount)+'</strong>','<button type="button" data-ledger-remove="'+esc(x.name)+'" aria-label="Remove account" '+(!x.opened&&!x.warHistory&&!x.transferHistory&&!x.expenseHistory?"":"disabled")+' title="Only accounts without financial history can be removed">×</button>'];
+  }),["General (unallocated)","","","","",'<strong data-ledger-general>'+money(a.general)+'</strong>',""]])+transferMarkup(a);
+ }
+ function transferMarkup(a){
+  const opts=["General",...accounts.map(x=>x.name)].map(n=>'<option>'+esc(n)+'</option>').join("");
+  return '<div class="war-inline" data-ledger-transfer-form><label>From <select data-transfer-from>'+opts+'</select></label><label>To <select data-transfer-to>'+opts+'</select></label><label>Amount <input data-transfer-amount inputmode="numeric" placeholder="Whole dollars"></label><label>Reason <input data-transfer-note maxlength="500"></label><button type="button" data-ledger-transfer '+(a.error||a.general===null?"disabled":"")+'>Transfer earmark</button></div><p class="ledger-status">Internal transfers change only local account allocations; no money moves in Torn.</p>';
+ }
+ async function transferAccount(){
+  const s=current(),v=mounted(),token=seq;if(!s||!v||mode!=="ledger")return;
+  try{
+   const fresh=()=>Number.isSafeInteger(snapshot?.liquid)&&Number.isSafeInteger(checked)&&Date.now()-checked<300000;
+   if(!fresh())throw Error("Refresh complete faction balances before transferring.");
+   const read=attr=>v.querySelector(attr)?.value??"",from=read("[data-transfer-from]"),to=read("[data-transfer-to]"),n=M.parseMoney(read("[data-transfer-amount]")),note=read("[data-transfer-note]").trim();
+   if(!n||from===to||!note)throw Error("Select different accounts, a positive amount and a reason.");
+   const before=M.readAllocation(localStorage,s,snapshot.liquid),balance=name=>name==="General"?before.general:before.rows.find(x=>x.name===name)?.amount;
+   if(balance(from)==null||balance(to)==null||balance(from)<n)throw Error("Transfer exceeds source balance or account is missing.");
+   if(!window.confirm("Reallocate "+money(n)+" from "+from+" to "+to+"? No Torn funds will move."))return;
+   if(typeof navigator==="undefined"||!navigator.locks?.request||typeof crypto==="undefined"||!crypto.randomUUID)throw Error("Browser Web Locks and secure random ID required.");
+   const q={id:crypto.randomUUID(),from,to,amount:n,note,at:Date.now()};
+   await navigator.locks.request("torn-guide:war-earmarks:"+JSON.stringify([s.owner,s.faction]),{mode:"exclusive",ifAvailable:true},lock=>{
+    const live=current();if(!lock||!live||seq!==token||mounted()!==v||mode!=="ledger"||!fresh()||JSON.stringify(M.readAllocation(localStorage,s,snapshot.liquid))!==JSON.stringify(before))throw Error("Balance or account changed; review again.");
+    M.saveTransfer(localStorage,s,q,snapshot.liquid);
+   });
+   if(seq===token&&mounted()===v){accountError="Internal transfer saved locally.";redraw();}
+  }catch(e){if(seq===token)accountError=String(e.message??e);}
+  const error=mounted()?.querySelector("[data-ledger-account-error]");if(error)error.textContent=accountError;
  }
  function accountAuditMarkup(){
-  try{const s=current(),rows=s?M.accountAudit(localStorage,s):[];return '<details><summary>Local account history ('+rows.length+')</summary>'+table(["Time (TCT)","Action","Account","Amount","Reason"],rows.slice(-50).reverse().map(x=>[esc(new Date(x.at).toISOString().slice(0,19).replace("T"," ")),esc(x.kind),esc(x.name),money(x.amount),esc(x.note)]))+'<p class="ledger-status">Latest 50 account events shown; complete journal retained.</p></details>';}catch{return '<p>Local account history unavailable.</p>';}
+  try{const s=current(),rows=s?[...M.accountAudit(localStorage,s),...M.transferAudit(localStorage,s).map(x=>({...x,kind:"transfer",name:x.from+" → "+x.to}))].sort((a,b)=>a.at-b.at):[];return '<details><summary>Local account history ('+rows.length+')</summary>'+table(["Time (TCT)","Action","Account","Amount","Reason"],rows.slice(-50).reverse().map(x=>[esc(new Date(x.at).toISOString().slice(0,19).replace("T"," ")),esc(x.kind),esc(x.name),money(x.amount),esc(x.note)]))+'<p class="ledger-status">Latest 50 account events shown; complete journal retained.</p></details>';}catch{return '<p>Local account history unavailable.</p>';}
  }
  async function changeAccount(kind,name){
   const s=current(),v=mounted(),token=seq;if(!s||!v||mode!=="ledger")return;
@@ -134,7 +155,7 @@ const tornFactionLedger=(()=>{
   if(!reviewTarget)return "";
   const row=uniqueReviewRow(reviewTarget);if(!row)return '<p>Observation unavailable or ambiguous.</p>';
   const names=[...localWarRows()].filter(([,n])=>n>0).map(([k])=>accounts.find(a=>a.name.toLowerCase()===k)?.name??k);
-  return '<section class="panel-content" data-ledger-review-form><strong>Classify observed transaction</strong><p>'+esc(row.text)+'</p><label>Category <select data-review-category>'+H().reviewOptions(row).map(x=>'<option>'+esc(x)+'</option>').join("")+'</select></label> <label>Funding account <select data-review-account><option>General</option><option>Player account</option>'+names.filter(x=>x!=="General"&&x!=="Player account").map(x=>'<option>'+esc(x)+'</option>').join("")+'</select></label> <label>Reason / what for <input data-review-note maxlength="500"></label><p class="fine-print">Player deposits and withdrawals use Player account; donations and war payouts use General. Named-account withdrawals release only retained war earmarks after a newer complete balance observation. For cash payments, confirm this is not a second entry for an already credited payout.</p><label><input type="checkbox" data-review-confirm> I reviewed this observation and funding source.</label> <button type="button" data-ledger-review-save>Save classification</button> <button type="button" data-ledger-review-cancel>Cancel</button></section>';
+  return '<section class="panel-content" data-ledger-review-form><strong>Classify observed transaction</strong><p>'+esc(row.text)+'</p><label>Category <select data-review-category>'+H().reviewOptions(row).map(x=>'<option>'+esc(x)+'</option>').join("")+'</select></label> <label>Funding account <select data-review-account><option>General</option><option>Player account</option>'+names.filter(x=>x!=="General"&&x!=="Player account").map(x=>'<option>'+esc(x)+'</option>').join("")+'</select></label> <label>Reason / what for <input data-review-note maxlength="500"></label><p class="fine-print">Player deposits and withdrawals use Player account; donations and war payouts use General. Named-account withdrawals reduce combined available earmarks after a newer complete balance observation. For cash payments, confirm this is not a second entry for an already credited payout.</p><label><input type="checkbox" data-review-confirm> I reviewed this observation and funding source.</label> <button type="button" data-ledger-review-save>Save classification</button> <button type="button" data-ledger-review-cancel>Cancel</button></section>';
  }
  async function saveReview(){
   const s=current(),v=mounted(),key=reviewTarget,row=uniqueReviewRow(key),token=seq;if(!s||!v||!row)return;
@@ -143,7 +164,7 @@ const tornFactionLedger=(()=>{
    if(!approved||!note?.trim())throw Error("Review the transaction and enter a reason.");
    const effect=H().reviewEffect(row,category),named=account!=="General"&&account!=="Player account";
    if(["Player withdrawal","Player deposit"].includes(category)!==(account==="Player account")||["War payout","Donation"].includes(category)&&account!=="General")throw Error("Select the appropriate funding account.");
-   if(named&&(!localWarRows().has(account.toLowerCase())||effect.factionDelta!==-row.amount||!Number.isSafeInteger(checked)||checked<row.at+1000||snapshot?.liquid==null))throw Error("Named funding requires a confirmed faction expense and a newer complete vault snapshot.");
+   if(named&&((localWarRows().get(account.toLowerCase())??0)<row.amount||effect.factionDelta!==-row.amount||!Number.isSafeInteger(checked)||checked<row.at+1000||snapshot?.liquid==null))throw Error("Named funding requires a confirmed faction expense and a newer complete vault snapshot.");
    if(typeof navigator==="undefined"||!navigator.locks?.request)throw Error("Browser Web Locks required.");
    const q={key,text:row.text,at:row.at,category,note,account,amount:row.amount,reviewedAt:Date.now(),release:named?row.amount:0};
    await navigator.locks.request("torn-guide:war-earmarks:"+JSON.stringify([s.owner,s.faction]),{mode:"exclusive",ifAvailable:true},lock=>{
@@ -251,6 +272,7 @@ const tornFactionLedger=(()=>{
  function updateTotals(){
   paint("[data-ledger-totals]",mode==="ledger"?totals:playerStatus);
   const a=allocation(),g=mounted()?.querySelector("[data-ledger-general]");if(g)g.textContent=money(a.general);
+  const transfer=mounted()?.querySelector("[data-ledger-transfer]");if(transfer)transfer.disabled=!!a.error||a.general===null;
   const b=mounted()?.querySelector("[data-ledger-refresh]");if(b){b.disabled=busy;b.setAttribute("aria-busy",String(busy));}
   updateAge();
  }
@@ -301,7 +323,8 @@ const tornFactionLedger=(()=>{
  function wire(view){
   if(view.dataset.ledgerWired)return;view.dataset.ledgerWired="1";
   view.addEventListener("click",async e=>{
-   if(!mounted()||!current())return;const b=e.target.closest("[data-ledger-refresh],[data-ledger-add],[data-ledger-remove],[data-ledger-opening],[data-ledger-sort],[data-ledger-review],[data-ledger-review-save],[data-ledger-review-cancel],[data-ledger-unmarked-page]");if(!b)return;
+   if(!mounted()||!current())return;const b=e.target.closest("[data-ledger-refresh],[data-ledger-add],[data-ledger-remove],[data-ledger-opening],[data-ledger-transfer],[data-ledger-sort],[data-ledger-review],[data-ledger-review-save],[data-ledger-review-cancel],[data-ledger-unmarked-page]");if(!b)return;
+   if(b.hasAttribute("data-ledger-transfer")){b.disabled=true;try{await transferAccount();}finally{b.disabled=false;}return;}
    if(b.hasAttribute("data-ledger-unmarked-page")){if(!reviewTarget){unmarkedPage+=Number(b.dataset.ledgerUnmarkedPage);paintHistory();}return;}
    if(b.hasAttribute("data-ledger-review")){reviewTarget=b.dataset.ledgerReview;reviewNotice="";paint("[data-ledger-history]",transactions);return;}
    if(b.hasAttribute("data-ledger-review-cancel")){reviewTarget=null;reviewNotice="";paintHistory();return;}
