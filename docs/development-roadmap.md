@@ -1,5 +1,8 @@
 # TORN Guide — current development pipeline
 
+> **Current-work routing (2026-12-09 US Eastern):** read [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md) and [NEXT_CODEX_RUN.md](NEXT_CODEX_RUN.md) first. This document preserves detailed historical plans and evidence; the active consolidation/treasury-integration scope and [retirement contract](treasury-integration-contract.md) supersede older forward-task sequencing. Preserve all safety and data-integrity invariants.
+
+
 **Planning checkpoint:** 2026-11-27. **Runtime baseline:** `0d79410ec5cb2505b4c13fc9cc2a7fe204766a05` on `vagabond1215/TORN`, branch main. Scope: `docs/` only. Root AGENTS.md is mandatory. This document records design and planned work, not implementation or test evidence.
 
 Start here for sequencing, then read [development-handoff.md](development-handoff.md) and [log-archive-implementation-plan.md](log-archive-implementation-plan.md). Existing plans remain detailed historical contracts: [next-segment-upgrade-plan.md](next-segment-upgrade-plan.md), [persistence-implementation-plan.md](persistence-implementation-plan.md), [account-persistence-plan.md](account-persistence-plan.md), [activity-scheduler-plan.md](activity-scheduler-plan.md). Their chronological implementation entries supersede older descriptions; this checkpoint consolidates forward priorities rather than discarding prior design. Always verify actual main before changing code.
