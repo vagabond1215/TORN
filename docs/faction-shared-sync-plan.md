@@ -1,4 +1,7 @@
 # Shared faction collection and API trickle
+
+> **Current-work routing (2026-12-09 US Eastern):** read [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md) and [NEXT_CODEX_RUN.md](NEXT_CODEX_RUN.md) first. This document preserves detailed historical plans and evidence; the active consolidation/treasury-integration scope and [retirement contract](treasury-integration-contract.md) supersede older forward-task sequencing. Preserve all safety and data-integrity invariants.
+
 Repo vagabond1215/TORN, Guide docs/ design and isolated prototype, 2026-12-01. Baseline 01247a026c38484d0b8648099b2888d40000c290. User requests a shared server dataset compiled by participating Companion installations and low-rate official faction API pulls secondary to passive script observations. No live synchronization, credential transmission, scheduled requests, deployment or database writes enabled.
 
 ## Reuse the existing service
