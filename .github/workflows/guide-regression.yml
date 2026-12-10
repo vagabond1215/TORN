@@ -1,0 +1,32 @@
+name: Guide regression
+on:
+  pull_request:
+    paths:
+      - 'docs/**'
+      - '.github/workflows/guide-regression.yml'
+  push:
+    branches:
+      - main
+      - 'consolidation/**'
+    paths:
+      - 'docs/**'
+      - '.github/workflows/guide-regression.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: guide-regression-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  native-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Native Guide syntax and isolated regression suites
+        run: node docs/run-regression.cjs
