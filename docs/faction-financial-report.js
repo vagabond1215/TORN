@@ -27,10 +27,10 @@ const tornFactionFinancialReport=(()=>{
   if(granularity==="week"){const d=new Date(at),mid=parseDay(day(at));return day(mid-((d.getUTCDay()+6)%7)*DAY);}
   return day(at);
  }
- const empty=()=>({count:0,vaultIn:0,vaultOut:0,income:0,expense:0,unresolved:0});
+ const empty=()=>({count:0,cashKnown:0,factionKnown:0,vaultIn:0,vaultOut:0,income:0,expense:0,unresolved:0});
  function add(t,x){
-  t.count++;if(x.cashDelta!==null){if(x.cashDelta>=0)t.vaultIn=safe(t.vaultIn,x.cashDelta);else t.vaultOut=safe(t.vaultOut,-x.cashDelta);}
-  if(x.factionDelta!==null){if(x.factionDelta>=0)t.income=safe(t.income,x.factionDelta);else t.expense=safe(t.expense,-x.factionDelta);}
+  t.count++;if(x.cashDelta!==null){t.cashKnown++;if(x.cashDelta>=0)t.vaultIn=safe(t.vaultIn,x.cashDelta);else t.vaultOut=safe(t.vaultOut,-x.cashDelta);}
+  if(x.factionDelta!==null){t.factionKnown++;if(x.factionDelta>=0)t.income=safe(t.income,x.factionDelta);else t.expense=safe(t.expense,-x.factionDelta);}
   if(x.reason)t.unresolved++;
  }
  const known=n=>Number.isSafeInteger(n)?n:null;
@@ -77,8 +77,8 @@ const tornFactionFinancialReport=(()=>{
  }
  // Journal attribution is separate from movement totals and uses original evidence dates.
  function warAttributions(records,links,r){
-  const active=new Map(),revoked=new Set();
-  for(const q of records){if(q.kind==="revoke"){active.delete(q.target);revoked.add(q.target);}else active.set(q.id,q);}
+  const active=new Map();
+  for(const q of records){if(q.kind==="revoke"){active.delete(q.target);}else active.set(q.id,q);}
   const byLink=new Map(links.map(x=>[x.id,x])),wars=new Map(),same=(a,b)=>a.at===b.at&&a.text===b.text&&JSON.parse(a.key)[1]===JSON.parse(b.key)[1];
   for(const q of active.values()){
    const at=q.kind==="credit"?q.credit.at:q.cash.at;
