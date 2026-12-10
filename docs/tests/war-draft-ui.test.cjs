@@ -15,7 +15,7 @@ function page(){
  const ui=new Function("tornWarSettlement","tornWarSaleStore","tornGuideApi","tornFactionLog","localStorage","sessionStorage","window","document","location",read("war-settlement-ui.js")+"\nreturn tornWarSettlementUi;")(M,Store,api,log,storage,session,{addEventListener(){}},doc,{hash:"#faction-management"});
  ui.wire(view);
  const input=(attr,value,dataset={})=>events.input({target:{value,dataset,selectionStart:value.length,setSelectionRange(){},hasAttribute:k=>k===attr}});
- const click=attr=>events.click({target:{closest:()=>({hasAttribute:k=>k===attr})}});
+ const click=attr=>events.click({target:{closest:selector=>selector.split(",").some(x=>x.trim()==="["+attr+"]")?{dataset:{},hasAttribute:k=>k===attr}:null}});
  const select=value=>events.change({target:{value,dataset:{},hasAttribute:k=>k==="data-war-history-select"}});
  return {ui,input,click,select};
 }
