@@ -161,7 +161,7 @@ const tornFactionMoneyHistory=(()=>{
   for(const link of links){
    const find=leg=>{const list=byId.get(JSON.parse(leg.key)[1])??[],exact=list.length===1&&valid(list[0])&&!!reviewKey(list[0])&&list[0].at===leg.at&&list[0].text===leg.text;return {list,exact};};
    const cash=find(link.cash),debit=find(link.debit),complete=cash.exact&&debit.exact;
-   status.set(link.id,complete?"complete":cash.list.some(()=>!cash.exact)||debit.list.some(()=>!debit.exact)?"conflict":"incomplete");
+   status.set(link.id,complete?"complete":(cash.list.length&&!cash.exact)||(debit.list.length&&!debit.exact)?"conflict":"incomplete");
    for(const [leg,role] of [[cash,"cash"],[debit,"debit"]])for(const row of leg.list){
     const linkedRole=!leg.exact?"conflict":!complete?"incomplete":role;
     linked.set(row,{linkedRole,linkedId:link.id});
@@ -180,18 +180,19 @@ const tornFactionMoneyHistory=(()=>{
   for(const link of links)if(status.get(link.id)==="complete")eligible.push(link);
   return {byId,linked,pending,eligible,status};
  }
- function linkedWithdrawalRows(rows,links,now=Date.now()){
-  const e=withdrawalEvidence(rows,links,now),out=new Map();
+ function projectLinked(e){
+  const out=new Map();
   for(const [row,l] of e.linked){
    const role=l.linkedRole,complete=role==="debit"||role==="cash",id=financialIdentity(row);
    out.set(row,{...l,cashDelta:id&&e.byId.get(id)?.length===1?known(row.cashDelta):null,memberDelta:role==="debit"?known(row.memberDelta):role==="cash"?0:null,factionDelta:complete?0:null,category:complete?"Player withdrawal":"Linked withdrawal (unresolved)",account:"Player account",kind:role==="debit"?"Confirmed linked withdrawal (balance decrease)":role==="cash"?"Linked cash evidence (vault movement)":role==="conflict"?"Linked withdrawal conflict":"Linked withdrawal (other leg unavailable)",memberDeltaSource:"linked withdrawal"});
   }
   return out;
  }
+ function linkedWithdrawalRows(rows,links,now=Date.now()){return projectLinked(withdrawalEvidence(rows,links,now));}
  // A single classification projection for the Ledger and period reports.
  // Retain raw row references so display-only player balances can remain observations.
  function financialEffects(rows,reviews=[],links=[],now=Date.now()){
-  const e=withdrawalEvidence(rows,links,now),linked=linkedWithdrawalRows(rows,links,now),reviewIds=new Map(),effects=new Map();
+  const e=withdrawalEvidence(rows,links,now),linked=projectLinked(e),reviewIds=new Map(),effects=new Map();
   for(const q of reviews){const id=JSON.parse(q.key)[1];if(!reviewIds.has(id))reviewIds.set(id,[]);reviewIds.get(id).push(q);}
   for(const x of rows){
    const id=financialIdentity(x),found=reviewIds.get(id)??[],q=found.length===1&&found[0].text===x.text&&found[0].at===x.at&&found[0].amount===x.amount&&reviewOptions(x).includes(found[0].category)?found[0]:null,l=linked.get(x);
