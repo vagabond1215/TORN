@@ -1,10 +1,11 @@
 "use strict";
 const assert=require("node:assert/strict"),fs=require("node:fs"),vm=require("node:vm"),path=require("node:path");
+const H=require("../faction-money-history.js"),M=require("../faction-ledger-model.js"),storage={getItem:()=>null};
 const code=fs.readFileSync(path.join(__dirname,"../faction-ledger-ui.js"),"utf8");
 const sample={at:Date.UTC(2026,0,1,12,34,56),member:"Example <player>",kind:"Balance adjustment",amount:1234,memberDelta:1234,after:3456,factionDelta:-1234,text:"Detail <script> & full message"};
 const debit={...sample,at:sample.at-1000,kind:"Money given / withdrawal",amount:500,memberDelta:null,cashDelta:-500,after:null,text:"Example was given $500"};
 const unknown={...sample,at:sample.at-2000,kind:"Unclassified / review",amount:77,memberDelta:null,after:null,text:"Unknown movement"};
-const context={tornFactionLedgerModel:{sortPlayers:rows=>rows,parseMoney:()=>0,earmarks:()=>({reserved:0,general:null})},tornGuideApi:{state:{identity:{id:1}},factionAccess:()=>({snapshot:{owner:1,faction:2,connection:"test",rows:[]},stale:false})},tornFactionLog:{rowsFor:channel=>channel==="funds"?[sample,debit,unknown]:[]},tornFactionMoneyHistory:{transaction:x=>x,latestTotals:rows=>rows.map(x=>x===debit?{...x,displayAfter:2000,displayAfterAt:Date.UTC(2026,0,1,13),displayAfterSource:"latest balance snapshot"}:x)},window:{addEventListener:()=>{}}};
+const context={tornFactionLedgerModel:M,localStorage:storage,tornGuideApi:{state:{identity:{id:1}},factionAccess:()=>({snapshot:{owner:1,faction:2,connection:"test",rows:[]},stale:false})},tornFactionLog:{rowsFor:channel=>channel==="funds"?[sample,debit,unknown]:[]},tornFactionMoneyHistory:{...H,transaction:x=>x,latestTotals:rows=>rows.map(x=>x===debit?{...x,displayAfter:2000,displayAfterAt:Date.UTC(2026,0,1,13),displayAfterSource:"latest balance snapshot"}:x)},window:{addEventListener:()=>{}}};
 const ui=vm.runInNewContext(code+"\n tornFactionLedger",context);
 const player=ui.render("player-accounts");
 const item=player.slice(player.indexOf('class="ledger-history-item"'));
