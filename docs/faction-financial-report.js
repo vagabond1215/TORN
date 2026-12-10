@@ -12,12 +12,6 @@ const tornFactionFinancialReport=(()=>{
  }
  function preset(days,now=Date.now()){if(![1,7,30,90,365].includes(days))throw Error("Invalid report preset.");const end=day(now);return {start:day(parseDay(end)-(days-1)*DAY),end};}
  const safe=(a,b)=>{const n=a+b;if(!Number.isSafeInteger(n))throw Error("Report total exceeds safe integer range.");return n;};
- const norm=x=>String(x??"").trim().toLowerCase();
- function identity(row){
-  const src=row.apiSource??row.source;
-  if(!sources.includes(src)||typeof row.id!=="string"||!row.id||row.id.length>120||row.displaySource==="Companion")return null;
-  return row.id; // same stable ID across source aliases is one observation, not two
- }
  function coverageFor(coverage,r,now){
   return sources.map(source=>{const c=coverage?.[source],valid=Number.isSafeInteger(c?.from)&&c.from>=0&&Number.isSafeInteger(c?.through)&&c.through>c.from&&c.through<=now;
    return {source,from:valid?c.from:null,through:valid?c.through:null,covered:!!valid&&c.from<r.from&&c.through>=r.to-1};});
@@ -33,50 +27,17 @@ const tornFactionFinancialReport=(()=>{
   if(x.factionDelta!==null){t.factionKnown++;if(x.factionDelta>=0)t.income=safe(t.income,x.factionDelta);else t.expense=safe(t.expense,-x.factionDelta);}
   if(x.reason)t.unresolved++;
  }
- const known=n=>Number.isSafeInteger(n)?n:null;
  function report({rows,reviews=[],links=[],coverage={},start,end,granularity="day",now=Date.now()}){
   if(!Array.isArray(rows)||!Array.isArray(reviews)||!Array.isArray(links)||!["day","week","month"].includes(granularity))throw Error("Invalid report inputs.");
-  const r=range(start,end,now),inside=x=>Number.isSafeInteger(x.at)&&x.at>=r.from&&x.at<r.to,byId=new Map(),model=H();
-  // All retained rows are considered before filtering, including pairs spanning midnight.
-  const parsed=rows.map(x=>model.transaction(x));
-  for(const x of parsed){const id=identity(x);if(id){if(!byId.has(id))byId.set(id,[]);byId.get(id).push(x);}}
-  const linked=model.linkedWithdrawalRows(parsed,links),pending=new Set(),members=new Map();
-  const valid=x=>Number.isSafeInteger(x.at)&&x.at>0&&x.at<=now;
-  for(const x of parsed)if(valid(x)&&norm(x.member)){const k=norm(x.member);if(!members.has(k))members.set(k,[]);members.get(k).push(x);}
-  for(const x of parsed){
-   if(!valid(x)||x.kind!=="Money given / withdrawal"||!Number.isSafeInteger(x.amount)||x.amount<=0)continue;
-   for(const d of members.get(norm(x.member))??[])if(d.kind==="Balance adjustment"&&d.memberDelta===-x.amount&&Math.abs(x.at-d.at)<=60000){if(!linked.has(x)||!linked.has(d)||linked.get(x).linkedId!==linked.get(d).linkedId){pending.add(x);pending.add(d);}}
-  }
-  // A competing leg invalidates the complete linked pair, not only the shared leg.
-  const pendingLinks=new Set([...pending].map(x=>linked.get(x)?.linkedId).filter(Boolean));
-  for(const [row,l] of linked)if(pendingLinks.has(l.linkedId))pending.add(row);
-  const uniqueReview=x=>{
-   const k=model.reviewKey(x);if(!k)return null;const id=JSON.parse(k)[1],found=reviews.filter(q=>JSON.parse(q.key)[1]===id);
-   if(found.length!==1||found[0].text!==x.text||found[0].at!==x.at||found[0].amount!==x.amount)return null;
-   return model.reviewOptions(x).includes(found[0].category)?found[0]:null;
-  };
-  const out=[];
-  for(const x of parsed.filter(inside)){
-   const id=identity(x),q=uniqueReview(x),l=linked.get(x);
-   let cashDelta=known(x.cashDelta),factionDelta=null,memberDelta=null,category=x.category??"Unclassified",account=x.account??"Unassigned",reason="",basis="Observed";
-   if(!id||byId.get(id)?.length!==1){cashDelta=null;reason=id?"Conflicting or duplicate stable identity":"No verified API identity";category="Unresolved identity";account="Unassigned";}
-   else if(l){
-    category=l.linkedRole==="debit"||l.linkedRole==="cash"?"Player withdrawal":"Linked withdrawal (unresolved)";account="Player account";basis="Local link review";
-    if(["debit","cash"].includes(l.linkedRole)&&!pending.has(x)){factionDelta=0;memberDelta=l.linkedRole==="debit"?known(x.memberDelta):0;}
-    else reason="Linked evidence incomplete, conflicting or competing";
-   }else if(pending.has(x)){reason="Possible unconfirmed debit/cash pair";category="Unresolved withdrawal";account="Unassigned";}
-   else if(q){const e=model.reviewEffect(x,q.category);factionDelta=known(e.factionDelta);memberDelta=known(e.memberDelta);category=q.category;account=q.account;basis="Local classification";if(factionDelta===null)reason="Reviewed but faction effect unknown";}
-   else if(["OC income","OC payout","War payout","Donation","Player deposit"].includes(x.category)){factionDelta=known(x.factionDelta);memberDelta=known(x.memberDelta);if(x.category==="Player deposit")account="Player account";if(factionDelta===null)reason="Faction effect unknown";}
-   else{reason="Unclassified faction effect";category="Unclassified";account="Unassigned";}
-   if(cashDelta===null&&!reason)reason="Vault effect unknown";
-   out.push({id,at:x.at,text:x.text,category,account,basis,cashDelta,memberDelta,factionDelta,reason});
-  }
+  const r=range(start,end,now),inside=x=>Number.isSafeInteger(x.at)&&x.at>=r.from&&x.at<r.to,model=H();
+  const parsed=rows.map(model.transaction),projection=model.financialEffects(parsed,reviews,links,now);
+  const out=parsed.filter(inside).map(x=>projection.effects.get(x));
   const totals=empty(),categories=new Map(),accounts=new Map(),trends=new Map();
   const group=(map,k,x)=>{if(!map.has(k))map.set(k,empty());add(map.get(k),x);};
   for(const x of out){add(totals,x);group(categories,x.category,x);group(accounts,x.account,x);group(trends,bucket(x.at,granularity),x);}
   const sorted=map=>[...map].map(([name,t])=>({name,...t,net:safe(t.income,-t.expense)})).sort((a,b)=>a.name.localeCompare(b.name));
   const cov=coverageFor(coverage,r,now);
-  return {range:r,granularity,coverage:cov,coverageComplete:cov.every(x=>x.covered),totals:{...totals,net:safe(totals.income,-totals.expense),vaultNet:safe(totals.vaultIn,-totals.vaultOut)},categories:sorted(categories),accounts:sorted(accounts),trends:sorted(trends),rows:out.sort((a,b)=>b.at-a.at),unresolved:out.filter(x=>x.reason)};
+  return {range:r,granularity,eligibleLinks:projection.eligibleLinks,coverage:cov,coverageComplete:cov.every(x=>x.covered),totals:{...totals,net:safe(totals.income,-totals.expense),vaultNet:safe(totals.vaultIn,-totals.vaultOut)},categories:sorted(categories),accounts:sorted(accounts),trends:sorted(trends),rows:out.sort((a,b)=>b.at-a.at),unresolved:out.filter(x=>x.reason)};
  }
  // Journal attribution is separate from movement totals and uses original evidence dates.
  function warAttributions(records,links,r){
