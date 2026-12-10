@@ -145,21 +145,68 @@ const tornFactionMoneyHistory=(()=>{
   out.sort((a,b)=>(b.cash.at??0)-(a.cash.at??0)||String(a.cash.id??"").localeCompare(String(b.cash.id??"")));
   return {candidates:out,unmatched,windowMs};
  }
- // Display-only projection: count a complete withdrawal once; keep both source rows.
- function linkedWithdrawalRows(rows,links){
-  const byId=new Map(),out=new Map(),idOf=row=>{const k=reviewKey(row);return k?JSON.parse(k)[1]:null;};
-  for(const row of rows){const id=idOf(row);if(id)byId.set(id,[...(byId.get(id)??[]),row]);}
+ // Shared financial evidence policy. Raw parsing remains separate from classified effects.
+ const norm=v=>String(v??"").trim().toLowerCase(),known=n=>Number.isSafeInteger(n)?n:null;
+ function financialIdentity(row){
+  const source=row.apiSource??row.source;
+  return ["depositFunds","giveFunds","crime"].includes(source)&&typeof row.id==="string"&&row.id.length>0&&row.id.length<=120&&row.displaySource!=="Companion"?row.id:null;
+ }
+ function withdrawalEvidence(rows,links,now=Date.now()){
+  const byId=new Map(),linked=new Map(),pending=new Set(),members=new Map(),valid=x=>Number.isSafeInteger(x.at)&&x.at>0&&x.at<=now;
+  for(const row of rows){
+   const id=financialIdentity(row);if(id)byId.set(id,[...(byId.get(id)??[]),row]);
+   const member=norm(row.member);if(valid(row)&&member){if(!members.has(member))members.set(member,[]);members.get(member).push(row);}
+  }
+  const eligible=[],status=new Map();
   for(const link of links){
-   const find=leg=>{const list=byId.get(JSON.parse(leg.key)[1])??[],exact=list.length===1&&list[0].at===leg.at&&list[0].text===leg.text;return {list,exact};};
+   const find=leg=>{const list=byId.get(JSON.parse(leg.key)[1])??[],exact=list.length===1&&valid(list[0])&&!!reviewKey(list[0])&&list[0].at===leg.at&&list[0].text===leg.text;return {list,exact};};
    const cash=find(link.cash),debit=find(link.debit),complete=cash.exact&&debit.exact;
+   status.set(link.id,complete?"complete":cash.list.some(()=>!cash.exact)||debit.list.some(()=>!debit.exact)?"conflict":"incomplete");
    for(const [leg,role] of [[cash,"cash"],[debit,"debit"]])for(const row of leg.list){
-    const status=!leg.exact?"conflict":!complete?"incomplete":role;
-    const effects=status==="debit"?{cashDelta:-link.amount,memberDelta:-link.amount,factionDelta:0}:status==="cash"?{cashDelta:0,memberDelta:0,factionDelta:0}:{cashDelta:null,memberDelta:null,factionDelta:null};
-    out.set(row,{...effects,linkedRole:status,linkedId:link.id,category:status==="debit"?"Player withdrawal":"Linked withdrawal evidence",account:"Player account",kind:status==="debit"?"Confirmed linked withdrawal (combined)":status==="cash"?"Linked cash evidence (not counted)":status==="conflict"?"Linked identity conflict":"Linked withdrawal (other leg unavailable)",memberDeltaSource:"linked withdrawal"});
+    const linkedRole=!leg.exact?"conflict":!complete?"incomplete":role;
+    linked.set(row,{linkedRole,linkedId:link.id});
    }
+  }
+  // Detect competing equal-amount legs across the whole retained history, before date filtering.
+  for(const x of rows){
+   if(!valid(x)||x.kind!=="Money given / withdrawal"||!Number.isSafeInteger(x.amount)||x.amount<=0)continue;
+   for(const d of members.get(norm(x.member))??[])if(d.kind==="Balance adjustment"&&d.memberDelta===-x.amount&&Math.abs(x.at-d.at)<=60000){
+    if(!linked.has(x)||!linked.has(d)||linked.get(x).linkedId!==linked.get(d).linkedId){pending.add(x);pending.add(d);}
+   }
+  }
+  const contested=new Set([...pending].map(x=>linked.get(x)?.linkedId).filter(Boolean));
+  for(const id of contested)status.set(id,"conflict");
+  for(const [row,l] of linked)if(contested.has(l.linkedId)){pending.add(row);l.linkedRole="conflict";}
+  for(const link of links)if(status.get(link.id)==="complete")eligible.push(link);
+  return {byId,linked,pending,eligible,status};
+ }
+ function linkedWithdrawalRows(rows,links,now=Date.now()){
+  const e=withdrawalEvidence(rows,links,now),out=new Map();
+  for(const [row,l] of e.linked){
+   const role=l.linkedRole,complete=role==="debit"||role==="cash",id=financialIdentity(row);
+   out.set(row,{...l,cashDelta:id&&e.byId.get(id)?.length===1?known(row.cashDelta):null,memberDelta:role==="debit"?known(row.memberDelta):role==="cash"?0:null,factionDelta:complete?0:null,category:complete?"Player withdrawal":"Linked withdrawal (unresolved)",account:"Player account",kind:role==="debit"?"Confirmed linked withdrawal (balance decrease)":role==="cash"?"Linked cash evidence (vault movement)":role==="conflict"?"Linked withdrawal conflict":"Linked withdrawal (other leg unavailable)",memberDeltaSource:"linked withdrawal"});
   }
   return out;
  }
- return {transaction,headCoverage,latestTotals,reviewKey,reviewOptions,reviewEffect,unmarked,withdrawalCandidates,linkedWithdrawalRows};
+ // A single classification projection for the Ledger and period reports.
+ // Retain raw row references so display-only player balances can remain observations.
+ function financialEffects(rows,reviews=[],links=[],now=Date.now()){
+  const e=withdrawalEvidence(rows,links,now),linked=linkedWithdrawalRows(rows,links,now),reviewIds=new Map(),effects=new Map();
+  for(const q of reviews){const id=JSON.parse(q.key)[1];if(!reviewIds.has(id))reviewIds.set(id,[]);reviewIds.get(id).push(q);}
+  for(const x of rows){
+   const id=financialIdentity(x),found=reviewIds.get(id)??[],q=found.length===1&&found[0].text===x.text&&found[0].at===x.at&&found[0].amount===x.amount&&reviewOptions(x).includes(found[0].category)?found[0]:null,l=linked.get(x);
+   let cashDelta=known(x.cashDelta),factionDelta=null,memberDelta=null,category=x.category??"Unclassified",account=x.account??"Unassigned",reason="",basis="Observed",memberDeltaSource=x.memberDeltaSource??null;
+   if(!id||e.byId.get(id)?.length!==1||!Number.isSafeInteger(x.at)||x.at<=0||x.at>now){cashDelta=null;reason=id?"Conflicting, duplicate or invalid stable identity":"No verified API identity";category="Unresolved identity";account="Unassigned";}
+   else if(l){({cashDelta,factionDelta,memberDelta,category,account,memberDeltaSource}=l);basis="Local link review";if(l.linkedRole==="conflict"||l.linkedRole==="incomplete")reason="Linked evidence incomplete, conflicting or competing";}
+   else if(e.pending.has(x)){reason="Possible unconfirmed debit/cash pair";category="Unresolved withdrawal";account="Unassigned";}
+   else if(q){const v=reviewEffect(x,q.category);factionDelta=known(v.factionDelta);memberDelta=known(v.memberDelta);category=q.category;account=q.account;memberDeltaSource=v.memberDeltaSource??memberDeltaSource;basis="Local classification";if(factionDelta===null)reason="Reviewed but faction effect unknown";}
+   else if(["OC income","OC payout","War payout","Donation","Player deposit"].includes(x.category)){factionDelta=known(x.factionDelta);memberDelta=known(x.memberDelta);if(x.category==="Player deposit")account="Player account";if(factionDelta===null)reason="Faction effect unknown";}
+   else{reason="Unclassified faction effect";category="Unclassified";account="Unassigned";}
+   if(cashDelta===null&&!reason)reason="Vault effect unknown";
+   effects.set(x,{id,at:x.at,text:x.text,category,account,basis,cashDelta,memberDelta,factionDelta,reason,memberDeltaSource,...(l?{linkedRole:l.linkedRole,linkedId:l.linkedId,kind:l.kind}:{})});
+  }
+  return {effects,linked,eligibleLinks:e.eligible,linkStatus:e.status};
+ }
+ return {transaction,headCoverage,latestTotals,reviewKey,reviewOptions,reviewEffect,unmarked,withdrawalCandidates,linkedWithdrawalRows,financialEffects,withdrawalEvidence};
 })();
 if(typeof module!=="undefined")module.exports=tornFactionMoneyHistory;
