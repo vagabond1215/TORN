@@ -42,4 +42,15 @@ assert.equal(B.newsPlan(archive.news,archive.news,now).summary.every(x=>x.added=
 assert.equal(B.newsPlan(old,{giveFunds:{version:1,at:now,rows:[{...c,id:"a"}]}},now).blocked,true);
 assert.equal(B.newsPlan(old,{depositFunds:{version:1,at:now,rows:[{...a,text:"Changed"}]}},now).blocked,true);
 assert.deepEqual(old.depositFunds.rows,[a]);
+// Exercise actual v5 linked journal with an immutable unlink correction.
+const linkedCash={key:'["giveFunds","cash"]',at:at,text:"Alice was given $50 by Officer"},linkedDebit={key:'["giveFunds","debit"]',at:at-100,text:"Officer decreased Alice's money balance by $50 from $100 to $50"};
+const linked={id:"pair1",memberId:4,at:now-1,note:"Reviewed",cash:linkedCash,debit:linkedDebit};
+const correction={id:"unlink1",kind:"unlink-withdrawal",target:"pair1",at:now,note:"Wrong association"};
+const v5=storage([[ledger,JSON.stringify({version:5,owner:1,faction:2,receipts:[],reviews:[],accountEvents:[],transfers:[],corrections:[correction],links:[linked]})]]);
+const v5Archive=B.archive(s,B.localRecords(v5,s),{},now),v5Dest=storage();
+assert.equal(B.restoreLocal(v5Dest,s,v5Archive,B.signature(B.localPlan(v5Dest,s,v5Archive)),()=>true),1);
+assert.equal(M.backupJournal(v5Dest,s).version,5);
+assert.deepEqual(M.linkedWithdrawalAudit(v5Dest,s)[0].link.cash,linkedCash);
+assert.deepEqual(M.linkedWithdrawalAudit(v5Dest,s)[0].unlinked,correction);
+assert.equal(M.linkedWithdrawals(v5Dest,s).length,0);
 console.log("Financial backup: canonical export, credential field exclusion, scope, missing-only recovery, rollback and retained history plan passed.");
