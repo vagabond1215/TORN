@@ -18,7 +18,8 @@ function openLedger(){
 const initial=openLedger().transactionsForTest();
 assert.match(initial,/Alice was given \$100/);
 assert.match(initial,/data-ledger-review=/);
-assert.doesNotMatch(initial,/Alice deposited \$200/);
+assert.match(initial,/Alice deposited \$200/); // unmarked queue retains ordinary deposits
+assert.doesNotMatch(initial.split("<h3>Observed faction fund movements</h3>")[1],/Alice deposited \$200/);
 
 const reason="Cash from Alice’s own balance";
 const key=H.reviewKey(H.transaction(withdrawal));
@@ -29,6 +30,7 @@ const restored=openLedger().transactionsForTest();
 assert.match(restored,/Alice was given \$100/);
 assert.match(restored,/Player withdrawal · Player account · Cash from Alice’s own balance/);
 assert.match(restored,/<td>−\$100<\/td><td>−\$100<\/td><td>\$0<\/td>/);
-assert.doesNotMatch(restored,/Alice deposited \$200/);
+assert.match(restored,/Alice deposited \$200/);
+assert.doesNotMatch(restored.split("<h3>Observed faction fund movements</h3>")[1],/Alice deposited \$200/);
 assert.equal(M.readReviews(storage,scope).length,1);
-console.log("Reviewed personal withdrawal remains visible after a fresh Ledger render; ordinary personal deposit stays excluded.");
+console.log("Reviewed personal withdrawal remains visible after a fresh Ledger render; ordinary personal deposit stays in the unmarked queue but out of faction-owned movement rows.");

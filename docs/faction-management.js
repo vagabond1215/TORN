@@ -1,7 +1,7 @@
 "use strict";
 // Shared header and session-only, account-scoped section navigation.
 const tornFactionManagement=(()=>{
- const tabs=[["roster","Roster"],["war-payout","War Payout"],["ledger","Faction Ledger"],["player-accounts","Player Accounts"]];
+ const tabs=[["roster","Roster"],["war-payout","War Payout"],["ledger","Faction Ledger"],["player-accounts","Player Accounts"],["reports","Reports"]];
  let scope=null,selected="roster";
  function current(){
   const snap=tornGuideApi.factionAccess().snapshot;
@@ -21,7 +21,7 @@ const tornFactionManagement=(()=>{
    const disabled=busy||(roster&&!tornGuideApi.isConnected());
    return '<div class="panel-heading faction-management-titlebar"><h1 id="topic-title" class="sr-only" tabindex="-1">Faction Management</h1><nav class="faction-management-nav" aria-label="Faction management sections">'+tabs.map(([id,label])=>'<button type="button" data-faction-section="'+id+'" '+(id===selected?'aria-current="page"':'')+'>'+label+'</button>').join("")+'</nav><div class="faction-management-actions">'+controls+'<button type="button" class="nice-refresh-button faction-management-refresh" '+attr+' title="'+label+'" aria-label="'+label+'" aria-busy="'+busy+'" '+(disabled?'disabled':'')+'>'+refreshIcon+'</button></div></div>';
   };
-  const content=selected==="war-payout"?tornWarSettlementUi.render(header):["ledger","player-accounts"].includes(selected)?tornFactionLedger.render(selected,header):tornFactionRoster.renderSection(header);
+  const content=selected==="war-payout"?tornWarSettlementUi.render(header):["ledger","player-accounts","reports"].includes(selected)?tornFactionLedger.render(selected,header):tornFactionRoster.renderSection(header);
   return '<div data-faction-section-content class="faction-management-docked">'+content+'</div>';
  }
  function wire(view){

@@ -4,7 +4,7 @@ const read=p=>fs.readFileSync(path.join(__dirname,"..",p),"utf8");
 let snap={owner:11,faction:52984,connection:"1"},focused=false;
 const roster={accessPanel:()=>"<p>Settings</p>",renderSection:header=>header()+"<p>Roster content</p>",wire:()=>{}};
 const war={render:header=>header()+"<p>War payout content</p>",wire:()=>{}};
-const ledger={render:(section,header)=>header()+(section==="player-accounts"?"<p>Player accounts content</p>":"<p>Ledger content</p>"),wire:()=>{}};
+const ledger={render:(section,header)=>header()+(section==="reports"?"<p>Financial reports content</p>":section==="player-accounts"?"<p>Player accounts content</p>":"<p>Ledger content</p>"),wire:()=>{}};
 const location={hash:"#faction-management"};
 const management=new Function("tornGuideApi","tornFactionRoster","tornWarSettlementUi","tornFactionLedger","location",read("faction-management.js")+"\nreturn tornFactionManagement;")({factionAccess:()=>({snapshot:snap}),isConnected:()=>true},roster,war,ledger,location);
 const events={};const view={dataset:{},innerHTML:"",addEventListener:(k,fn)=>events[k]=fn,querySelector:()=>({focus:()=>focused=true})};
@@ -19,6 +19,7 @@ select("war-payout");assert.ok(view.innerHTML.includes("War payout content"));as
 assert.ok(management.render().includes("War payout content"));
 select("ledger");assert.ok(view.innerHTML.includes("Ledger content"));assert.ok(!view.innerHTML.includes("War payout content"));assert.ok(!view.innerHTML.includes("Roster content"));select("war-payout");
 select("player-accounts");assert.ok(view.innerHTML.includes("Player accounts content"));assert.ok(!view.innerHTML.includes("Ledger content"));select("war-payout");
+select("reports");assert.ok(view.innerHTML.includes("Financial reports content"));assert.ok(view.innerHTML.includes("data-ledger-refresh"));assert.ok(!view.innerHTML.includes("War payout content"));assert.ok(!view.innerHTML.includes("Ledger content"));select("war-payout");
 select("invalid");assert.ok(management.render().includes("War payout content"));
 location.hash="#faction";select("roster");assert.ok(management.render().includes("War payout content"));
 location.hash="#faction-management";snap={...snap,connection:"2"};assert.ok(management.render().includes("Roster content"));
