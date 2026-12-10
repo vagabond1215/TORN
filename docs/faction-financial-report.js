@@ -47,6 +47,9 @@ const tornFactionFinancialReport=(()=>{
    if(!valid(x)||x.kind!=="Money given / withdrawal"||!Number.isSafeInteger(x.amount)||x.amount<=0)continue;
    for(const d of members.get(norm(x.member))??[])if(d.kind==="Balance adjustment"&&d.memberDelta===-x.amount&&Math.abs(x.at-d.at)<=60000){if(!linked.has(x)||!linked.has(d)||linked.get(x).linkedId!==linked.get(d).linkedId){pending.add(x);pending.add(d);}}
   }
+  // A competing leg invalidates the complete linked pair, not only the shared leg.
+  const pendingLinks=new Set([...pending].map(x=>linked.get(x)?.linkedId).filter(Boolean));
+  for(const [row,l] of linked)if(pendingLinks.has(l.linkedId))pending.add(row);
   const uniqueReview=x=>{
    const k=model.reviewKey(x);if(!k)return null;const id=JSON.parse(k)[1],found=reviews.filter(q=>JSON.parse(q.key)[1]===id);
    if(found.length!==1||found[0].text!==x.text||found[0].at!==x.at||found[0].amount!==x.amount)return null;
