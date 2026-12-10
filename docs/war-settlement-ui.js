@@ -280,7 +280,7 @@ const tornWarSettlementUi=(()=>{
   if(!allowed||!Number.isSafeInteger(amount)||amount<=0)return "—";
   const r=payoutReview(member.id,amount);
   if(r.state==="unavailable")return '<span title="'+esc(r.error??"Verified payout required")+'">Unavailable</span>';
-  const label=r.state==="cash-reviewed"?"Cash attributed":r.state==="credit-reviewed"?"Credit attributed · cash unverified":r.state==="discrepancy"?"Payout changed · review required":r.state==="cash-conflict"?"Linked withdrawal corrected · review required":"Unreviewed";
+  const label=r.state==="cash-reviewed"?"Cash attribution saved · recheck retained evidence in Reports":r.state==="credit-reviewed"?"Credit attributed · cash unverified":r.state==="discrepancy"?"Payout changed · review required":r.state==="cash-conflict"?"Linked withdrawal corrected · review required":"Unreviewed";
   const details=r.credit?'<small title="'+esc(r.credit.credit.text+" · "+new Date(r.credit.credit.at).toISOString()+" · "+r.credit.note)+'">'+esc(label)+'</small>':'<small>'+esc(label)+'</small>';
   return details+' <button type="button" data-war-review-member="'+member.id+'">Review</button>';
  }
@@ -307,10 +307,10 @@ const tornWarSettlementUi=(()=>{
     if(!window.confirm("Correct this attribution only? The original evidence and review remain in history; no funds move."))return;
     q={id:crypto.randomUUID(),kind:"revoke",target:target.id,note,at:Date.now()};
    }else if(choice.trim()==="1"&&!r.cash){
-    const cash=!!r.credit,rows=cash?[]:await readPayoutFunds(s);if(!guard())throw Error("War or payout changed; reopen review.");
+    const cash=!!r.credit,rows=await readPayoutFunds(s);if(!guard())throw Error("War or payout changed; reopen review.");
     const options=model.candidates(localStorage,s,c,member,amount,rows,links,M.adjustmentRecipients(roster())),list=cash?options.withdrawals:options.credits;
     const diagnostic=cash?"":("\nOther credit amounts: "+options.diagnostics.otherAmounts.length+"; already attributed: "+options.diagnostics.alreadyAttributed+"; conflicting IDs: "+options.diagnostics.conflictingIdentities+". These may belong to other wars.");
-    if(!list.length)throw Error(cash?"No eligible exact linked withdrawal. Confirm the debit/cash pair in Ledger first.":"No eligible exact explicit war credit in saved Funds history. Open Ledger to collect history; missing logs do not prove nonpayment."+diagnostic);
+    if(!list.length)throw Error(cash?"No eligible exact linked withdrawal. Confirm the debit/cash pair in Ledger first. Both source legs must remain available and uncontested.":"No eligible exact explicit war credit in saved Funds history. Open Ledger to collect history; missing logs do not prove nonpayment."+diagnostic);
     if(list.length>20)throw Error("Too many matching observations; attribution is ambiguous.");
     const selection=window.prompt("Select evidence to attribute to this war (not automatic proof):"+diagnostic+"\n"+list.map((x,i)=>(i+1)+". "+(cash?new Date(x.cash.at).toISOString()+" "+x.cash.text+" / "+x.debit.text:new Date(x.at).toISOString()+" "+x.text)).join("\n"),"");
     if(selection===null)return;const index=Number(selection.trim())-1;
@@ -322,7 +322,7 @@ const tornWarSettlementUi=(()=>{
    }else throw Error("Choose a listed review action.");
    await navigator.locks.request("torn-guide:war-earmarks:"+JSON.stringify([s.owner,s.faction]),{mode:"exclusive",ifAvailable:true},async lock=>{
     if(!lock||!guard())throw Error("War, recipient or payout changed; retry.");
-    const freshRows=q.kind==="credit"?await readPayoutFunds(s):[];if(!guard())throw Error("War or payout changed; retry.");
+    const freshRows=q.kind!=="revoke"?await readPayoutFunds(s):[];if(!guard())throw Error("War or payout changed; retry.");
     model.saveReview(localStorage,s,q,c,member,amount,freshRows,ledger.linkedWithdrawals(localStorage,s),M.adjustmentRecipients(roster()));
    });
    if(guard()){saleNotice="Payout attribution saved locally; no funds moved.";paint();}

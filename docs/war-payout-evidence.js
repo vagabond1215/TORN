@@ -125,7 +125,8 @@ const tornWarPayoutEvidence=(()=>{
   const relevant=x=>x.category==="War payout"&&x.cashDelta===0&&norm(x.member)===norm(member.name)&&x.at>=w.end*1000&&x.at<=now;
   const possible=pool.filter(relevant),credits=credit?[]:possible.filter(x=>x.memberDelta===amount&&!state.used.has(idOf(leg(x)))).map(leg);
   const diagnostics={otherAmounts:possible.filter(x=>x.memberDelta!==amount).map(x=>({amount:x.memberDelta,...leg(x)})),alreadyAttributed:possible.filter(x=>state.used.has(idOf(leg(x)))).length,conflictingIdentities:[...byId.values()].filter(list=>list.length>1&&list.some(relevant)).length};
-  const withdrawals=!credit||cash||credit.amount!==amount||credit.end!==w.end?[]:links.filter(x=>x.memberId===member.id&&norm(x.member)===norm(member.name)&&x.amount===amount&&Math.min(x.cash.at,x.debit.at)>=credit.credit.at&&Math.max(x.cash.at,x.debit.at)<=now&&![x.cash,x.debit].some(l=>state.used.has(idOf(l))));
+  const eligible=H().withdrawalEvidence(rows.map(H().transaction),links,now).eligible;
+  const withdrawals=!credit||cash||credit.amount!==amount||credit.end!==w.end?[]:eligible.filter(x=>x.memberId===member.id&&norm(x.member)===norm(member.name)&&x.amount===amount&&Math.min(x.cash.at,x.debit.at)>=credit.credit.at&&Math.max(x.cash.at,x.debit.at)<=now&&![x.cash,x.debit].some(l=>state.used.has(idOf(l))));
   return {credits,withdrawals,diagnostics};
  }
  function saveReview(storage,s,input,w,member,amount,rows,links,roster,now=Date.now()){

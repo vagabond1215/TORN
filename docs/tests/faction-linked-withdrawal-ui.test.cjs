@@ -20,7 +20,7 @@ async function run(){
  locked=true;changed=true;await ui.changeLink("confirm",pair);assert.equal(map.size,0);assert.ok(notice.textContent.includes("evidence"));
  changed=false;rows=[cash,debit];await ui.changeLink("confirm",pair);
  assert.equal(M.linkedWithdrawals(storage,scope).length,1);const id=M.linkedWithdrawals(storage,scope)[0].id;
- const html=ui.transactions();assert.ok(html.includes("Unmarked transactions (0)"));assert.ok(html.includes("Confirmed withdrawal history (1)"));assert.ok(html.includes("Confirmed linked withdrawal (combined)"));assert.ok(html.includes("Linked cash evidence (not counted)"));assert.ok(!html.includes("Confirm pair"));
+ const html=ui.transactions();assert.ok(html.includes("Unmarked transactions (0)"));assert.ok(html.includes("Confirmed withdrawal history (1)"));assert.ok(html.includes("Confirmed linked withdrawal (balance decrease)"));assert.ok(html.includes("Linked cash evidence (vault movement)"));assert.ok(!html.includes("Confirm pair"));
  rows=[cash];assert.ok(ui.transactions().includes("Other evidence unavailable; effects withheld"));
  await ui.changeLink("unlink",id);assert.equal(M.linkedWithdrawals(storage,scope).length,0);assert.ok(ui.transactions().includes("Unlinked:"));
  rows=[cash,debit];assert.ok(ui.transactions().includes("Unmarked transactions (2)"));assert.ok(ui.transactions().includes("Confirm pair"));

@@ -22,7 +22,7 @@ async function run(){
  change=false;rows=[credit];prompts=["1","1","reason"];await ui.reviewPayout(5);assert.equal(status(),"credit-reviewed");
  assert.ok(ui.payoutReviewAudit().includes("credit attributed"));
  prompts=["1"];await ui.reviewPayout(5);assert.ok(ui.notice().includes("No eligible exact linked withdrawal"));
- links=[link];prompts=["1","1","cash review"];await ui.reviewPayout(5);assert.equal(status(),"cash-reviewed");assert.ok(ui.payoutReviewAudit().includes("cash attributed"));
+ links=[link];rows=[credit,cash,debit];prompts=["1","1","cash review"];await ui.reviewPayout(5);assert.equal(status(),"cash-reviewed");assert.ok(ui.payoutReviewAudit().includes("cash attributed"));
  links=[];assert.equal(status(),"cash-conflict");prompts=["1","correct cash"];await ui.reviewPayout(5);assert.equal(status(),"credit-reviewed");
  amount=101;assert.equal(status(),"discrepancy");prompts=["2","correct credit"];await ui.reviewPayout(5);assert.equal(status(),"unreviewed");assert.ok(ui.payoutReviewAudit().includes("Corrected credit"));
  assert.equal(E.reviews(storage,scope).length,4);

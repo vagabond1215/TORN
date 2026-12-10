@@ -1,5 +1,8 @@
 # TORN Guide — new-thread handoff / execution checkpoint
 
+> **Current-work routing (2026-12-09 US Eastern):** read [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md) and [NEXT_CODEX_RUN.md](NEXT_CODEX_RUN.md) first. This document preserves detailed historical plans and evidence; the active consolidation/treasury-integration scope and [retirement contract](treasury-integration-contract.md) supersede older forward-task sequencing. Preserve all safety and data-integrity invariants.
+
+
 Updated 2026-11-27. Canonical repo: https://github.com/vagabond1215/TORN ; branch main ; scope docs/ only ; live https://vagabond1215.github.io/TORN/. Runtime baseline `0d79410ec5cb2505b4c13fc9cc2a7fe204766a05` (Timeline 12h/Scroll persisted). Planning-only checkpoint: no runtime changed by this handoff. Root AGENTS.md applies; no nested docs/ AGENTS at baseline. Always recheck latest main and applicable instructions before work. Do not use other repositories' instructions/state; other projects within TORN are outside scope.
 
 ## Start here
