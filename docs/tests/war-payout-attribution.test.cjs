@@ -28,6 +28,9 @@ assert.equal(M.reviewStatus(store,{owner:9,faction:2},w,5,100,links).state,"unre
 assert.equal(M.reviewStatus(store,{owner:1,faction:9},w,5,100,links).state,"unreviewed");
 assert.equal(save(),"saved");assert.throws(()=>save({...q,note:"changed"}),/conflict/);
 assert.equal(select().credits.length,0);assert.deepEqual(select().withdrawals,[link]);
+assert.equal(select([credit,cash]).withdrawals.length,0);
+assert.equal(select([...rows,{...cash,id:"competing",at:cash.at+500}]).withdrawals.length,0);
+assert.throws(()=>save(c,[credit,cash]),/evidence/i);
 assert.equal(select(rows,[{...link,memberId:9}]).withdrawals.length,0);
 assert.equal(select(rows,[{...link,cash:{...link.cash,at:credit.at-1}}]).withdrawals.length,0);
 assert.equal(select(rows,[]).withdrawals.length,0);
