@@ -168,10 +168,10 @@ const tornFactionLedger=(()=>{
    const movement=(x.member?x.member+" · ":"")+x.kind;
    const hasChange=Number.isSafeInteger(x.memberDelta),hasCash=Number.isSafeInteger(x.cashDelta);
    const amount=hasChange?signed(x.memberDelta):hasCash?signed(x.cashDelta):money(x.amount);
-   const amountTip=hasChange?(["reviewed withdrawal","reviewed deposit","linked withdrawal"].includes(x.memberDeltaSource)?"Player balance effect attributed by local review; not independently reported.":x.memberDeltaSource?"Deposit amount; balance change derived from deposit rule.":"Confirmed member balance change."):hasCash?"Cash movement only; member balance effect not verified.": "Transaction direction not verified.";
+   const amountTip=x.reason&&hasChange?"Source-reported member change; financial classification unresolved.":hasChange?(["reviewed withdrawal","reviewed deposit","linked withdrawal"].includes(x.memberDeltaSource)?"Player balance effect attributed by local review; not independently reported.":x.memberDeltaSource?"Deposit amount; balance change derived from deposit rule.":"Confirmed member balance change."):hasCash?"Cash movement only; member balance effect not verified.": "Transaction direction not verified.";
    return '<article class="ledger-history-item" role="listitem"><time class="ledger-history-time" datetime="'+esc(iso)+'"><strong>'+esc(day)+'</strong><span>'+esc(time)+' TCT</span></time>'+
     '<div class="ledger-history-main"><div class="ledger-history-summary">'+cell("Player / type",movement,"ledger-history-movement")+cell("Amount",amount,"",amountTip)+cell("Total",x.displayAfterSource?money(x.displayAfter)+"*":money(x.after),"",x.displayAfterSource?"Derived from latest balance observed "+new Date(x.displayAfterAt).toISOString().slice(0,19).replace("T"," ")+" TCT; funds history checked through observation, no later known change.":x.after==null?"Ending balance not included in this record":"Confirmed balance after transaction")+'</div>'+
-    '<div class="ledger-history-detail">'+esc(x.text)+'</div></div></article>';
+    '<div class="ledger-history-detail">'+esc(x.text)+(x.reason?' · '+esc(x.reason):'')+'</div></div></article>';
   }).join("")+'</div></div>';
  }
  function transactionRows(){
@@ -184,7 +184,7 @@ const tornFactionLedger=(()=>{
  function uniqueReviewRow(key){const rows=transactionRows().filter(x=>H().reviewKey(x)===key);return rows.length===1?rows[0]:null;}
  function sameReview(row,review){const key=H().reviewKey(row);return !!key&&(review.key===key||JSON.parse(review.key)[1]===JSON.parse(key)[1]&&review.at===row.at&&review.text===row.text);}
  function reviewMarkup(row,reviews){
-  if(row.linkedRole)return esc(row.linkedRole==="conflict"?"Linked identity conflict; unlink to resolve":row.linkedRole==="incomplete"?"Confirmed link; other evidence unavailable":row.linkedRole==="cash"?"Linked cash evidence; not counted twice":"Confirmed player withdrawal · Player account");
+  if(row.linkedRole)return esc(row.linkedRole==="conflict"?"Linked evidence conflict; unlink to resolve":row.linkedRole==="incomplete"?"Confirmed link; other evidence unavailable":row.linkedRole==="cash"?"Linked cash evidence; not counted twice":"Confirmed player withdrawal · Player account");
   const key=H().reviewKey(row),old=reviews.find(x=>sameReview(row,x));if(old){return old.at===row.at&&old.text===row.text?esc(old.category+" · "+old.account+" · "+old.note)+(key&&uniqueReviewRow(key)?' <button type="button" data-ledger-review="'+esc(key)+'">Correct</button>':""):"Saved review conflicts with observation";}
   const options=H().reviewOptions(row);if(!key||!options.length||!uniqueReviewRow(key))return esc(row.category?row.category+(row.account?" · "+row.account:""):"Unclassified");
   return (row.category?esc(row.category+(row.account?" · "+row.account:""))+" ":"")+'<button type="button" data-ledger-review="'+esc(key)+'">Classify</button>';
@@ -284,10 +284,10 @@ const tornFactionLedger=(()=>{
   const scope=current();if(!scope)return "";
   const audit=M.linkedWithdrawalAudit(localStorage,scope);
   if(!audit.length)return "";
-  const status=id=>{const rows=[...linked.values()].filter(x=>x.linkedId===id);return rows.length===2&&rows.some(x=>x.linkedRole==="debit")&&rows.some(x=>x.linkedRole==="cash")?"Both observations retained":rows.some(x=>x.linkedRole==="conflict")?"Identity conflict; effects withheld":"Other evidence unavailable; effects withheld";};
+  const status=id=>{const rows=[...linked.values()].filter(x=>x.linkedId===id);return rows.length===2&&rows.some(x=>x.linkedRole==="debit")&&rows.some(x=>x.linkedRole==="cash")?"Both observations retained":rows.some(x=>x.linkedRole==="conflict")?"Linked evidence conflict; classified effects withheld":"Other evidence unavailable; effects withheld";};
   const records=audit.slice().reverse(),size=25,pages=Math.max(1,Math.ceil(records.length/size));
   linkedPage=Math.max(0,Math.min(linkedPage,pages-1));
-  return '<section class="ledger-unmarked"><h3>Confirmed withdrawal history ('+audit.length+')</h3><p class="ledger-status">Local review only; original records retained. Each active pair has zero faction effect; no Torn funds move.</p><div class="war-inline"><button type="button" data-ledger-linked-page="-1" '+(linkedPage===0?"disabled":"")+'>Previous</button><span>Page '+(linkedPage+1)+' / '+pages+'</span><button type="button" data-ledger-linked-page="1" '+(linkedPage+1>=pages?"disabled":"")+'>Next</button></div>'+table(["Member","Original cash observation","Original balance decrease","Amount","Review / status"],records.slice(linkedPage*size,(linkedPage+1)*size).map(({link,unlinked})=>[esc(link.member+" ["+link.memberId+"]"),esc(new Date(link.cash.at).toISOString()+" · "+link.cash.text),esc(new Date(link.debit.at).toISOString()+" · "+link.debit.text),money(link.amount),esc(new Date(link.at).toISOString()+" · "+link.note)+"<p>"+esc(unlinked?"Unlinked: "+new Date(unlinked.at).toISOString()+" · "+unlinked.note:status(link.id))+"</p>"+(unlinked?"":'<button type="button" data-ledger-link-unlink="'+esc(link.id)+'">Unlink / correct</button>')]))+'</section>';
+  return '<section class="ledger-unmarked"><h3>Confirmed withdrawal history ('+audit.length+')</h3><p class="ledger-status">Local review only; original records retained. Complete uncontested pairs have zero faction effect; disputed pairs remain unresolved. No Torn funds move.</p><div class="war-inline"><button type="button" data-ledger-linked-page="-1" '+(linkedPage===0?"disabled":"")+'>Previous</button><span>Page '+(linkedPage+1)+' / '+pages+'</span><button type="button" data-ledger-linked-page="1" '+(linkedPage+1>=pages?"disabled":"")+'>Next</button></div>'+table(["Member","Original cash observation","Original balance decrease","Amount","Review / status"],records.slice(linkedPage*size,(linkedPage+1)*size).map(({link,unlinked})=>[esc(link.member+" ["+link.memberId+"]"),esc(new Date(link.cash.at).toISOString()+" · "+link.cash.text),esc(new Date(link.debit.at).toISOString()+" · "+link.debit.text),money(link.amount),esc(new Date(link.at).toISOString()+" · "+link.note)+"<p>"+esc(unlinked?"Unlinked: "+new Date(unlinked.at).toISOString()+" · "+unlinked.note:status(link.id))+"</p>"+(unlinked?"":'<button type="button" data-ledger-link-unlink="'+esc(link.id)+'">Unlink / correct</button>')]))+'</section>';
  }
  function backupPanel(){
   return '<details data-financial-backup><summary>Financial backup and recovery</summary><p class="ledger-status">Encrypted local financial backup for the verified owner and faction. Includes account journal, payout attribution, saved settlement inputs and balance-evidence baselines, plus retained API funds/crime history. Excludes API credentials, current vault snapshot, cached war reports, Companion-only history and session Give attempts. Keep your passphrase and file privately; no password recovery. Close other Guide tabs before recovery.</p><div class="war-inline"><label>Recovery passphrase <input type="password" autocomplete="new-password" data-financial-secret minlength="12" maxlength="1024"></label><label>Repeat for export <input type="password" autocomplete="new-password" data-financial-confirm maxlength="1024"></label><button type="button" data-financial-backup-action="export">Export encrypted backup</button></div><div class="war-inline"><label>Encrypted backup file <input type="file" accept=".json,application/json" data-financial-file></label><button type="button" data-financial-backup-action="preview">Validate and preview</button></div><p data-financial-backup-status role="status" class="ledger-status"></p><div data-financial-backup-preview></div></details>';
@@ -362,7 +362,7 @@ const tornFactionLedger=(()=>{
    const ocIncome=q.categories.find(x=>x.name==="OC income"),ocPayout=q.categories.find(x=>x.name==="OC payout");
    const oc='<h3>Organized crime activity</h3><div class="war-values">'+stat("Retained OC income",money(ocIncome?.factionKnown?ocIncome.income:null))+stat("Retained OC distributions",money(ocPayout?.factionKnown?ocPayout.expense:null))+stat("Observed OC net subtotal",money(ocIncome?.factionKnown||ocPayout?.factionKnown?(ocIncome?.income??0)-(ocPayout?.expense??0):null))+'</div><p class="ledger-status">Income and distributions are grouped by their own observation dates, not matched to a particular crime. Unknown or absent activity is not proof of zero; net is a partial subtotal.</p>';
    const war=(()=>{try{
-    const a=R.warAttributions(tornWarPayoutEvidence.reviews(localStorage,s),links,q.range);
+    const a=R.warAttributions(tornWarPayoutEvidence.reviews(localStorage,s),q.eligibleLinks,q.range);
     return '<h3>War payout attribution</h3><p class="ledger-status">Manually attributed credit and cash evidence by observation date, not additional financial postings or proof of all amounts owed. Cash withdrawn need not equal credited amounts within a period.</p>'+(a.wars.length?table(["War ID","Attributed credits","Credit amount","Attributed cash","Cash amount","Cash conflicts"],a.wars.map(w=>[esc(w.warId),esc(w.credits),money(w.credited),esc(w.withdrawals),money(w.cash),esc(w.conflicts)])):'<p>No active war payout attributions in this period.</p>')+'<p>Attribution corrections recorded during period: '+a.corrections+'</p>';
    }catch(e){return '<p class="ledger-status">'+esc("War attribution unavailable: "+String(e.message??e))+'</p>';}})();
    const audits=(()=>{try{const inside=x=>x.at>=q.range.from&&x.at<q.range.to;
@@ -385,8 +385,17 @@ const tornFactionLedger=(()=>{
  }
  function transactions(){
   if(mode==="reports")return reportMarkup();
-  const all=transactionRows();let reviews=[],reviewError="",linked=new Map();try{reviews=reviewRows();linked=H().linkedWithdrawalRows(all,activeLinks());}catch(e){reviewError=String(e.message??e);}
-  const annotated=all.map(x=>{if(linked.has(x))return {...x,...linked.get(x)};const q=reviews.find(r=>sameReview(x,r)&&r.at===x.at&&r.text===x.text);if(!q)return x;try{return {...x,...H().reviewEffect(x,q.category),category:q.category,account:q.account};}catch{return x;}});
+  const all=transactionRows();let reviews=[],reviewError="",projection;try{reviews=reviewRows();projection=H().financialEffects(all,reviews,activeLinks());}catch(e){reviewError=String(e.message??e);}
+  const linked=projection?.linked??new Map();
+  const annotated=all.map(x=>{
+   const effect=projection?.effects.get(x);
+   if(!effect)return {...x,factionDelta:null,reason:"Financial classification unavailable"};
+   // Player history displays explicit source observations even if classification is unresolved.
+   // Never use raw parser faction effects as recognized income or expense.
+   const row={...x,...effect,id:x.id};
+   if(mode==="player-accounts"&&effect.reason){row.memberDelta=x.memberDelta;row.cashDelta=x.cashDelta;row.memberDeltaSource=x.memberDeltaSource;}
+   return row;
+  });
   const q=query.trim().toLowerCase();
   const observed=mode==="ledger"?annotated:tornFactionMoneyHistory.latestTotals(annotated,snapshot?.members??[],historyCoverage);
   const rows=observed.filter(x=>mode==="ledger"?(x.factionDelta!==0||x.category==="Player withdrawal"||!!x.linkedRole):x.kind!=="OC income"&&(!q||x.text.toLowerCase().includes(q)));
@@ -398,7 +407,7 @@ const tornFactionLedger=(()=>{
   }
   return intro+'<p data-ledger-review-notice role="status">'+esc(reviewError||reviewNotice)+'</p>'+(reviewError?"":reviewPanel())+reconciliationMarkup(all,reviews,reviewError)+confirmedMarkup(all,reviewError,linked)+unmarkedMarkup(all,reviews,reviewError,linked)+'<h3>Observed faction fund movements</h3>'+table(["Time (TCT)","Movement","Amount","Vault change","Player change","Faction change","Category / funding","Detail"],rows.slice(0,200).map(x=>{
    const at=new Date(x.at).toISOString().slice(0,19).replace("T"," ");
-   return [at,esc(x.kind),esc(money(x.amount)),esc(signed(x.cashDelta)),esc(signed(x.memberDelta)),esc(signed(x.factionDelta)),reviewError?"Review unavailable":reviewMarkup(x,reviews),esc(x.text)];
+   return [at,esc(x.kind),esc(money(x.amount)),esc(signed(x.cashDelta)),esc(signed(x.memberDelta)),esc(signed(x.factionDelta)),reviewError?"Review unavailable":reviewMarkup(x,reviews)+(x.reason?'<p class="ledger-status">'+esc(x.reason)+'</p>':""),esc(x.text)];
   }));
  }
  function historyAge(){
