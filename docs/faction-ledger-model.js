@@ -329,6 +329,13 @@ const tornFactionLedgerModel=(()=>{
   }
   writeJournal(storage,s,{...journal,reviews});return "reviewed";
  }
+ // Validated portable representation. Do not migrate or write the source journal.
+ function backupJournal(storage,s){
+  const raw=storage.getItem(receiptKey(s));if(raw===null)return null;
+  const v=JSON.parse(raw),j=readJournal(storage,s);
+  // Preserve the original schema version while excluding unrecognized fields.
+  return {version:v.version,owner:s.owner,faction:s.faction,receipts:j.receipts,reviews:j.reviews,...(v.version>=2?{accountEvents:j.accountEvents}:{}),...(v.version>=3?{transfers:j.transfers}:{}),...(v.version>=4?{corrections:j.corrections}:{}),...(v.version>=5?{links:j.links}:{})};
+ }
  function writeJournal(storage,s,journal){
   const {links=[],...rest}=journal;
   const raw=JSON.stringify({version:links.length?5:4,owner:s.owner,faction:s.faction,...rest,...(links.length?{links}:{})});
@@ -352,6 +359,6 @@ const tornFactionLedgerModel=(()=>{
   const next={...journal,receipts};combinedEarmarks(next,manual,cash);writeJournal(storage,s,next);
   return "applied";
  }
- return {balances,earmarks,parseMoney,newAccountName,balanceRecord,restoreBalance,chooseBalance,sortPlayers,readWarEarmarks,readReviews,warAmounts,warReceiptState,saveWarEarmark,saveReview,readAccounts,accountAudit,saveAccountEvent,readAllocation,transferAudit,saveTransfer,reviewRevisions,correctionAudit,saveCorrection,linkedWithdrawals,linkedWithdrawalAudit,saveLinkedWithdrawal};
+ return {balances,earmarks,parseMoney,newAccountName,balanceRecord,restoreBalance,chooseBalance,sortPlayers,readWarEarmarks,readReviews,warAmounts,warReceiptState,saveWarEarmark,saveReview,readAccounts,accountAudit,saveAccountEvent,readAllocation,transferAudit,saveTransfer,reviewRevisions,correctionAudit,saveCorrection,linkedWithdrawals,linkedWithdrawalAudit,saveLinkedWithdrawal,backupJournal};
 })();
 if(typeof module!=="undefined")module.exports=tornFactionLedgerModel;

@@ -1,0 +1,30 @@
+"use strict";
+const assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path"),B=require("../faction-financial-backup.js"),M=require("../faction-ledger-model.js"),R=require("../faction-financial-report.js"),E=require("../war-payout-evidence.js"),H=require("../faction-money-history.js");
+const now=Date.now(),at=now-1000,scope={owner:1,faction:2,connection:"a",rows:[]},key=B.key(scope,"sale","42");
+const a=B.archive(scope,[{type:"sale",id:"42",value:{version:1,at,gross:100}}],{depositFunds:{version:1,at:now,rows:[{id:"a",source:"depositFunds",at,text:"Alice deposited $100"}]}},now);
+const map=new Map(),store={get length(){return map.size;},key:i=>[...map.keys()][i]??null,getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v),removeItem:k=>map.delete(k)};
+let live=scope,locked=true,approve=true,news={},reloads=0,reads=0;
+const fields=Object.fromEntries(["[data-financial-secret]","[data-financial-confirm]","[data-financial-file]","[data-financial-backup-status]","[data-financial-backup-preview]","[data-ledger-history]"].map(k=>[k,{value:"",textContent:"",innerHTML:""}]));
+const view={querySelector:k=>fields[k]??null},doc={querySelector:()=>view},loc={hash:"#faction-management",reload:()=>reloads++},api={state:{identity:{id:1}},factionAccess:()=>({snapshot:live,stale:false})};
+const cache={financialNews:async()=>{reads++;return news;},restoreFinancialNews:async(s,incoming,expected,guard)=>{assert.equal(JSON.stringify(news),expected);assert.ok(guard());const p=B.newsPlan(news,incoming);assert.equal(p.blocked,false);news={...news,...p.next};return p.summary.reduce((n,x)=>n+x.added,0);}};
+const mock={...B,decrypt:async(s,text,pass)=>{if(pass!=="valid recovery phrase")throw Error("Incorrect passphrase");return B.validate(s,JSON.parse(text));}};
+const nav={locks:{request:async(name,opt,fn)=>{assert.equal(name,"torn-guide:war-earmarks:[1,2]");assert.equal(opt.ifAvailable,true);return fn(locked?{}:null);}}};
+const code=fs.readFileSync(path.join(__dirname,"..","faction-ledger-ui.js"),"utf8").replace("return {render,wire,tick,accountNames,warAllocationStatus,applyWarAllocation};","return {render,wire,tick,accountNames,warAllocationStatus,applyWarAllocation,financialBackup};");
+const ui=new Function("tornFactionLedgerModel","tornFactionMoneyHistory","tornFactionFinancialReport","tornWarPayoutEvidence","tornFactionFinancialBackup","tornFactionDataCache","tornFactionLog","tornGuideApi","localStorage","window","document","location","navigator",code+"\nreturn tornFactionLedger;")(M,H,R,E,mock,cache,{rowsFor:()=>[]},api,store,{addEventListener(){},confirm:()=>approve},doc,loc,nav);
+const field=k=>fields[k],status=()=>field("[data-financial-backup-status]").textContent,preview=()=>field("[data-financial-backup-preview]").innerHTML;
+const choose=pass=>{field("[data-financial-secret]").value=pass;field("[data-financial-file]").files=[{size:100,text:async()=>JSON.stringify(a)}];};
+async function run(){
+ assert.ok(ui.render("reports").includes("Financial backup and recovery"));
+ await ui.financialBackup("local");assert.ok(status().includes("Validate a backup first"));
+ choose("wrong");await ui.financialBackup("preview");assert.ok(status().includes("Incorrect passphrase"));assert.equal(map.size,0);
+ choose("valid recovery phrase");await ui.financialBackup("preview");assert.ok(preview().includes("Restore 1 missing local records"));assert.ok(preview().includes("Restore missing history"));assert.equal(field("[data-financial-secret]").value,"");assert.equal(map.size,0);
+ approve=false;await ui.financialBackup("local");assert.equal(map.size,0);
+ approve=true;locked=false;await ui.financialBackup("local");assert.ok(status().includes("another tab"));assert.equal(map.size,0);
+ locked=true;await ui.financialBackup("local");assert.ok(status().includes("Restored 1 local records"));assert.equal(JSON.parse(map.get(key)).gross,100);
+ assert.ok(preview().includes("Restore 0 missing local records"));assert.equal(Object.keys(news).length,0);
+ await ui.financialBackup("history");assert.equal(news.depositFunds.rows.length,1);assert.equal(news.depositFunds.head,undefined);assert.equal(reloads,1);
+ assert.ok(status().includes("Restored 1 history observations"));assert.equal(preview(),"");assert.ok(reads>=2);
+ live={...scope,owner:99};assert.ok(ui.render("reports").includes("Verified faction access"));
+ console.log("Mocked financial backup review UI: no preview writes, confirmation, locking, separate local/history restoration, scope and secret clearing passed.");
+}
+run().catch(e=>{console.error(e);process.exitCode=1;});

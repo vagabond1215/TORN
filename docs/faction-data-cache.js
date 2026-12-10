@@ -107,6 +107,37 @@ const tornFactionDataCache=(()=>{
   const prior=old?.head,selected=validHead(head)&&(!validHead(prior)||head.through>prior.through)?head:validHead(prior)?prior:null;
   return {version:1,at:Math.max(old?.at??0,at),rows:[...map.values()].sort((a,b)=>b.at-a.at),...(selected?{head:{from:selected.from,through:selected.through}}:{})};
  }
+ // Only the three financial news archives, read in one transaction.
+ const financialSources=["depositFunds","giveFunds","crime"];
+ async function financialNews(s){
+  const db=await open();return new Promise((resolve,reject)=>{
+   const tx=db.transaction(STORE,"readonly"),store=tx.objectStore(STORE),out={};
+   for(const source of financialSources){const r=store.get(key(s,"news",source));r.onsuccess=()=>{if(r.result!=null)out[source]=r.result;};}
+   tx.oncomplete=()=>resolve(out);tx.onerror=tx.onabort=()=>reject(tx.error??Error("Financial archive read failed."));
+  });
+ }
+ async function restoreFinancialNews(s,incoming,expected,isCurrent,B){
+  if(!isCurrent())throw Error("Faction scope changed.");
+  const db=await open();if(!isCurrent())throw Error("Faction scope changed.");
+  return new Promise((resolve,reject)=>{
+   const tx=db.transaction(STORE,"readwrite"),store=tx.objectStore(STORE),current={};let left=financialSources.length,count=0,failure=null;
+   function abort(e){failure=e;try{tx.abort();}catch{}}
+   for(const source of financialSources){const r=store.get(key(s,"news",source));r.onsuccess=()=>{
+    if(r.result!=null)current[source]=r.result;
+    if(--left)return;
+    try{
+     if(!isCurrent())throw Error("Faction scope changed.");
+     const canonical={};for(const k of financialSources)if(current[k]!=null)canonical[k]=B.newsRecord(k,current[k]);
+     if(JSON.stringify(canonical)!==expected)throw Error("Retained history changed; preview again.");
+     const plan=B.newsPlan(canonical,incoming);if(plan.blocked)throw Error("Conflicting stable observation IDs; history not restored.");
+     for(const [k,v] of Object.entries(plan.next)){store.put(v,key(s,"news",k));}
+     count=plan.summary.reduce((n,x)=>n+x.added,0);
+    }catch(e){abort(e);}
+   };}
+   tx.oncomplete=()=>resolve(count);
+   tx.onerror=tx.onabort=()=>reject(failure??tx.error??Error("Financial archive restore failed."));
+  });
+ }
  async function getNews(s,source){const r=await read(key(s,"news",source));return r?.version===1&&Array.isArray(r.rows)?r:null;}
  async function putNews(s,source,rows,at=Date.now(),head=null){return update(key(s,"news",source),old=>mergeNews(old,rows,at,head));}
  // Separate read-only intelligence archive, not the payout history or authorization source.
@@ -226,6 +257,6 @@ const tornFactionDataCache=(()=>{
  function statHistoryKey(owner){if(!valid(owner))throw Error("Invalid stat history owner.");return JSON.stringify([owner,"personal-base-stat-history"]);}
  async function getStatHistory(owner){return tornStatHistory.merge(await read(statHistoryKey(owner)));}
  async function putStatHistory(owner,rows){return update(statHistoryKey(owner),old=>tornStatHistory.merge(old,rows));}
- return {getStatHistory,putStatHistory,statHistoryKey,getMoneyHistory,putMoneyHistory,moneyHistoryKey,getRacing,putRacing,racingKey,getPersonalAttacks,putPersonalAttacks,personalAttackKey,getCompany,putCompany,mergeCompany,getWorkHistory,putWorkHistory,mergeWorkHistory,companyKey,liveKey,liveBackupKey,combineLiveWar,restoreLiveWar,mergeLiveWar,liveMissing,getLiveWar,putLiveWar,key,warKey,project,reusable,mergeNews,getWar,putWar,getNews,putNews,historyIndex,recoverHistory,getHistory,restorePages,getIntelHistory,putIntelHistory,mergeIntelHistory,getBalance,putBalance};
+ return {getStatHistory,putStatHistory,statHistoryKey,getMoneyHistory,putMoneyHistory,moneyHistoryKey,getRacing,putRacing,racingKey,getPersonalAttacks,putPersonalAttacks,personalAttackKey,getCompany,putCompany,mergeCompany,getWorkHistory,putWorkHistory,mergeWorkHistory,companyKey,liveKey,liveBackupKey,combineLiveWar,restoreLiveWar,mergeLiveWar,liveMissing,getLiveWar,putLiveWar,key,warKey,project,reusable,mergeNews,getWar,putWar,getNews,putNews,financialNews,restoreFinancialNews,historyIndex,recoverHistory,getHistory,restorePages,getIntelHistory,putIntelHistory,mergeIntelHistory,getBalance,putBalance};
 })();
 if(typeof module!=="undefined")module.exports=tornFactionDataCache;
