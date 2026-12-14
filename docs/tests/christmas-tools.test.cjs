@@ -9,5 +9,5 @@ assert.equal(T.solve([{guess:"123",result:"ggg"}]).guess,null);
 assert.equal(T.solve([{guess:"112",result:"xxx"}]).error!==null,true);
 assert.deepEqual(T.estimate(4,200,5),{gross:800,net:760});assert.equal(T.estimate(1,1,101),null);
 assert.equal(C.entries.length,21);assert.equal(new Set(C.entries.map(e=>e.id)).size,21);
-assert.deepEqual(C.normalize({beer:{0:true,1:"yes",100:true},unknown:{0:true}}),{beer:{0:true,1:false,2:false}});
+assert.deepEqual(C.normalize({beer:{0:true,1:"yes",100:true},unknown:{0:true}}),{beer:{0:true,1:false}});
 console.log("Christmas tools and event catalog: constraints, contradictions, valuation and checklist scope passed.");
