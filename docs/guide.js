@@ -1,6 +1,7 @@
 "use strict";
 
 const topics = {
+  events:{title:"Events",summary:"Seasonal event preparation and tracking",intro:"Plan and track seasonal events in Torn City Time."},
   calendar:{title:"Calendar",summary:"Training, rehab and faction schedule",intro:"Shared activity schedule in Torn City Time."},
   log:{title:"Log",summary:"Personal activity history",intro:"Browse locally captured Torn activity entries."},
   checklist: {
@@ -60,6 +61,7 @@ const topics = {
 };
 
 const icons = {
+  events: '<rect x="3" y="8" width="18" height="13" rx="2"/><path d="M3 12h18M12 8v13M12 8C5 8 5 2 9 3c2 0 3 5 3 5s1-5 3-5c4-1 4 5-3 5"/>',
   log: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h5M8 18h3"/>',
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18M7 14h2m3 0h2m3 0h1M7 17h2m3 0h2"/>',
   merits: '<circle cx="12" cy="8" r="5"/><path d="m8 12-2 10 6-4 6 4-2-10"/>',
@@ -280,6 +282,7 @@ function renderTopic(route) {
   if (route === "war") {view.innerHTML=tornWarIntelligenceUi.render()+tornToolsGuide.contextLinks("war");tornWarIntelligenceUi.wire(view);return;}
   if (route === "faction-management") {view.innerHTML=tornFactionManagement.render();tornFactionManagement.wire(view);return;}
   if (route === "checklist") { view.innerHTML = tornRoadmap.render(); tornRoadmap.wire(view); return; }
+  if (route === "events") {view.innerHTML=tornEventsGuide.render();tornEventsGuide.wire(view);return;}
   if (route === "calendar") {view.innerHTML=tornCrimeGuide.renderCalendar();tornCrimeGuide.wireCalendar(view);return;}
   if (route === "log") {
     if(DURABLE_LOG_ENABLED&&logHost.state?.()!=="staged"){

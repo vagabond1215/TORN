@@ -1,0 +1,8 @@
+/* Seasonal workspace, scoped to Events. */
+.event-workspace .event-checks,.event-workspace .event-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:.65rem 1rem;margin:.65rem 0}
+.event-workspace .event-check{display:flex;align-items:flex-start;gap:.55rem;line-height:1.45;overflow-wrap:anywhere}
+.event-workspace .event-check input{flex:0 0 auto;width:1rem;height:1rem;margin:.2rem 0 0}
+.event-workspace .event-fields label{display:grid;gap:.35rem;min-width:0}
+.event-workspace input[type=number],.event-workspace input[type=time],.event-workspace input[type=date]{max-width:100%;min-width:0}
+.event-workspace form button{margin:.5rem 0}
+.event-workspace li+li{margin-top:.5rem}
