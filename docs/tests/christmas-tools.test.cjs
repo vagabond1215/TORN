@@ -10,4 +10,7 @@ assert.equal(T.solve([{guess:"112",result:"xxx"}]).error!==null,true);
 assert.deepEqual(T.estimate(4,200,5),{gross:800,net:760});assert.equal(T.estimate(1,1,101),null);
 assert.equal(C.entries.length,21);assert.equal(new Set(C.entries.map(e=>e.id)).size,21);
 assert.deepEqual(C.normalize({beer:{0:true,1:"yes",100:true},unknown:{0:true}}),{beer:{0:true,1:false}});
+assert.equal(C.preparationDate("halloween","2026-10-25"),"2026-09-25");
+assert.equal(C.preparationDate("christmas","2026-12-19"),"2026-12-12");
+assert.equal(C.preparationDate("christmas","2026-02-30"),null);
 console.log("Christmas tools and event catalog: constraints, contradictions, valuation and checklist scope passed.");
