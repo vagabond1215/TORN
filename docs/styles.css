@@ -3389,3 +3389,13 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
 
 /* Local payout attempt, distinct from observed balance verification. */
 .war-give-attempt{color:#76c893;font-weight:700;font-size:1rem}.war-member-table [data-war-attempt-reset]{font-size:.65rem;padding:2px 4px}.war-member-table [data-war-attempt-reset][hidden]{display:none}.ledger-unmarked{margin-block:1rem;padding-block:.5rem;border-bottom:1px solid var(--border)}
+
+/* Racing garage: compact, theme-aware summaries and grouped parts. */
+.rg-garage-car{border-top:1px solid var(--border);padding:.45rem 0;min-width:0}
+.rg-garage-car>summary{cursor:pointer;overflow-wrap:anywhere}
+.rg-car-meta{display:inline-block;color:var(--muted);font-size:.83rem;margin-inline-start:.6rem}
+.rg-car-detail{padding:.5rem 0 .25rem;min-width:0}
+.rg-stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,105px),1fr));gap:.35rem .8rem;margin:.25rem 0 .7rem}
+.rg-stat-grid div{min-width:0}.rg-stat-grid dt{color:var(--muted);font-size:.76rem}.rg-stat-grid dd{font-weight:600;margin:0;overflow-wrap:anywhere}
+.rg-upgrade-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:.5rem 1rem}
+.rg-upgrade-groups h4{margin:.2rem 0;font-size:.85rem;color:var(--muted)}.rg-upgrade-groups ul{margin:.2rem 0;padding-inline-start:1.1rem;font-size:.85rem}

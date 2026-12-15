@@ -351,7 +351,10 @@ function renderRoute() {
   closeMenu();
   if (lastRoute !== route && (lastRoute !== undefined || route === "profile")) {
     const heading = byId(route === "profile" ? "profile-title" : "topic-title");
-    heading.focus({ preventScroll: true });
+    const fallback = route === "profile" ? byId("profile") : byId("topic-view");
+    const focusTarget = heading ?? (fallback?.hidden ? byId("main") : fallback) ?? byId("main");
+    if (focusTarget && !heading) focusTarget.setAttribute("tabindex", "-1");
+    focusTarget?.focus({ preventScroll: true });
     if (route === "profile") byId("profile").scrollIntoView({ block: "nearest" });
     else window.scrollTo(0, 0);
   }

@@ -6,4 +6,5 @@ a.equal(D.day("2026-01-02"),"02JAN2026");a.equal(D.day("2027-01-01T01:00:00Z","A
 a.equal(D.day("2026-12-31T23:30:00Z","Asia/Tokyo"),"01JAN2027");
 a.equal(D.day(null),"Unknown");a.equal(D.utc("bad"),"Unknown");a.ok(D.zoned(at,"UTC").startsWith("19DEC2026 "));
 a.equal(D.utc(at+234,true,true,true),"19DEC2026 10:15:32.234 TCT");
+a.equal(D.utcTime(at),"10:15");a.equal(D.utcTime(at+234,true,true),"10:15:32.234");a.equal(D.utcTime("bad"),"Unknown");a.equal(D.utcTime(Date.UTC(2027,0,1,0,5)),"00:05");
 console.log("Date display format, UTC/local boundaries and invalid inputs passed.");
