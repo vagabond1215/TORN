@@ -35,3 +35,14 @@ Fixtures for known/unknown/zero, guest/account isolation, stale/permission error
 | Analytics | Filtered opponent group counts, explicit non-interrupted wins, hidden opponent group, latest observation | Native narrow layouts; no battle-stat prediction |
 | Attack Log | Existing bounded history, date/search filters and paging retained | Native interaction and archive coverage |
 Provider links manual only. FFScouter, Torn Intel and Torn Stats adapters deferred until contracts, consent and transport tested. No gameplay automation, provider fetch or API demand change. 55 adapted assertions passed; native browser tab not open and browser read-only; full native suite not run.
+
+
+## Finances ROI / risk-return segment — 15DEC2026 TCT
+| Area | Implemented | Next acceptance |
+|---|---|---|
+| Overview | Wallet capacity after manually planned costs and reserve, excludes future income and locked holdings | Verify actual obligations and freshness |
+| Banking | Reported term ROI, three manual same-principal quotes, interest, costs, maturity, term/simple annualized ROI and funding gap | Verify real offers, limits, perks and authenticated payload |
+| Investments | Rank priced next-block benefits on full incremental capital; funding gap separately; bank yield spread and adjustable one-year price stress; distinguish cash/item/passive/unpriced | Live stock/item catalog coverage, fees and price history |
+| Cash Flow | 1–52 week repeated manual net-flow scenario, current funding distinct from future income | Actual receipts and expenses require verified Log evidence |
+| History / Stocks | Balance table retained; historical payout estimates relabeled, comparison link added | Next: observation charts, period filters and compact stock UI |
+Risk is qualitative and scenario-based, not a probability or expected risk-adjusted return. Bank quotes are manual; stock stress excludes fees, reinvestment, price forecasts and guarantees. No transfers or transactions. 59 adapted assertions passed; native acceptance pending.
