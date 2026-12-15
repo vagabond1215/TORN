@@ -36,6 +36,48 @@ const tornTravelForecast=(()=>{
   const classification=available.samples<minSamples?"unknown":available.medianLower>=flightMs+purchaseMs?"long":available.medianUpper<flightMs+purchaseMs?"short":"uncertain";
   return {status:"watch-only",classification,available,insufficient,purchaseMs,calibrated:false};
  }
- return {reconcile,state,windows,summarize};
+
+ // Explicit zero-stock runs are distinct from below-load runs. Bounds are
+ // observation brackets, not statistical confidence intervals.
+ function arrival(rows,{load,issuedAt,arrivalAt,latestArrivalAt=arrivalAt,purchaseMs=15000,maxGapMs=300000,minSamples=8,lookback=32}={}){
+  const unknown=reason=>({status:"watch-only",classification:"unknown",assessment:"unknown",reason,calibrated:false});
+  if(!Array.isArray(rows)||!Number.isSafeInteger(load)||load<1||load>99||![issuedAt,arrivalAt,latestArrivalAt,purchaseMs,maxGapMs].every(finite)||arrivalAt<issuedAt||latestArrivalAt<arrivalAt||purchaseMs<=0||maxGapMs<=0||!Number.isInteger(minSamples)||minSamples<1||!Number.isInteger(lookback)||lookback<minSamples)return unknown("invalid-input");
+  const data=rows.filter(r=>r&&finite(r.at)&&r.at<=issuedAt).sort((a,b)=>a.at-b.at);
+  const last=data.at(-1);
+  if(!last||issuedAt-last.at>maxGapMs)return unknown("stale-or-missing-observation");
+  const stockState=state(last,load);
+  if(stockState==="unknown")return unknown("ambiguous-current-stock");
+  const cap=windows(data,{load,issuedAt,maxGapMs});
+  const zero=windows(data,{load:1,issuedAt,maxGapMs});
+  const sample=(a,kind)=>a.filter(c=>c.state===kind).slice(-lookback);
+  const available=sample(cap,"available"),delays=sample(zero,"insufficient");
+  const stats=summarize(cap,{issuedAt,flightMs:Math.max(1,arrivalAt-issuedAt),purchaseMs,minSamples});
+  const result={status:"watch-only",classification:stats.classification,assessment:"unknown",calibrated:false,stockState,samples:{available:available.length,zeroDelay:delays.length},observedAt:last.at,purchaseThrough:latestArrivalAt+purchaseMs};
+  const anchor=(threshold,kind)=>{
+   for(let i=data.length-1;i>0;i--){
+    const a=data[i-1],b=data[i];
+    if(b.at-a.at>maxGapMs||b.at<=a.at||state(a,threshold)==="unknown"||state(b,threshold)==="unknown")return null;
+    if(state(a,threshold)!==state(b,threshold))return state(b,threshold)===kind?{lower:a.at,upper:b.at}:null;
+   }
+   return null;
+  };
+  if(available.length<minSamples)return {...result,reason:"insufficient-availability-history"};
+  const duration={lower:median(available.map(c=>c.durationLower)),upper:median(available.map(c=>c.durationUpper))};
+  if(stockState==="available"){
+   const a=anchor(load,"available");if(!a)return {...result,reason:"unknown-current-cycle-start"};
+   const end={lower:a.lower+duration.lower,upper:a.upper+duration.upper};
+   return {...result,window:{startLower:a.lower,startUpper:a.upper,endLower:end.lower,endUpper:end.upper},assessment:result.purchaseThrough<=end.lower?"within-typical-current-window":arrivalAt>end.upper?"beyond-typical-current-window":"overlaps-typical-cutoff"};
+  }
+  if(last.max!==0)return {...result,reason:"below-load-not-confirmed-zero"};
+  const a=anchor(1,"insufficient");if(!a||delays.length<minSamples)return {...result,reason:"insufficient-zero-delay-evidence"};
+  const restock={lower:a.lower+median(delays.map(c=>c.durationLower)),upper:a.upper+median(delays.map(c=>c.durationUpper))};
+  if(restock.upper<issuedAt)return {...result,reason:"typical-restock-window-already-passed"};
+  // Zero-to-positive is not necessarily zero-to-full-load. Thus this is a
+  // watch window only, even when nominal duration covers arrival.
+  const end={lower:restock.lower+duration.lower,upper:restock.upper+duration.upper};
+  const assessment=arrivalAt>=restock.upper&&result.purchaseThrough<=end.lower?"within-typical-post-restock-window":arrivalAt<=end.upper&&result.purchaseThrough>=restock.lower?"overlaps-typical-restock-window":"outside-typical-restock-window";
+  return {...result,assessment,window:{startLower:restock.lower,startUpper:restock.upper,endLower:end.lower,endUpper:end.upper},reason:"zero-to-positive-not-confirmed-full-load"};
+ }
+ return {reconcile,state,windows,summarize,arrival};
 })();
 if(typeof module!=="undefined")module.exports=tornTravelForecast;
