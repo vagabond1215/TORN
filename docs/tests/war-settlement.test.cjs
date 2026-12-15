@@ -103,3 +103,21 @@ assert.throws(()=>w.page({...job,from:20},{news:[],_metadata:{links:{next:"opaqu
 console.log("War settlement draft: window, exact outcomes, Xanax, splits and money conservation passed.");
 
 const economics=w.profitabilityReview(1000,{cut:200,pool:700,deductions:100,totalHits:10},2,25,{official:true,armoryComplete:false});assert.equal(economics.usage,50);assert.equal(economics.netAfterUsage,150);assert.equal(economics.margin,15);assert.equal(economics.grossPerHit,100);assert.equal(economics.usagePerHit,5);assert.equal(economics.netPerHit,15);assert.equal(economics.official,true);assert.equal(economics.armoryComplete,false);assert.equal(w.profitabilityReview(1000,{cut:200,pool:701,deductions:100,totalHits:10},2,25),null);assert.equal(w.profitabilityReview(1000,{cut:200,pool:700,deductions:100,totalHits:10},null,25).netAfterUsage,null);assert.equal(w.profitabilityReview(1000,{cut:200,pool:700,deductions:100,totalHits:10},10,25).netAfterUsage,-50);assert.equal(w.profitabilityReview(0,{cut:0,pool:0,deductions:0,totalHits:0},0,null).margin,null);
+
+const mw={start:1000,end:2000,faction:1,opponent:2,members:[{id:10,name:"A",reportedHits:2,reportedScore:12}]};
+const ca=(id,at,chain,extra={})=>({id,ended:at,chain,result:"Attacked",is_ranked_war:true,is_interrupted:false,respect_gain:5,attacker:{id:10,name:"A",faction:{id:1}},defender:{faction:{id:2}},...extra});
+const ch=[{id:1,start:900,end:1400,chain:100},{id:2,start:1500,end:1950,chain:100}],ar=[ca(1,1100,10),ca(2,1600,10),ca(3,1700,25,{is_ranked_war:false}),ca(4,1900,50,{is_interrupted:true}),ca(5,1800,42)];
+const cDone=[{kind:"attacks",from:1000,to:2000},{kind:"chains",from:1000,to:2000}];
+let ev=w.milestoneEvidence(mw,ar,ch,cDone);
+assert.equal(ev.rows.length,3);assert.equal(ev.matched,3);assert.equal(ev.verifiedBonuses,null);assert.equal(ev.rows.find(x=>x.id==="3").kind,"Non-ranked");assert.equal(ev.rows.find(x=>x.id==="1").chainId,"1");assert.equal(ev.rows.find(x=>x.id==="2").chainId,"2");assert.equal(ev.attacksComplete,true);assert.equal(ev.chainsComplete,true);
+ev=w.milestoneEvidence(mw,[...ar,ca(6,1120,10)],ch,cDone);assert.equal(ev.unmatched,2);assert.equal(ev.rows.find(x=>x.id==="1").match,"Competing milestone attacks");
+ev=w.milestoneEvidence(mw,ar,[...ch,{id:3,start:1000,end:1200,chain:25}],[]);assert.equal(ev.rows.find(x=>x.id==="1").match,"Overlapping windows");assert.equal(ev.chainsComplete,false);
+ev=w.milestoneEvidence(mw,[...ar,ca(1,1200,10)],ch,[]);assert.equal(ev.attackConflicts,1);assert.equal(ev.rows.some(x=>x.id==="1"),false);
+ev=w.milestoneEvidence(mw,ar,[...ch,{id:1,start:900,end:1401,chain:100}],[]);assert.equal(ev.chainConflicts,1);assert.equal(ev.rows.find(x=>x.id==="1").chainId,null);
+assert.equal(w.milestoneEvidence(mw,[ca(1,1100,10,{attacker:null})],[],[]).rows.length,0);
+assert.equal(w.milestoneEvidence(mw,[ca(1,1100,10),ca(1,1100,10)],ch,[]).rows.length,1);
+assert.equal(w.milestoneEvidence(mw,[],[],[]).verifiedBonuses,null);
+let hist=w.historicalContributions(mw,[ca(1,1100,10),ca(2,1200,25)],cDone);assert.equal(hist.rows[0].officialHits,2);assert.equal(hist.rows[0].observedHits,2);assert.equal(hist.rows[0].score,12);assert.equal(hist.rows[0].difference,0);assert.equal(hist.reportedParticipants,1);assert.equal(hist.observedParticipants,1);
+hist=w.historicalContributions(mw,[],[]);assert.equal(hist.rows[0].observedHits,null);assert.equal(hist.rows[0].difference,null);assert.equal(hist.rows[0].officialHits,2);
+hist=w.historicalContributions(mw,[ca(1,1100,10),ca(1,1200,25)],cDone);assert.equal(hist.rows[0].difference,null);assert.equal(hist.issues,1);
+assert.equal(w.historicalContributions({...mw,provisional:true},ar,cDone),null);

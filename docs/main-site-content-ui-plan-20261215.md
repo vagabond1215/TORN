@@ -86,3 +86,7 @@ Risk is qualitative and scenario-based, not a probability or expected risk-adjus
 - Active/retained attack-log reconciliation: collapsible observed faction efficiency comparison (participant attribution, unattributed attempts, hit rate, estimated energy, respect per attempt/100 estimated energy). Unknown respect suppresses respect ratios. No official payout weight mixing, no new requests.
 - Payout: review-only gross/adjustments/share/pool/usage valuation, margin and per-eligible-hit economics. Unknown usage suppresses net estimates; incomplete armory windows and provisional weights explicitly labeled. Saved manual gross is not verified receipt; no posting or settlement changes.
 - 226 adapted model assertions passed ({"tests/war-intelligence.test.cjs":100,"tests/war-settlement.test.cjs":126}); native UI/full suite and authenticated acceptance remain pending. Chain milestone attribution and historical realized profitability still gated. Dedicated main-site thread handoff maintained separately.
+
+
+### War milestone evidence and historical member review (15DEC2026 TCT)
+Observed milestone counters, unique completed chain window association and conflicts, war-boundary crossing labels; no official bonus credit. Selected completed report member hits/score compared with retained detailed attacks, no historical roster backfill, difference withheld for incomplete or conflicting evidence. 257 adapted assertions passed. Native interaction and authenticated chain report validation remain outstanding; move to Crime without expanding the API demand.

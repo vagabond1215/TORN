@@ -194,6 +194,40 @@ const tornWarSettlement=(()=>{
   const sum=k=>rows.reduce((n,x)=>n+(x[k]??0),0);
   return {hits:official||knownAttacks?sum("hits"):null,participants:official||knownAttacks?rows.filter(x=>x.attempts>0||x.reportedHits>0).length:null,chains:count,maxChain:chainComplete||max>0?max:null,respect:knownAttacks?sum("respect"):null,assists:knownAttacks?sum("assists"):null,energy:knownAttacks?sum("attempts")*25:null,official,attacksComplete,chainComplete,knownAttacks};
  }
+ // Observed milestone candidates only. A completed chain list is not a bonus report.
+ const milestones=new Set([10,25,50,100,250,500,1000,2500,5000,10000,25000,50000,100000]);
+ function milestoneEvidence(war,attacks=[],chains=[],done=[]){
+  const validId=v=>Number.isSafeInteger(v)&&v>0||typeof v==="string"&&/^[1-9][0-9]{0,19}$/.test(v);
+  const validTime=v=>Number.isSafeInteger(v)&&v>0;
+  if(!war||!validTime(war.start)||!validTime(war.end)||war.end<war.start||!validId(war.faction))return null;
+  const unique=(rows,project)=>{
+   const map=new Map(),conflicts=new Set();
+   for(const raw of rows){if(!validId(raw?.id))continue;const k=String(raw.id),r=project(raw),sig=JSON.stringify(r);if(map.has(k)&&map.get(k).sig!==sig)conflicts.add(k);else map.set(k,{r,sig});}
+   return {rows:[...map].filter(([k])=>!conflicts.has(k)).map(([,v])=>v.r),conflicts:conflicts.size};
+  };
+  const a=unique(attacks,x=>({id:String(x.id),at:x.ended,chain:x.chain,result:x.result,interrupted:x.is_interrupted,ranked:x.is_ranked_war,attacker:x.attacker?.id,name:x.attacker?.name,faction:x.attacker?.faction?.id,defenderFaction:x.defender?.faction?.id,respect:x.respect_gain}));
+  const c=unique(chains,x=>({id:String(x.id),start:x.start,end:x.end,length:x.chain}));
+  const validChains=c.rows.filter(x=>validTime(x.start)&&validTime(x.end)&&x.end>=x.start&&Number.isSafeInteger(x.length)&&x.length>0&&x.end>=war.start&&x.start<=war.end);
+  const rows=[];
+  for(const x of a.rows){
+   if(!validTime(x.at)||x.at<war.start||x.at>war.end||x.faction!==war.faction||!validId(x.attacker)||!milestones.has(x.chain)||!["Attacked","Mugged","Hospitalized"].includes(x.result)||x.interrupted===true)continue;
+   const matches=validChains.filter(q=>q.start<=x.at&&q.end>=x.at&&q.length>=x.chain);
+   const kind=x.ranked===true&&x.defenderFaction===war.opponent?"Ranked matchup":x.ranked===false?"Non-ranked":"Unclassified";
+   rows.push({...x,kind,chainId:matches.length===1?matches[0].id:null,match:matches.length===1?"Matched window":matches.length?"Overlapping windows":"No matching window",bonusVerified:false});
+  }
+  const keys=new Map();for(const x of rows)if(x.chainId!==null){const k=x.chainId+":"+x.chain;keys.set(k,(keys.get(k)??0)+1);}
+  for(const x of rows)if(x.chainId!==null&&keys.get(x.chainId+":"+x.chain)>1){x.match="Competing milestone attacks";x.chainId=null;}
+  rows.sort((a,b)=>b.at-a.at||a.id.localeCompare(b.id));
+  const cv=coverage(war,done),chainCoverage=coverage(war,done.map(x=>({...x,kind:x.kind==="chains"?"attacks":"ignore"}))).attacks;
+  return {rows,matched:rows.filter(x=>x.chainId!==null).length,unmatched:rows.filter(x=>x.chainId===null).length,attackConflicts:a.conflicts,chainConflicts:c.conflicts,invalidChains:c.rows.length-validChains.length,attacksComplete:cv.attacks.complete,chainsComplete:chainCoverage.complete,verifiedBonuses:null,chainRows:validChains.sort((a,b)=>b.end-a.end||a.id.localeCompare(b.id))};
+ }
+ // Compare the selected completed report to observed detailed hits only.
+ function historicalContributions(war,attacks=[],done=[]){
+  if(!war||war.provisional||!Array.isArray(war.members)||!war.members.every(x=>Number.isSafeInteger(x.reportedHits)&&x.reportedHits>=0))return null;
+  const s=summarize(war,attacks,[]),complete=coverage(war,done).attacks.complete,known=complete||attacks.length>0;
+  const rows=s.members.map(m=>({id:m.id,name:m.name,officialHits:m.reportedHits??null,score:m.reportedScore??null,observedHits:known&&(complete||m.attempts>0)?m.hits:null,attempts:known&&(complete||m.attempts>0)?m.attempts:null,assists:known&&(complete||m.attempts>0)?m.assists:null,observedRespect:known&&(complete||m.attempts>0)?m.respect:null})).map(m=>({...m,difference:complete&&s.issues.length===0&&m.officialHits!==null&&m.observedHits!==null?m.observedHits-m.officialHits:null})).sort((a,b)=>(b.officialHits??-1)-(a.officialHits??-1)||a.id-b.id);
+  return {rows,complete,known,issues:s.issues.length,reportedParticipants:war.members.filter(m=>m.reportedHits>0).length,observedParticipants:known?s.members.filter(m=>m.attempts>0).length:null};
+ }
  function adjustmentRecipients(rows){
   const ids=new Map(),duplicates=new Set();
   for(const x of Array.isArray(rows)?rows:[]){
@@ -312,6 +346,6 @@ const tornWarSettlement=(()=>{
   if(allocated>available)throw Error("Budget allocations exceed remaining faction funds.");
   return {gross,deductions,net,cut,pool,totalHits,perHit:totalHits?pool/totalHits:0,needed,restock,available,allocations,reserve:available-allocated,members:paid};
  }
- return {history,logHistory,matchHistory,logChains,combatSummary,report,windows,coverage,stockSnapshot,localXanax,reportDiscrepancies,settlementRows,page,summarize,calculate,pay,profitabilityReview,memberEconomics,marketPrice,cacheValue,usageProfit,allocateProfit,allocateWithGeneral,endMarketSample,saleComparison,adjustmentRecipients,validateAdjustments};
+ return {history,logHistory,matchHistory,logChains,combatSummary,milestoneEvidence,historicalContributions,report,windows,coverage,stockSnapshot,localXanax,reportDiscrepancies,settlementRows,page,summarize,calculate,pay,profitabilityReview,memberEconomics,marketPrice,cacheValue,usageProfit,allocateProfit,allocateWithGeneral,endMarketSample,saleComparison,adjustmentRecipients,validateAdjustments};
 })();
 if(typeof module!=="undefined")module.exports=tornWarSettlement;
