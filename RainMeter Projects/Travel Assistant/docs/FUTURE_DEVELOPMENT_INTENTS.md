@@ -282,6 +282,15 @@ A true future forecast-domain overlay remains deferred. It could add forward-loo
 
 with styling and tooltips clearly distinct from vivid observed Restock/OoS markers and the already-implemented past-domain restock-window ticks.
 
+## Future compact forecasting knowledge base (web/shared backend)
+
+The future shared Travel Planner and main companion should retain data for decision value, not build an indefinite historical archive. The detailed web-side retention and integration contract is in [travel-integration-roadmap.md](../../../docs/travel-integration-roadmap.md). This is a future design direction only: preserve the existing Rainmeter local-first runtime, active acceptance criteria, graph window and current retention settings until a separate implementation work order and validated migration.
+
+- Keep current provider state, active-cycle evidence and recent change-only snapshots; compact completed cycles to restock/stock-out boundary intervals, initial quantity, depletion milestones, full-load threshold crossing and contemporaneous prices. Preserve source timestamps, coverage, censoring and quality. Retain recent clean cycles for robust median/quantile forecasting, plus compact monthly highs/lows, typical prices, restock and availability distributions, counts and price-band/relative-resale-price relationships. Keep bounded daily/weekly event-relative price summaries for seasonal demand. Do not retain old snapshots merely for archive completeness.
+- Retain recent frozen forecast/outcome pairs and monthly model-calibration aggregates. Only keep additional evidence if chronological validation shows a meaningful forecasting or calibration benefit. Validate aggregates and checkpoint compaction before expiring raw evidence; never turn carried or forecast values into observed events.
+- Future web recommendations require full-load planning and stock-at-arrival probability for the user's actual capacity; distinguish this from the existing Rainmeter pAnyStock display contract. Evaluate rolling departure/arrival/return opportunities, protected commitments, price, after-tax profitability and event needs. Wallet readiness is a separate funding status: low wallet cash does not remove a valuable opportunity. Show total cash needed and shortfall, without assuming assets or faction funds are accessible or initiating transfers.
+- Keep public provider adapters, normalized observations, capacity/economics, model/reducer and storage interfaces independently portable. ChatGPT Sites is a candidate, not an approved hosting migration or assumed continuous collector. GitHub remains source-of-truth; live telemetry does not belong in commits. No live collection, deletion or hosting change in this intent update.
+
 ## Status
 
 **Future intent only. No current implementation commitment.**
