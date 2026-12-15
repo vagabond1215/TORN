@@ -1,7 +1,7 @@
 "use strict";
 const fs=require("node:fs"),path=require("node:path"),assert=require("node:assert/strict");
 const read=p=>fs.readFileSync(path.join(__dirname,"..",p),"utf8");
-const u=new Function(read("account-calendar-preview-ui.js")+"\nreturn tornCalendarPreviewUI;")();
+const u=new Function(read("date-format.js")+"\n"+read("account-calendar-preview-ui.js")+"\nreturn tornCalendarPreviewUI;")();
 function node(tag){return {tag,children:[],textContent:"",value:"",disabled:false,events:{},append(...items){this.children.push(...items);},replaceChildren(){this.children=[];},setAttribute(){},addEventListener(k,fn){this.events[k]=fn;}};}
 const doc={createElement:node},root=node("div"),at=Date.UTC(2026,10,27),event={title:"<img src=x onerror=bad()>",kind:"personal",start:at,end:at+60000,blocking:false};
 const plan={commonBase:true,rows:[{id:"a",before:event,after:{...event,title:"Incoming"},base:event,change:"edit",action:"review",reason:"Both changed",choices:["keep-local","take-incoming"],reviewKey:"private binding"},{id:"b",before:{...event,kind:"war"},after:null,base:event,change:"removal",action:"review",reason:"Protected",choices:[],reviewKey:null},{id:"c",before:event,after:event,base:event,change:"unchanged",action:"unchanged",reason:"Same",choices:[],reviewKey:null}]};
@@ -17,7 +17,7 @@ assert.equal(changes,1);assert.deepEqual(view.decisions(),[{id:"a",choice:"take-
 view.disable(true);assert.equal(selects[0].disabled,true);
 selects[0].value="invalid";selects[0].events.change();assert.deepEqual(view.decisions(),[]);
 assert.ok(u.description(null).includes("Not present in this snapshot"));
-assert.ok(u.description({...event,start:at+1234}).some(x=>x.includes("00:00:01.234 TCT")));
+assert.ok(u.description({...event,start:at+1234}).some(x=>x.includes("27NOV2026 00:00:01.234 TCT")));
 assert.ok(nodes.some(n=>n.textContent==="Event ID: a"));
 const html=read("index.html"),ui=read("account-backup-ui.js");
 assert.ok(html.includes("account-calendar-preview-ui.js?v="));assert.ok(!html.includes('src="./account-calendar-journal.js'));

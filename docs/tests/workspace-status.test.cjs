@@ -1,6 +1,6 @@
 "use strict";
 const assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path"),vm=require("node:vm");
-const source=fs.readFileSync(path.join(__dirname,"..","activity-workspace.js"),"utf8"),W=vm.runInNewContext(source+"\n;tornWorkspace;",{});
+const source=fs.readFileSync(path.join(__dirname,"..","activity-workspace.js"),"utf8"),W=vm.runInNewContext(source+"\n;tornWorkspace;",{tornDateFormat:require("../date-format.js")});
 const now=1800000000000,at=now-1000,base={now,at,maxAge:60000};
 assert.equal(W.observation(base).state,"observed");
 assert.match(W.observation(base).label,/Observed .* TCT/);

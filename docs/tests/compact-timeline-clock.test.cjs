@@ -3,9 +3,9 @@ const fs=require("node:fs"),path=require("node:path"),assert=require("node:asser
 const read=p=>fs.readFileSync(path.join(__dirname,"..",p),"utf8");
 const clock=new Function(read("tct-timers.js")+"\nreturn tornTctClock;")();
 const at=Date.UTC(2026,10,26,8,47,9),local=new Date(at),pad=n=>String(n).padStart(2,"0");
-assert.equal(clock.formatClock(at),"26NOV 08:47:09 TCT");
-assert.equal(clock.formatClock(Date.UTC(2026,0,1,0,0,0)),"01JAN 00:00:00 TCT");
-assert.equal(clock.formatClock(at,"local"),pad(local.getDate())+["JAN","FEB","MAR","APR","MAY","JUN","JUL","AUG","SEP","OCT","NOV","DEC"][local.getMonth()]+" "+[local.getHours(),local.getMinutes(),local.getSeconds()].map(pad).join(":")+" Local");
+assert.equal(clock.formatClock(at),"26NOV2026 08:47:09 TCT");
+assert.equal(clock.formatClock(Date.UTC(2026,0,1,0,0,0)),"01JAN2026 00:00:00 TCT");
+assert.equal(clock.formatClock(at,"local"),pad(local.getDate())+["JAN","FEB","MAR","APR","MAY","JUN","JUL","AUG","SEP","OCT","NOV","DEC"][local.getMonth()]+String(local.getFullYear())+" "+[local.getHours(),local.getMinutes(),local.getSeconds()].map(pad).join(":")+" Local");
 const data=new Map(),store={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v)};
 const build=new Function("localStorage",read("preferences.js")+"\nreturn tornGuidePreferences;");
 const prefs=build(store);
