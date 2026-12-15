@@ -41,3 +41,7 @@ Implemented searchable account-local target review directory, exact-ID retained 
 
 ### Finance ROI and risk/reward segment (15DEC2026 TCT)
 Bank quote and ROI comparison, protected funding capacity, next-block stock yield and price stress, cash/item/passive/unpriced separation, manual multiweek cash flow implemented. 59 adapted assertions passed; actual rates, fees, historical stock risk and realized cash not inferred. Native acceptance and history visualization outstanding.
+
+
+### Finance allocation and history follow-up (15DEC2026 TCT)
+Capital allocation and protected funding totals, break-even and bank-comparison price movement, conditional passive valuation, reinvestment illustration and observed-day history chart/filter implemented. 89 adapted assertions passed; native acceptance pending. Historical stock risk and realized receipts remain blocked by evidence, not inferred from balances.

@@ -46,3 +46,11 @@ Provider links manual only. FFScouter, Torn Intel and Torn Stats adapters deferr
 | Cash Flow | 1–52 week repeated manual net-flow scenario, current funding distinct from future income | Actual receipts and expenses require verified Log evidence |
 | History / Stocks | Balance table retained; historical payout estimates relabeled, comparison link added | Next: observation charts, period filters and compact stock UI |
 Risk is qualitative and scenario-based, not a probability or expected risk-adjusted return. Bank quotes are manual; stock stress excludes fees, reinvestment, price forecasts and guarantees. No transfers or transactions. 59 adapted assertions passed; native acceptance pending.
+
+
+## Finance allocation and history follow-up — 15DEC2026 TCT
+- Investments: one saved bank quote, up to three distinct next stock blocks, other cash earmark; protect entered weekly costs/reserve; total cash funding and shortfall separate from full stock capital exposure. Unknown quotes/stock costs block total; do not sum bank term income and annual stock benefits. No automatic transactions.
+- Stock comparison: break-even decline and signed price movement needed to match saved bank annualized yield. Manual passive benefit savings, yield and simple recovery period; not dividends.
+- Banking: 365-day simple versus hypothetical constant-rate reinvestment over complete terms, flat per-term costs; no cap or future rate assumed. Not a bank offer.
+- History: account-scoped field/period selectors, observed-day dots and adjacent-day-only chart lines, retained daily table and dates. Periods anchored to latest retained day; missing data not interpolated. No return inferred from balances.
+- 89 adapted assertions passed. Native full suite, authenticated and visual acceptance remain outstanding. Historical share-price observations and typed cash transactions are not available in this archive; no volatility or realized income inferred. Next: stock-specific history provenance/retention design and actual financial Log coverage (separate validation), then Faction/War.

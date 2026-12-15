@@ -74,6 +74,46 @@ const tornMoneyModel=(()=>{
   const ending=signed(wallet+weeks*p.net);if(ending===null)return null;
   return {weeks,ending,available:Math.max(0,ending-inputs.reserve),shortfall:Math.max(0,inputs.reserve-ending)};
  }
- return {balances,networth,plan,planKeys,sample,merge,change,bankQuote,deployable,funding,stockOpportunity,horizonPlan};
+ // Historical balance observations, not market price returns or income.
+ function historyWindow(rows,days=0){
+  const sorted=merge(rows),end=sorted[0]?.day;
+  if(!end||!Number.isSafeInteger(days)||days<=0)return sorted;
+  const cutoff=Date.parse(end+"T00:00:00Z")-(days-1)*86400000;
+  return sorted.filter(r=>Date.parse(r.day+"T00:00:00Z")>=cutoff);
+ }
+ function historySeries(rows,field){
+  if(!fields.includes(field))return [];
+  return merge(rows).reverse().flatMap(r=>r.values[field]?[{day:r.day,at:r.values[field].at,value:r.values[field].value}]:[]);
+ }
+ function allocation(capacity,bank,stockCosts,other=0){
+  if(money(other)===null||!Array.isArray(stockCosts))return null;
+  const bankCost=bank===null?0:bank&&money(bank.principal)!==null&&money(bank.fees)!==null?signed(bank.principal+bank.fees):null;
+  const costs=stockCosts.map(c=>finite(c)!==null&&c>=0?signed(Math.ceil(c)):null);
+  const stocks=costs.every(x=>x!==null)?signed(costs.reduce((n,x)=>n+x,0)):null;
+  const required=bankCost===null||stocks===null?null:signed(bankCost+stocks+other);
+  const available=money(capacity);
+  return {bankCost,stocks,other,required,remaining:required===null||available===null?null:signed(available-required),shortfall:required===null||available===null?null:Math.max(0,required-available)};
+ }
+ // Explicit constant-rate reinvestment illustration; only complete terms accrue.
+ function reinvest(quote,horizon=365){
+  if(!quote||!Number.isSafeInteger(horizon)||horizon<1||horizon>3650)return null;
+  const q=bankQuote(quote.principal,quote.days,quote.interest,quote.fees);
+  if(!q)return null;
+  const cycles=Math.floor(horizon/q.days);
+  let end=q.principal;
+  for(let i=0;i<cycles;i++){
+   end=end*(1+q.interest/100)-q.fees;
+   if(!Number.isFinite(end)||end<0||end>Number.MAX_SAFE_INTEGER)return null;
+  }
+  const simple=q.principal+cycles*q.net;
+  if(!Number.isFinite(simple)||simple<0||simple>Number.MAX_SAFE_INTEGER)return null;
+  return {cycles,days:cycles*q.days,idleDays:horizon-cycles*q.days,simple,compounded:end,extra:end-simple};
+ }
+ function passiveSavings(capital,annualSpend,discount){
+  if(money(capital)===null||capital<=0||money(annualSpend)===null||finite(discount)===null||discount<0||discount>100)return null;
+  const saved=annualSpend*discount/100;
+  return {saved,yield:saved/capital*100,payback:saved>0?capital/saved:null};
+ }
+ return {balances,networth,plan,planKeys,sample,merge,change,bankQuote,deployable,funding,stockOpportunity,horizonPlan,historyWindow,historySeries,allocation,reinvest,passiveSavings};
 })();
 if(typeof module!=="undefined")module.exports=tornMoneyModel;
