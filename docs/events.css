@@ -158,3 +158,15 @@
 .ct-beginner-guide a{color:var(--ct-blue);text-decoration:underline;text-underline-offset:2px}
 .ct-beginner-guide .event-guide-enter{color:var(--accent-strong);text-decoration:none}
 @media(max-width:680px){.ct-task .ct-art{width:24px;height:24px}.ct-task{gap:.35rem}.ct-currency-priorities{grid-template-columns:1fr}}
+
+/* Secondary page strip is docked directly below the event selector. */
+#topic-view > .activity-workspace > .event-page-bar{display:flex;align-items:stretch;gap:0;margin:0;min-width:0;overflow-x:auto;background:var(--surface);border:1px solid var(--border);border-top:0;scrollbar-width:thin}
+#topic-view .event-page-bar>button{flex:0 0 auto;min-height:30px;padding:.32rem .9rem;margin:0;border:0;border-right:1px solid var(--border);border-bottom:2px solid transparent;border-radius:0;background:transparent;color:var(--muted);font:inherit;font-size:.83rem;font-weight:600;white-space:nowrap;cursor:pointer}
+#topic-view .event-page-bar>button[aria-selected="true"]{color:var(--accent-strong);border-bottom-color:var(--accent);background:var(--raised)}
+#topic-view .event-page-bar>button:hover{color:var(--text);background:var(--raised)}
+#topic-view .event-page-bar>button:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}
+#topic-view .event-paged{padding-top:.4rem}
+.event-page-panel{min-width:0}
+.event-page-panel[hidden],img.ct-art[hidden]{display:none!important}
+.event-page-panel>.ct-beginner-guide{padding:.2rem .55rem}
+@media(max-width:640px){#topic-view .event-page-bar>button{padding:.3rem .65rem}}

@@ -32,3 +32,15 @@ assert.equal((html.match(/<option value="2026-12-/g)||[]).length,13);
 assert.ok(html.includes("19DEC2026"));assert.ok(html.includes('data-event-fold="daily-results"'));assert.ok(html.includes('data-event-fold="daily-balances"'));
 assert.ok(!html.includes('type="date"'));assert.ok(!html.includes("Daily tracker · Torn City Time"));
 console.log("Compact daily checklist: manual coupon accuracy, completion state, date labels and detail controls passed.");
+
+const available=["guide","daily","collection","tools","performance"];
+assert.equal(M.choosePage({},"christmas",available),"guide");
+assert.equal(M.choosePage({guideExpanded:{christmas:false}},"christmas",available),"daily");
+assert.equal(M.choosePage({eventPages:{christmas:"tools"}},"christmas",available),"tools");
+assert.equal(M.choosePage({eventPages:{christmas:"resources"}},"christmas",available),"guide");
+assert.equal(M.choosePage({guideExpanded:{museum:false}},"museum",["guide","prep","performance"]),"prep");
+const pp=[["guide","Guide","GUIDE"],["daily","Daily","DAILY"]];
+assert.ok(M.pageBar(pp,"daily").includes('aria-selected="true" tabindex="0" data-event-page-tab="daily"'));
+assert.ok(M.pageContent(pp,"daily").includes('data-event-page="guide" hidden'));
+assert.ok(M.pageContent(pp,"daily").includes('data-event-page="daily" >DAILY'));
+console.log("Docked event pages: default, remembered page, migration and hidden panel state passed.");
