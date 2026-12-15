@@ -1,0 +1,74 @@
+# Travel forecast research and thread handoff
+
+Date: 2026-12-15 UTC. Scope: TORN City Guide `docs/` travel only. No Rainmeter, Faction Ledger, existing UI, scheduler or hosting changes.
+
+## Resume checkpoint
+- [PR 43](https://github.com/vagabond1215/TORN/pull/43) merged at 90516b8; standalone config/model/stock/history modules.
+- [PR 44](https://github.com/vagabond1215/TORN/pull/44) open, ready for review at 9fbf5c402ad6fcd9d7a61d542784b5564bdb8adc. Expands load thresholds to 1–99 and isolates providers. Prior connector JS test run reported 181 core + 242 history assertions passing, not native Node/browser.
+- Next: independent research/backtesting harness before opportunity engine. Do not enable live collection or calibrated probabilities yet.
+
+## Source manifest (verified from uploaded JSON in current session)
+TornW3B / Weav3r historical chart endpoint discovered in browser Network Fetch/XHR. Japan Xanax: https://weav3r.dev/api/travel-stock/history?country=jap&itemId=206&range=30d . Cherry Blossom: same endpoint itemId=277; both received flower exports are ~24h even though 30d requested in conversation. Direct programmatic access, terms, redistribution permission, CORS and polling limits not verified. Raw snapshots not committed; retain originals locally and reacquire with permission. No keys/cookies needed in handoff.
+
+| snapshot (UTC time in upload name) | SHA-256 | bytes | first / last stock observation UTC |
+|---|---|---:|---|
+| Pasted text(20261215-064844).txt | 8c0b8e7b650d054b9e1b32f7f44617720d8ed2155b83201dfd9d50bff6723071 | 11245421 | 2026-11-15 06:16:04 / 2026-12-15 06:15:02 |
+| Pasted text(20261215-065002).txt | 67b534f45df3cedad5fd3e5e30f149aea7a3e1239b6f594f3f7d91e3a18c6716 | 132777 | 2026-12-14 06:40:06 / 2026-12-15 06:40:04 |
+| Pasted text(20261215-065133).txt | 1268bdfc5d430699f040f163db4629287341cb8f6c92b0e97121ac48fcdca191 | 132969 | 2026-12-14 06:46:02 / 2026-12-15 06:48:02 |
+
+Schema: root analysis.stockTimeline [{time,quantity}], costHistory [{time,cost}], restockEvents, depletionEvents, aggregate statistics. Do NOT train on aggregate fields calculated at export time. No source ID per stock observation; never infer provider identity from order. Original files are ChatGPT uploads, not repository files. Latest flower snapshot overlaps prior one; do not treat them as independent days.
+
+## Verified descriptive counts
+| metric | Xanax 30d | Flower first | Flower latest |
+|---|---:|---:|---:|
+| raw stock rows | 74597 | 1154 | 1156 |
+| unique timestamps | 41341 | 1154 | 1156 |
+| conflicting timestamps (distinct quantities) | 1021 | 0 | 0 |
+| unambiguous timestamps | 40320 | 1154 | 1156 |
+| unambiguous quantity >=28 | 855 | 976 | 971 |
+| sampled full-load availability % | 2.1205 | 84.5754 | 83.9965 |
+| cost rows | 26334 | 1 | 1 |
+| provider restock markers | 46 | 4 | 4 |
+| provider depletion markers | 38 | 5 | 5 |
+
+Counts recomputed by parsing all three originals, grouping stock rows by exact timestamp, rejecting groups with >1 distinct quantity, counting groups with quantity >=28. Sampling rates are not time-weighted availability or forecast success. Source aggregate Xanax cadence 120 min, 81 samples, confidence 0.419753; flower 60 min, 107 samples, confidence 0.869159. Those fields describe provider analysis, not independently validated accuracy. Flower price constant 500. Browser snapshot displayed Xanax ~1 minute sellout and flower 163 minutes; descriptive projections only.
+
+## Prior thread experiment reports (historical claims, NOT independently reproduced)
+Preserve these numbers for continuity, but do not use as release evidence: earlier responses did not retain executable code, prediction rows or tool execution logs. Reproduce from originals with explicit rules before trusting. Prior audit reported 151 zero-involving conflicts, median gap 60s, max gap 15m, 15 clean availability cycles (upper bounds ~1.2–4m), 25 clean replenishment delays, median 117.4m. Clean subset likely biased.
+
+A: next recorded restock; 8 initial intervals, 37 walk-forward predictions. MAE / RMSE minutes / within 6m counts:
+| model | MAE | RMSE | within 6 |
+|---|---:|---:|---:|
+| fixed 120m |765.6|1194.7|2|
+| rolling median 8 |709.9|1002.6|0|
+| rolling mean 8 |735.3|965.0|1|
+| expanding median |641.3|1000.5|0|
+| regularized regression |679.2|1028.6|0|
+
+B: anchor to observed sellout, 25 qualifying delays, 17 holdouts; midpoint scoring:
+| model | MAE minutes | within 6m | within 1m |
+|---|---:|---:|---:|
+| fixed 120m |11.00|5/17|0/17|
+| rolling median 8 |12.38|5/17|1/17|
+| rolling mean 8 |15.06|9/17|1/17|
+| expanding median |11.88|6/17|0/17|
+
+C: rolling linear depletion on first flower export, 30m lookback, >=8 observations, no upward stock or gaps >5m, 15m minimum departure spacing, 28-item target. Arrival inferred from agreeing bracketing observations. Reported results:
+| mode | flight min | eligible | recommended | success among recommended | failed among recommended | overall accuracy % |
+|---|---:|---:|---:|---:|---:|---:|
+| business |64|64|50|48|2|90.63|
+| WLT |107|63|43|38|5|73.02|
+| airstrip |149|62|36|30|6|59.68|
+| standard |213|58|23|17|6|39.66|
+
+Prior thread reported only two eligible Xanax regression tests per mode, no positive predictions. These are hypotheses for reproduction; do not claim actual trip success. Overlapping test windows share cycles. Previous flower metrics not applicable to latest export.
+
+## Engineering implications and acceptance criteria
+- Observed flower anomaly 2026-12-14 13:34:02 quantity 8687, 13:35:04 zero, 13:37:02 quantity 8590. Quarantine ambiguous transitions; do not retrospectively remove genuine brief stockouts or use future observations as features. A zero is not automatically a reliable sellout, especially in mixed-source history.
+- Duplicate timestamps collapse only when quantities agree; conflicting timestamps break continuity. Missing is unknown, not zero. Observation gaps >5m break clean-cycle learning. Preserve retrieval and source observation times separately when available; historical export lacks retrieval times and source identity, so do not promote into production source-bound reducer.
+- Use interval-censored restock, depletion and load-threshold crossings. A 1–6m stock window may disappear between samples. Do not treat consecutive recorded restock markers as exact cycle cadence; missed events inflate intervals. Sellout-to-restock duration is different from restock-to-restock.
+- Fast market: empirical restock-delay distribution, multiple future cycles, departure lead time, waiting tolerance and uncertainty. Slow market: compare rolling regression, robust/weighted slopes, survival model and hybrid. Select by out-of-sample market behavior, not item name.
+- Build standalone offline harness accepting saved JSON; export manifest, cleaning audit, per-prediction rows and metrics JSON. No network or storage side effects. Test chronology, duplicates, conflicts, gaps, ambiguous outcomes, no future leakage, censored cycles and insufficient evidence.
+- Replay at actual departure horizon for each mode, normal/book Japan minutes 213/160,149/112,107/80,64/48. Include purchase buffer, return deadline, capacity 1–99, unknown arrivals, precision/recall, coverage, failed trips, profit/hour, timing MAE/RMSE/bias, sample sizes and confidence intervals clustered by cycle/day. Compare against unconditional baseline and persistence; report abstentions separately.
+- Acquire truly 30-day flower export and more markets if permitted; target >=100 clean cycles where feasible, separate model selection and final chronological test. Investigate price-dependent depletion using time-aligned price evidence only; constant flower cost cannot establish effect.
+- Keep forecast watch-only until prospective calibration and live transport are verified. No automatic polling, credentials, UI/scheduler integration or changes to other projects in research stage.
