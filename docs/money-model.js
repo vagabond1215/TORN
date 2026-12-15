@@ -114,6 +114,67 @@ const tornMoneyModel=(()=>{
   const saved=annualSpend*discount/100;
   return {saved,yield:saved/capital*100,payback:saved>0?capital/saved:null};
  }
- return {balances,networth,plan,planKeys,sample,merge,change,bankQuote,deployable,funding,stockOpportunity,horizonPlan,historyWindow,historySeries,allocation,reinvest,passiveSavings};
+ // Market snapshots use official stock IDs, never holding balances or ticker aliases.
+ const stockId=x=>Number.isSafeInteger(x)&&x>0;
+ const positivePrice=x=>typeof x==="number"&&Number.isFinite(x)&&x>0&&x<=Number.MAX_SAFE_INTEGER;
+ function stockSamples(payload,at){
+  const list=payload?.stocks;
+  if(stamp(at)===null||!Array.isArray(list)||list.length>128)return [];
+  const ids=new Set(),out=[];
+  for(const c of list){
+   if(!stockId(c?.id)||ids.has(c.id))return [];
+   ids.add(c.id);
+   const price=[c.market?.price,c.current_price,c.price].find(positivePrice);
+   if(price!==undefined)out.push({id:c.id,price,at});
+  }
+  return out;
+ }
+ function mergeStockPrices(old,added=[]){
+  const map=new Map();
+  for(const r of [...(Array.isArray(old)?old:[]),...(Array.isArray(added)?added:[])]){
+   if(!stockId(r?.id)||!positivePrice(r.price)||stamp(r.at)===null)continue;
+   const day=new Date(r.at).toISOString().slice(0,10),key=r.id+":"+day,prior=map.get(key);
+   if(!prior||r.at>prior.at)map.set(key,{id:r.id,price:r.price,at:r.at,day});
+  }
+  const rows=[...map.values()].sort((a,b)=>b.at-a.at||a.id-b.id);
+  if(!rows.length)return [];
+  const cutoff=Date.parse(rows[0].day+"T00:00:00Z")-364*86400000;
+  // Bound both time and stock identity count; keep newest actual observations.
+  const ids=new Set();
+  return rows.filter(r=>{if(Date.parse(r.day+"T00:00:00Z")<cutoff)return false;if(!ids.has(r.id)&&ids.size>=128)return false;ids.add(r.id);return true;});
+ }
+ function stockRisk(rows,id,days=90){
+  const series=rows.filter(r=>r.id===id).sort((a,b)=>a.at-b.at);
+  if(!series.length)return null;
+  const end=series.at(-1),cutoff=Date.parse(end.day+"T00:00:00Z")-(days-1)*86400000;
+  const s=series.filter(r=>Date.parse(r.day+"T00:00:00Z")>=cutoff),first=s[0],returns=[];
+  let peak=first.price,drawdown=0;
+  for(let i=0;i<s.length;i++){
+   peak=Math.max(peak,s[i].price);drawdown=Math.max(drawdown,1-s[i].price/peak);
+   if(i&&Date.parse(s[i].day)-Date.parse(s[i-1].day)===86400000)returns.push(100*(s[i].price/s[i-1].price-1));
+  }
+  const avg=returns.length?returns.reduce((a,b)=>a+b,0)/returns.length:null;
+  const volatility=returns.length>=20?Math.sqrt(returns.reduce((n,r)=>n+(r-avg)**2,0)/(returns.length-1)):null;
+  return {first,last:end,observations:s.length,pairs:returns.length,span:1+Math.round((Date.parse(end.day)-Date.parse(first.day))/86400000),change:s.length>1?100*(end.price/first.price-1):null,drawdown:s.length>1?100*drawdown:null,volatility,series:s};
+ }
+ function concentration(holdings,catalog){
+  if(!Array.isArray(holdings?.stocks)||!Array.isArray(catalog?.stocks))return null;
+  const quotes=new Map(),seen=new Set(),positions=[];
+  for(const c of catalog.stocks){if(!stockId(c?.id)||quotes.has(c.id))return null;quotes.set(c.id,c);}
+  for(const h of holdings.stocks){
+   if(!stockId(h?.id)||seen.has(h.id)||money(h.shares)===null)return null;seen.add(h.id);
+   if(h.shares===0)continue;
+   const c=quotes.get(h.id),price=[c?.market?.price,c?.current_price,c?.price].find(positivePrice);
+   if(price===undefined)return null;
+   const value=price*h.shares;if(!Number.isFinite(value)||value>Number.MAX_SAFE_INTEGER)return null;
+   positions.push({id:h.id,ticker:typeof c.acronym==="string"?c.acronym:"#"+h.id,value});
+  }
+  const total=positions.reduce((n,r)=>n+r.value,0);if(!Number.isFinite(total)||total>Number.MAX_SAFE_INTEGER)return null;
+  positions.sort((a,b)=>b.value-a.value||a.id-b.id);
+  const weighted=positions.map(r=>({...r,weight:100*r.value/total}));
+  const hhi=total?weighted.reduce((n,r)=>n+(r.weight/100)**2,0):null;
+  return {total,positions:weighted,largest:weighted[0]?.weight??null,topThree:total?weighted.slice(0,3).reduce((n,r)=>n+r.weight,0):null,hhi,effective:hhi?1/hhi:null};
+ }
+ return {balances,networth,plan,planKeys,sample,merge,change,bankQuote,deployable,funding,stockOpportunity,horizonPlan,historyWindow,historySeries,allocation,reinvest,passiveSavings,stockSamples,mergeStockPrices,stockRisk,concentration};
 })();
 if(typeof module!=="undefined")module.exports=tornMoneyModel;
