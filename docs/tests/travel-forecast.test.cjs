@@ -1,0 +1,13 @@
+const A=require("node:assert/strict"),M=require("../travel-forecast.js");
+const rows=M.reconcile([{at:1,quantity:7700},{at:1,quantity:7642},{at:1,quantity:7700},{at:2,quantity:0},{at:2,quantity:8000},{at:3,quantity:25},{at:3,quantity:28},{at:4,quantity:99}],{issuedAt:3});
+A.equal(rows.length,3); A.equal(rows[0].quantity,7671); A.equal(rows[0].quality,"averaged"); A.equal(rows[1].quantity,null); A.equal(M.state(rows[1],28),"unknown"); A.equal(M.state(rows[2],28),"unknown");
+const q=[0,100,90,0,0,100,0].map((quantity,i)=>({at:i*60000,quantity}));
+const cycles=M.windows(M.reconcile(q,{issuedAt:360000}),{load:28,issuedAt:360000});
+A.equal(cycles.length,3);A.equal(cycles[0].durationLower,60000);A.equal(cycles[0].durationUpper,180000);A.equal(cycles[1].state,"insufficient");
+A.equal(M.windows(M.reconcile(q,{issuedAt:360000}),{load:28,issuedAt:120000}).length,0);
+A.equal(M.windows(M.reconcile(q,{issuedAt:360000}),{load:28,issuedAt:360000,maxGapMs:30000}).length,0);
+A.equal(M.summarize(cycles,{issuedAt:360000,flightMs:360000,minSamples:2}).classification,"short");
+A.equal(M.summarize(cycles,{issuedAt:360000,flightMs:360000}).classification,"unknown");
+A.equal(M.summarize(cycles,{issuedAt:360000,flightMs:360000,minSamples:2}).calibrated,false);
+A.equal(M.summarize(cycles,{issuedAt:120000,flightMs:360000,minSamples:1}).classification,"unknown");
+console.log("16 forecast assertions passed");
