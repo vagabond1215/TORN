@@ -15,5 +15,7 @@ out=tab("banking");assert.ok(out.includes("$100")&&out.includes("$20")&&out.incl
 out=tab("investments");assert.ok(out.includes("ABC")&&out.includes("$200")&&out.includes("Unrealized"));
 out=tab("cashflow",{income:100,training:20,war:0,other:0,reserve:10});assert.ok(out.includes("Above reserve")&&out.includes("$70"));
 out=tab("history");assert.ok(out.includes("Retained daily balance observations")&&out.includes("05DEC2026")&&out.includes("$1,000"));
+assert.ok(out.includes('data-label="Day (TCT)">05DEC2026</td>'));assert.ok(out.includes('data-label="Wallet / time">$80 · 00:00</td>'));assert.ok(out.includes('data-label="Wallet / time">$50 · 00:00</td>'));assert.ok(!out.includes('data-label="Day (TCT)">2026-12-05'));assert.equal(rows[0].day,"2026-12-06");
+rows=M.merge(rows,[{field:"wallet",value:90,at:t+86400000+((13*60+47)*60+23)*1000}]);out=tab("history");assert.ok(out.includes("$90 · 13:47"));
 api.isConnected=()=>false;out=tab("overview");assert.ok(!out.includes("$1,000")&&!out.includes("Networth breakdown"));
 console.log("Money balance parsing, unknown values, daily merge, budget and five tabs passed.");

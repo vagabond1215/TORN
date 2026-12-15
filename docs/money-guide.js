@@ -8,7 +8,8 @@ const tornMoneyGuide=(()=>{
  const currentTab=()=>P().get().tab;
  const fmt=x=>typeof x==="number"&&Number.isFinite(x)?x.toLocaleString("en-US",{maximumFractionDigits:2}):"—";
  const cash=x=>typeof x==="number"&&Number.isFinite(x)?(x<0?"-$":"$")+fmt(Math.abs(x)):"—";
- const time=x=>Number.isFinite(x)&&x>0?(typeof tornDateFormat!=="undefined"?tornDateFormat:require("./date-format.js")).utc(x,false,true):"Not observed";
+ const dateFormat=()=>typeof tornDateFormat!=="undefined"?tornDateFormat:require("./date-format.js");
+ const time=x=>Number.isFinite(x)&&x>0?dateFormat().utc(x,false,true):"Not observed";
  const data=()=>tornGuideApi.isConnected()?tornGuideApi.state.data:{};
  const balances=()=>M.balances(data().money);
  const source=k=>tornWorkspace.apiSource(({money:"Balances",networth:"Net worth",stocks:"Holdings",stockCatalog:"Stock catalog"})[k]??k,k);
@@ -44,10 +45,10 @@ const tornMoneyGuide=(()=>{
   const v=tornGuideApi.isConnected()?tornGuideApi.moneyHistoryView?.():null,rows=v?.rows??[],pages=Math.max(1,Math.ceil(rows.length/30));
   page=Math.max(0,Math.min(page,pages-1));
   const value=(r,k)=>r.values?.[k]?.value??null,change=M.change(rows,"networth"),wallet=M.change(rows,"wallet");
-  const cell=(r,k,format=cash)=>r.values?.[k]?format(value(r,k))+" · "+time(r.values[k].at).slice(11,16):"—";
+  const cell=(r,k,format=cash)=>r.values?.[k]?format(value(r,k))+" · "+dateFormat().utcTime(r.values[k].at):"—";
   return panel("Retained daily balance observations",metrics([["Observed days",v?.loaded?fmt(rows.length):"—"],["Wallet change",cash(wallet?.delta)],["Net-worth change",cash(change?.delta)]])+
   '<p class="fine-print">'+(!v?.verified?"Verified account connection required to read the private archive.":!v.loaded?"Restoring saved observations.":v.error?"Browser storage unavailable; latest values may be session-only.":"IndexedDB · newest known observation per field per TCT day.")+'</p>'+
-  (rows.length?table(["Day (TCT)","Wallet / time","City bank / time","Cayman / time","Vault / time","Points / time","Net worth / time"],rows.slice(page*30,(page+1)*30).map(r=>[r.day,cell(r,"wallet"),cell(r,"city"),cell(r,"cayman"),cell(r,"vault"),cell(r,"points",fmt),cell(r,"networth")])):"<p>No retained observations yet.</p>")+
+  (rows.length?table(["Day (TCT)","Wallet / time","City bank / time","Cayman / time","Vault / time","Points / time","Net worth / time"],rows.slice(page*30,(page+1)*30).map(r=>[dateFormat().day(r.day),cell(r,"wallet"),cell(r,"city"),cell(r,"cayman"),cell(r,"vault"),cell(r,"points",fmt),cell(r,"networth")])):"<p>No retained observations yet.</p>")+
   '<div class="attack-actions"><button type="button" data-money-page="-1" '+(page===0?"disabled":"")+'>Previous</button><span>Page '+(page+1)+' / '+pages+'</span><button type="button" data-money-page="1" '+(page>=pages-1?"disabled":"")+'>Next</button></div><p class="fine-print">Observation gaps remain gaps. Changes between balances include transfers, spending, and asset valuation; they do not establish income or profit. History begins when verified observations are saved.</p><p><a href="#log">Inspect observed activity in Log</a></p>');
  }
  function render(){
