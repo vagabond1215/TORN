@@ -128,12 +128,12 @@ const tornLogOwnedUi=(()=>{
       const exporting=rev?.kind==="inspectExport";find("[data-owned-secret]").hidden=!exporting;
       if(!exporting){find("[data-owned-password]").value="";find("[data-owned-repeat]").value="";find("[data-owned-export-error]").textContent="";}
       const a=s.archive;
-      find("[data-owned-archive]").textContent=a.status==="snapshot"?"Reviewed snapshot (not live): "+a.total+" records | API "+a.sourceCounts.api+" | Companion "+a.sourceCounts.companion+" | Older coverage: "+a.olderState+(a.blocked?" | Review required":"")+" | "+a.matching+" matching | Loaded "+new Date(a.loadedAt).toISOString()+" | "+a.coverage:"No reviewed archive loaded.";
+      find("[data-owned-archive]").textContent=a.status==="snapshot"?"Reviewed snapshot (not live): "+a.total+" records | API "+a.sourceCounts.api+" | Companion "+a.sourceCounts.companion+" | Older coverage: "+a.olderState+(a.blocked?" | Review required":"")+" | "+a.matching+" matching | Loaded "+(typeof tornDateFormat!=="undefined"?tornDateFormat:require("./date-format.js")).utc(a.loadedAt,true)+" | "+a.coverage:"No reviewed archive loaded.";
       const loaded=a.status==="snapshot";find("[data-owned-filters]").hidden=!loaded;find("[data-owned-pages]").hidden=!loaded;
       for(const key of ["query","date","source"]){const el=find("[data-owned-"+key+"]");if(el.value!==s.filters[key])el.value=s.filters[key];}
       find("[data-owned-prev]").disabled=!loaded||a.page===0;find("[data-owned-next]").disabled=!loaded||a.page+1>=a.pages;find("[data-owned-page]").textContent=loaded?"Page "+(a.page+1)+" / "+a.pages:"";
       const body=find("[data-owned-rows]");body.replaceChildren();
-      for(const row of a.rows??[]){const tr=root.ownerDocument.createElement("tr");for(const value of [new Date(row.at).toISOString(),row.source,row.text]){const td=root.ownerDocument.createElement("td");td.textContent=String(value);tr.append(td);}body.append(tr);}
+      for(const row of a.rows??[]){const tr=root.ownerDocument.createElement("tr");for(const value of [(typeof tornDateFormat!=="undefined"?tornDateFormat:require("./date-format.js")).utc(row.at,true),row.source,row.text]){const td=root.ownerDocument.createElement("td");td.textContent=String(value);tr.append(td);}body.append(tr);}
     }
     const click=async e=>{
       if(e.target.closest("[data-owned-prev],[data-owned-next]")){const a=model.snapshot().archive;model.filter({page:a.page+(e.target.closest("[data-owned-prev]")?-1:1)});render();return;}

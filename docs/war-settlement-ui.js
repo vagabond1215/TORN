@@ -3,7 +3,7 @@
 const tornWarSettlementUi=(()=>{
  const M=tornWarSettlement,esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
  const fmt=x=>x===null||x===undefined?"—":Number(x).toLocaleString("en-US",{maximumFractionDigits:2}),money=x=>x===null||x===undefined?"—":"$"+fmt(x);
- const date=x=>new Date(x*1000).toISOString().slice(0,16).replace("T"," ")+" TCT";
+ const date=x=>(typeof tornDateFormat!=="undefined"?tornDateFormat:require("./date-format.js")).utc(x*1000,false,true);
  const field=(attr,value,placeholder="",type="number")=>'<input '+attr+' type="'+type+'" '+(type==="number"?'min="0" step="any" ':'')+'value="'+esc(value)+'" placeholder="'+esc(placeholder)+'">';
  // Group whole-dollar input without numeric coercion or moving the caret to the end.
  function saleDigits(value){return String(value).trim().replace(/^\$/,"").replaceAll(",","");}
@@ -139,7 +139,7 @@ const tornWarSettlementUi=(()=>{
   try{if(d.tax.trim()==="")throw Error("Enter tax rate.");return {result:M.pay({gross:d.gross,taxBps:Math.round(Number(d.tax)*100),adjustments:adjustments(),members:o.rows.filter(x=>x.id!==null)}),error:""};}
   catch(e){return {result:null,error:String(e.message??e)};}
  }
- function selector(){return '<div class="war-inline"><label class="war-select-label">War<select data-war-history-select '+(busy?"disabled":"")+'><option value="" '+(!selected?"selected":"")+'>Select ranked war</option>'+(history??[]).map(x=>'<option value="'+x.id+'" '+(String(x.id)===selected?"selected":"")+'>'+esc((x.end===null?x.result:new Date(x.end*1000).toISOString().slice(0,10)+" · "+x.result)+" · "+x.opponentName+(x.local?" · local news":" · #"+x.id))+'</option>').join("")+'</select></label><button type="button" data-war-fast>'+ (fast?"Stop fast fetch":"Fetch war logs")+'</button></div>';}
+ function selector(){return '<div class="war-inline"><label class="war-select-label">War<select data-war-history-select '+(busy?"disabled":"")+'><option value="" '+(!selected?"selected":"")+'>Select ranked war</option>'+(history??[]).map(x=>'<option value="'+x.id+'" '+(String(x.id)===selected?"selected":"")+'>'+esc((x.end===null?x.result:(typeof tornDateFormat!=="undefined"?tornDateFormat:require("./date-format.js")).day(x.end*1000)+" · "+x.result)+" · "+x.opponentName+(x.local?" · local news":" · #"+x.id))+'</option>').join("")+'</select></label><button type="button" data-war-fast>'+ (fast?"Stop fast fetch":"Fetch war logs")+'</button></div>';}
  const adjTotal=()=>draft().adjustments.reduce((n,x)=>n+(Number(x.amount)||0),0);
  function recipient(i,value){
   const choices=M.adjustmentRecipients(roster()),valid=choices.some(x=>String(x.id)===String(value));
@@ -250,7 +250,7 @@ const tornWarSettlementUi=(()=>{
  function verificationBar(){
   const c=chosen();if(!c||c.local||!c.end)return "";
   const v=verification(),r=v.record;
-  return '<div class="war-verify-bar"><span>'+esc(r?"Baseline "+new Date(r.baseline.at).toISOString().slice(0,16).replace("T"," ")+" TCT · "+(r.mode==="manual"?"manual / late":"first observed after war")+" · checked "+new Date(r.checked).toISOString().slice(11,16):"No end-of-war balance baseline")+'</span><button type="button" data-war-verify '+(v.busy?"disabled":"")+'>'+(r?"Check balances":"Capture baseline")+'</button></div>'+(v.error?'<small class="war-status">'+esc(v.error)+'</small>':"")+'<small class="war-status">Give ✓ = opened payout form, not submitted or verified. Check column ✓ = observed balance increase at least equal to payout, not proof of payment. Capture baseline before crediting.</small>';
+  return '<div class="war-verify-bar"><span>'+esc(r?"Baseline "+(typeof tornDateFormat!=="undefined"?tornDateFormat:require("./date-format.js")).utc(r.baseline.at,false,false)+" TCT · "+(r.mode==="manual"?"manual / late":"first observed after war")+" · checked "+new Date(r.checked).toISOString().slice(11,16):"No end-of-war balance baseline")+'</span><button type="button" data-war-verify '+(v.busy?"disabled":"")+'>'+(r?"Check balances":"Capture baseline")+'</button></div>'+(v.error?'<small class="war-status">'+esc(v.error)+'</small>':"")+'<small class="war-status">Give ✓ = opened payout form, not submitted or verified. Check column ✓ = observed balance increase at least equal to payout, not proof of payment. Capture baseline before crediting.</small>';
  }
  function checkMarkup(record,id,amount){
   if(typeof tornWarPayoutEvidence==="undefined")return "—";

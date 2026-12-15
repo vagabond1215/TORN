@@ -545,7 +545,7 @@ const tornStatPlanner = (() => {
     const v=tornGuideApi.statHistoryView?.(),M=typeof tornStatHistory==="undefined"?null:tornStatHistory;
     const rows=v?.rows??[],pages=Math.max(1,Math.ceil(rows.length/30));
     statsHistoryPage=Math.max(0,Math.min(statsHistoryPage,pages-1));
-    const day=at=>new Date(at).toISOString().slice(0,16).replace("T"," ")+" TCT";
+    const day=at=>(typeof tornDateFormat!=="undefined"?tornDateFormat:require("./date-format.js")).utc(at,false,true);
     const number=x=>x===null||x===undefined?"—":nice(x,2),signed=x=>x==null?"—":(x>0?"+":"")+number(x);
     const delta=M?.change(rows),week=M?.change(rows,7);
     const metrics=[["Days observed",v?.loaded?String(rows.length):"—"],["Latest total",number(M?.total(rows[0]))],["Observed total change",signed(delta?.total)],["Change since ≥7 days earlier",signed(week?.total)]];
