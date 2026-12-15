@@ -3411,3 +3411,6 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
 
 /* Finance observation charts and allocation controls */
 .money-budget-inputs select{min-width:0;max-width:100%;width:100%;background:var(--canvas);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:.4rem}.money-history-chart{display:block;width:100%;height:auto;max-height:230px;overflow:visible}.money-chart-grid{stroke:var(--border);stroke-width:1}.money-chart-lines{stroke:var(--accent-strong);stroke-width:1.8;fill:none}.money-chart-points{fill:var(--accent-strong)}.money-chart-extents{display:flex;justify-content:space-between;gap:.4rem;flex-wrap:wrap;color:var(--muted);font-size:.77rem;margin:.35rem 0}.money-chart-extents span{overflow-wrap:anywhere}
+
+/* Stock concentration: observed market-value weights */
+.money-concentration{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:.55rem 1rem;margin:.6rem 0}.money-weight-track{height:.48rem;border-radius:4px;background:var(--raised);overflow:hidden}.money-weight-track span{display:block;height:100%;background:var(--accent-strong);border-radius:4px}.money-concentration strong{color:var(--text)}

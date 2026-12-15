@@ -1256,6 +1256,34 @@ const tornGuideApi=(()=>{
       if(current()){s.rows=rows;s.loaded=true;s.error=false;s.signature=signature;}
     }catch{if(current()){s.rows=tornMoneyModel.merge(s.rows,samples);s.loaded=true;s.error=true;s.signature=signature;}}
   }
+  // Stock prices: separate bounded archive of existing live catalog observations.
+  let stockPriceSession=null;
+  function stockPriceContext(){
+    const lease=idleLogSession(),owner=state.identity?.id;
+    if(typeof tornMoneyModel==="undefined"||!lease?.isVerified()||!Number.isSafeInteger(owner)||owner<=0){stockPriceSession=null;return null;}
+    if(!stockPriceSession||stockPriceSession.epoch!==epoch||stockPriceSession.owner!==owner)stockPriceSession={owner,epoch,rows:[],loaded:false,stamp:0,tryAt:0,error:false};
+    return stockPriceSession;
+  }
+  const stockPriceDemand=route=>route==="stocks"||route==="money"&&typeof tornMoneyGuide!=="undefined"&&tornMoneyGuide.currentTab()==="investments";
+  function stockPriceSamples(){
+    return state.errors.stockCatalog||state.cachedSources.stockCatalog?[]:tornMoneyModel.stockSamples(state.data.stockCatalog,state.fetchedAt.stockCatalog);
+  }
+  function stockPriceDue(){
+    const s=stockPriceContext();if(!s)return false;
+    if(s.error&&now()-s.tryAt<60000)return false;
+    return s.error||!s.loaded||stockPriceSamples().some(r=>r.at>s.stamp);
+  }
+  function stockPriceView(){const s=stockPriceContext();return s?{verified:true,loaded:s.loaded,rows:s.rows,error:s.error}:{verified:false,loaded:false,rows:[],error:false};}
+  async function updateStockPrices(){
+    const s=stockPriceContext();if(!s||!stockPriceDue())return;
+    const lease=idleLogSession(),current=()=>lease?.isCurrent()&&lease.isVerified()&&stockPriceContext()===s;
+    const samples=stockPriceSamples(),at=samples[0]?.at??s.stamp;s.tryAt=now();
+    try{
+      const toSave=[...(s.error?s.rows:[]),...samples];
+      const rows=toSave.length?await tornFactionDataCache.putStockPrices(s.owner,toSave):await tornFactionDataCache.getStockPrices(s.owner);
+      if(current()){s.rows=rows;s.loaded=true;s.error=false;s.stamp=at;}
+    }catch{if(current()){s.rows=tornMoneyModel.mergeStockPrices(s.rows,samples);s.loaded=true;s.error=true;s.stamp=at;}}
+  }
   // Reuse already fetched battlestats. Record only complete verified API observations.
   let statHistorySession=null;
   function statHistoryContext(){
@@ -1331,7 +1359,7 @@ const tornGuideApi=(()=>{
     const eventCats=["home","actions"].includes(route)&&typeof tornEventActions!=="undefined"&&typeof tornEventFocus!=="undefined"?tornEventActions.categories(tornEventFocus.current(now()),tornEventCatalog,tornEventPlanner,now()):[];
     const tradeCats=["home","actions","events"].includes(route)&&typeof tornEventsGuide!=="undefined"?tornEventsGuide.tradeCategories():[];
     const selectedCats=[...new Set([...cats,...eventCats,...tradeCats,...(visibleTimeline?["Candy","Drug","Booster"]:[])])].filter(cat=>inventoryTypes.includes(cat)&&stale("inventory:"+cat,force&&(cats.includes(cat)||eventCats.includes(cat)||tradeCats.includes(cat)),visibleTimeline?railAge("inventory:"+cat):TTL["inventory:"+cat]||15*mins));
-    if(!names.length&&!selectedCats.length&&!(route==="stats"&&statHistoryDue())&&!(route==="money"&&moneyHistoryDue())&&!(wantsRacing&&racingDue(force,route==="raceHistory"))&&!(wantsAttacks&&attackDue(force,route==="attackHistory"))&&!(wantsCompany&&companyDue(force))&&!(route==="jobs"&&jobTab()!=="catalog"&&workHistoryDue()))return {failures:0,requested:0,skipped:true};
+    if(!names.length&&!selectedCats.length&&!(route==="stats"&&statHistoryDue())&&!(route==="money"&&moneyHistoryDue())&&!(stockPriceDemand(route)&&stockPriceDue())&&!(wantsRacing&&racingDue(force,route==="raceHistory"))&&!(wantsAttacks&&attackDue(force,route==="attackHistory"))&&!(wantsCompany&&companyDue(force))&&!(route==="jobs"&&jobTab()!=="catalog"&&workHistoryDue()))return {failures:0,requested:0,skipped:true};
     state.loading=true;announce();
     let succeeded=0,failures=0;
     const userNames=names.filter(name=>!name.endsWith("Catalog") && !["factionWars","factionRankedWars","personalstats","rehabStats","factionChain","warAttacks"].includes(name));
@@ -1406,6 +1434,9 @@ const tornGuideApi=(()=>{
     if(route==="stats"||jobs.some(j=>j.name==="battlestats"))await updateStatHistory();
     if(currentEpoch!==epoch||currentKey!==secret)return {failures,requested:jobs.length,discarded:true};
     if(route==="money")await updateMoneyHistory();
+    if(currentEpoch!==epoch||currentKey!==secret)return {failures,requested:jobs.length,discarded:true};
+    if(stockPriceDemand(route))await updateStockPrices();
+    if(currentEpoch!==epoch||currentKey!==secret)return {failures,requested:jobs.length,discarded:true};
     if(route==="jobs"&&jobTab()!=="catalog")await updateWorkHistory(currentEpoch);
     if(wantsCompany&&companyDemand(route))succeeded+=await updateCompany(currentEpoch,currentKey,force);
     let attackRequests=0;
@@ -1541,7 +1572,7 @@ const tornGuideApi=(()=>{
   }
   return {state,connect,refresh,loadPage,loadNavigation,loadInventory,rateLimitUntil,sourceInfo,acceptLocalSnapshot,gearUid,readGear,loadGear,checkGearDaily,readRwMarket,loadRwMarket,readPassiveRwMarket,acceptRwSnapshot,passiveRwReport,readCrimeProgress,loadCrimeProgress,refreshCrimeProgress,crimeVersion,
     disconnect,restore,setRemember,isRemembering:()=>remember,
-    isConnected:()=>Boolean(secret),statHistoryView,moneyHistoryView,racingView,attackView,companyView,workHistory,workHistoryStatus,warSettlementRead,attemptBudget,fastWarEligible,factionPassiveEligible,factionAccess,checkFactionAccess,autoFactionAccess,validFactionDecision,verifyBackupOwner,refreshOnResume,idleLogSession,idleLogPage,idleEligible,cancelIdleLog:()=>idleAbort?.abort(),inventoryTypes,routeName,TTL,ROUTES};
+    isConnected:()=>Boolean(secret),statHistoryView,moneyHistoryView,stockPriceView,racingView,attackView,companyView,workHistory,workHistoryStatus,warSettlementRead,attemptBudget,fastWarEligible,factionPassiveEligible,factionAccess,checkFactionAccess,autoFactionAccess,validFactionDecision,verifyBackupOwner,refreshOnResume,idleLogSession,idleLogPage,idleEligible,cancelIdleLog:()=>idleAbort?.abort(),inventoryTypes,routeName,TTL,ROUTES};
 })();
 
 const guideSteps = [

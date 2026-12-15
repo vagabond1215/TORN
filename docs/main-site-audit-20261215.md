@@ -45,3 +45,7 @@ Bank quote and ROI comparison, protected funding capacity, next-block stock yiel
 
 ### Finance allocation and history follow-up (15DEC2026 TCT)
 Capital allocation and protected funding totals, break-even and bank-comparison price movement, conditional passive valuation, reinvestment illustration and observed-day history chart/filter implemented. 89 adapted assertions passed; native acceptance pending. Historical stock risk and realized receipts remain blocked by evidence, not inferred from balances.
+
+
+### Stock risk evidence and concentration (15DEC2026 TCT)
+Implemented bounded stock-specific archive using existing catalog refresh, sample-based risk with coverage/minimum count, and complete-portfolio concentration. 114 adapted assertions passed. Native storage, authenticated and visual acceptance pending; actual historical results depend on future successful observations, not retrospective backfill. No actual income attribution inferred.
