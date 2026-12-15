@@ -29,3 +29,17 @@ a.equal(E.build([w],p,C,P,M,filled,info,context,routes,now)[0].cards.length,0);
 a.equal(E.norm({capacity:44}).capacity,0);
 a.equal(E.marketPrices({data:{itemCatalog:{items:[{id:260,name:"Dahlia",market_value:2500}]}}},info,now).Dahlia,2500);
 a.deepEqual(E.marketPrices({data:{itemCatalog:{items:[{id:260,name:"Dahlia",market_value:2500}]}}},()=>({at:now-999999}),now),{});
+
+const shortCards=[{complete:true,items:[{name:"Dahlia",need:2}]}];
+const cfg=E.norm(p.eventActionSettings);
+const full=E.trip(shortCards,cfg,context,routes,now);
+a.equal(full.quantity,10);a.equal(full.required,2);a.equal(full.surplus,8);a.equal(full.cash,9500);
+a.equal(E.trip(shortCards,{...cfg,budget:9499},context,routes,now),null);
+a.equal(E.trip(shortCards,{...cfg,budget:9500},context,routes,now).quantity,10);
+a.equal(E.trip(shortCards,cfg,{...context,wallet:10499},routes,now),null);
+a.equal(E.trip(shortCards,cfg,{...context,wallet:10500},routes,now).quantity,10);
+a.equal(E.trip(shortCards,{...cfg,capacity:30},context,routes,now),null);
+const other=[{complete:true,items:[{name:"Dahlia",need:2},{name:"Crocus",need:10}]}],rr=[...routes,{destination:"Canada",duration:5400000,standardFare:9000}];
+a.equal(E.trip(other,{...cfg,budget:20000},{...context,wallet:30000},rr,now).name,"Crocus");
+a.equal(E.trip([{complete:true,items:[{name:"Dahlia",need:0}]}],cfg,context,routes,now),null);
+console.log("Full loads: surplus, exact budget/reserve boundary, event-progress ranking and no partial trips passed.");
