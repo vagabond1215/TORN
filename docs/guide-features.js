@@ -476,7 +476,7 @@ const tornGuideApi=(()=>{
   }
   function rateWait(until,at=now()){
     if(until<=at)return null;
-    return Object.assign(Error("Torn API rate-limit backoff; retry after "+new Date(until).toISOString().slice(0,16).replace("T"," ")+" TCT."),{apiBackoff:true,retryAt:until});
+    return Object.assign(Error("Torn API rate-limit backoff; retry after "+(typeof tornDateFormat!=="undefined"?tornDateFormat:require("./date-format.js")).utc(until,false,false)+" TCT."),{apiBackoff:true,retryAt:until});
   }
   async function request(path,key,{idle=false,fastWar=false,factionPassive=false}={}){
     // Abort a background fetch immediately when an interactive request arrives.
@@ -2501,7 +2501,7 @@ function inventoryRwDiagnosticsBody(){
   const full=rows.filter(x=>x.complete).length,models=new Map();
   for(const x of rows){const key=x.name,entry=models.get(key)??{name:key,total:0,full:0,yellow:0,orange:0,red:0};entry.total++;if(x.complete)entry.full++;entry[x.rarity]++;models.set(key,entry);}
   const count=(label,value)=>'<div><small>'+safe(label)+'</small><strong>'+safe(value??"—")+'</strong></div>';
-  const stamp=v=>v?new Date(v).toLocaleString():"Not recorded";
+  const stamp=v=>v?(typeof tornDateFormat!=="undefined"?tornDateFormat:require("./date-format.js")).zoned(v,"local"):"Not recorded";
   const byRarity=["yellow","orange","red"].map(r=>count(r[0].toUpperCase()+r.slice(1),rows.filter(x=>x.rarity===r).length)).join("");
   const scan=d?'<p class="fine-print">Last scan: '+safe(d.category)+' · '+safe(d.rarity??"unfiltered")+' · '+safe(stamp(d.at))+'</p><div class="rw-diagnostic-counts">'+count("Buy buttons",d.buttons)+count("Rendered",d.rendered)+count("Matched cards",d.matched)+count("Ranked",d.ranked)+count("Accepted",d.accepted)+count("Full details",d.complete)+count("Duplicates",d.duplicates)+count("New records",d.added)+(d.mode==="incremental"?count("Processed cards",d.processed)+count("Pending cards",d.queued)+count("Batches",d.batches)+count("Longest batch",d.maxBatchMs==null?null:d.maxBatchMs+" ms")+count("Queue overflow",d.dropped)+count("Transition skips",d.transitionSkipped)+count("Expanded panels",d.panels)+count("Enriched in batch",d.enriched)+count("Archive growth",d.persistedAdded):"")+'</div>':'<p class="fine-print">No scan diagnostics received. Install companion 2.5.0 and focus an equipment market page.</p>';
   return '<div class="rw-diagnostic-actions"><span role="status">'+safe(bridge?"Companion "+bridge.version+" connected · "+stamp(bridge.at):"No live companion handshake yet")+'</span><button type="button" class="button secondary" data-rw-sync>Sync local data</button><button type="button" class="button secondary" data-rw-export>Export JSON</button></div>'+
@@ -2851,7 +2851,7 @@ function educationCourseDetail(c,m){
  '<p class="edu-prerequisites">Prerequisites: '+safe(names===null?"Unavailable":names.length?names.join(", "):"None reported")+'</p><p class="fine-print">'+safe(status)+'</p><div class="attack-actions">'+(!done&&!active?'<button type="button" data-edu-queue-add="'+safe(id)+'" '+(queue.includes(id)?"disabled":"")+'>'+(queue.includes(id)?"Already queued":"Add to planner")+'</button>':"")+(!done?'<button type="button" data-edu-manual="'+safe(id)+'">'+(manual.has(id)?"Remove manual mark":"Mark completed manually")+'</button>':"")+'</div></div>';
 }
 const educationPanel=(title,body)=>tornWorkspace.panel(title,body);
-const educationTime=at=>Number.isFinite(at)&&at>0?new Date(at).toISOString().slice(0,16).replace("T"," ")+" TCT":"Unavailable";
+const educationTime=at=>Number.isFinite(at)&&at>0?(typeof tornDateFormat!=="undefined"?tornDateFormat:require("./date-format.js")).utc(at,false,true):"Unavailable";
 const educationMetrics=rows=>'<div class="workspace-metrics">'+rows.map(([k,v])=>'<div><small>'+safe(k)+'</small><strong>'+safe(v)+'</strong></div>').join("")+'</div>';
 function educationOverview(m,reduction){
  const name=m.current?.name??m.active?.name??(m.id!=null?"Course #"+m.id:m.currentKnown?"No active course":"Current course not loaded");

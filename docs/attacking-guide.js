@@ -4,7 +4,7 @@ const tornAttackingGuide=(()=>{
  const M=tornAttackModel,tabs=[["overview","Overview"],["log","Attack Log"],["targets","Targets"],["equipment","Equipment & Perks"],["analytics","Analytics"]];
  const esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
  const fmt=x=>typeof x==="number"&&Number.isFinite(x)?x.toLocaleString("en-US",{maximumFractionDigits:2}):"—";
- const time=x=>Number.isFinite(x)&&x>0?new Date(x).toISOString().slice(0,16).replace("T"," ")+" TCT":"Not yet observed";
+ const time=x=>Number.isFinite(x)&&x>0?(typeof tornDateFormat!=="undefined"?tornDateFormat:require("./date-format.js")).utc(x,false,true):"Not yet observed";
  const defaults=()=>({direction:"all",scope:"all",result:"all",query:"",from:"",to:""});
  let owner=null,tab="overview",filters=defaults(),targets=[],page=0,notice="";
  const key=()=>String(tornGuideApi.state.identity?.id??"guest");

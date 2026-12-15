@@ -91,7 +91,7 @@ const tornBackupUI=(()=>{
           const result=tornCrimeGuide.recoveryPreview(stage,reviewed,attested,report,requested);
           if(!stillCurrent())throw Error("Account or recovery record changed");
           evidence.textContent=(result.complete?"All actions reviewed as complete; no remaining preview.":"Projected remaining Energy "+result.used.toLocaleString()+" · stat gain "+result.gain.toLocaleString()+".")+" "+result.note+" Original saved prefix "+result.savedConfirmed+"; manually reviewed prefix "+result.reviewedConfirmed+". Nothing has been saved or resumed.";
-          for(const a of result.remaining)append(previewList,new Date(result.generatedAt+a.at*1000).toISOString().slice(0,16).replace("T"," ")+" TCT · "+actionText(a));
+          for(const a of result.remaining)append(previewList,(typeof tornDateFormat!=="undefined"?tornDateFormat:require("./date-format.js")).utc(result.generatedAt+a.at*1000,false,false)+" TCT · "+actionText(a));
           return;
         }
         evidence.textContent="Fresh API observations: Energy "+report.energy+", Happiness "+report.happy+", "+stage.session.stat+" "+report.stat.toLocaleString()+", drug cooldown "+Math.ceil(report.drug/60)+" min, booster cooldown "+Math.ceil(report.booster/60)+" min, daily refill "+(report.refillUsed?"used":"available")+". Saved observed stat checkpoint "+(report.savedCheckpoint??"unknown")+"; modeled next-action stat "+(report.modeledNextStat??"unknown")+". "+(report.warVerified===false?"Faction war schedule not verified. ":"")+"These observations do not prove which disconnected actions occurred. Session remains held; continuation requires separate reconciliation.";

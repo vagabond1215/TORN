@@ -1,7 +1,7 @@
 "use strict";
 // Read-only calendar comparison presentation. No writers or API calls.
 const tornCalendarPreviewUI=(()=>{
-  const time=at=>new Date(at).toISOString().replace("T"," ").replace("Z"," TCT");
+  const time=at=>(typeof tornDateFormat!=="undefined"?tornDateFormat:require("./date-format.js")).utc(at,true);
   function description(row){
     if(row===null)return ["Not present in this snapshot"];
     const out=[row.title,row.kind+" · "+(row.blocking?"Blocking":"Nonblocking"),time(row.start)+" to "+time(row.end)];
