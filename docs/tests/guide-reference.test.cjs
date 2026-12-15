@@ -15,3 +15,9 @@ const ids=groups.flatMap(x=>x[1]);assert.equal(new Set(ids).size,ids.length);
 console.log("Reference tile: defaults, mobile placement, original prompts, public guide selector, unique grouped routes passed.");
 
 const button=buttonMarkup();assert.equal(button.includes("<span>Guide</span>"),false);assert.equal(button.includes('aria-label="Toggle Guide materials"'),true);assert.equal(button.includes('title="Guide materials"'),true);assert.equal(button.includes("<svg"),true);
+
+// Events is an activity tab, never a separate sidebar category.
+assert.deepEqual(groups.filter(([,ids])=>ids.includes("events")).map(([name])=>name),["Activities"]);
+assert.ok(groups.find(([name])=>name==="Activities")[1].includes("racing"));
+assert.ok(available({events:{title:"Events"}}).includes("events"));
+assert.equal(content("events",{events:{title:"Events"}}).title,"Events");

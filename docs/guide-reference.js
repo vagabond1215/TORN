@@ -5,13 +5,14 @@ const tornGuideReference=(()=>{
   const groups=Object.freeze([
     ["Dashboard",["calendar","log"]],
     ["Character",["stats","inventory","merits","education","jobs"]],
-    ["Activities",["crime","attacking","racing"]],
+    ["Activities",["crime","attacking","racing","events"]],
     ["Finances",["money","stocks"]],
     ["Faction",["faction","faction-management","war"]],
     ["Resources",["checklist","tools"]]
   ]);
   const extras={
     home:["Use Actions for your next recommended activity, and Training Program for the current training cycle.","Check Timeline for cooldowns, training and faction commitments."],
+    events:["Check the personal event slot in Torn before beginning.","Record actual rewards and permanent upgrades; manual entries are not live game data."],
     calendar:["Review upcoming commitments in TCT and allow enough time for drug cooldown clearance before war.","Treat tentative projections as plans, not confirmed actions."],
     log:["Capture loaded personal log entries through the optional Companion.","Personal log history stays local; missing entries are not proof that an activity did not occur."],
     checklist:["Use the checklist to track progression and daily routines. Adapt milestones to your actual character."],

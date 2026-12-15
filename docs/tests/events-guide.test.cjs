@@ -1,0 +1,18 @@
+"use strict";
+const assert=require("node:assert/strict");
+const M=require("../events-guide.js");
+assert.equal(M.defaultDay(Date.parse("2026-12-14T00:00Z")),"2026-12-19");
+assert.equal(M.defaultDay(Date.parse("2027-01-01T00:00Z")),"2026-12-31");
+assert.equal(M.validDay("2026-12-18"),false);
+assert.equal(M.validDay("2026-12-31"),true);
+let s=M.changeDay({}, "2026-12-19",x=>({...x,coupons:5,games:{wreath:true},tasks:{santa:true}}));
+s=M.changeDay(s,"2026-12-20",x=>({...x,coupons:3}));
+assert.equal(M.totals(s).coupons,8);
+assert.equal(s.days["2026-12-20"].tasks.santa,undefined);
+assert.equal(M.dayRecord({coupons:6}).coupons,0);
+assert.equal(M.totals({globes:{Tree:true},speed:{Snowshoes:true},spawn:{Rifle:true}}).remaining,970);
+assert.equal(M.totals({globes:{Tree:true},speed:{Snowshoes:true},spawn:{Rifle:true}}).spawn,4);
+assert.equal(M.phase({start:"10:00",end:"10:00"},Date.parse("2026-12-19T09:59Z")),"Preparation");
+assert.equal(M.phase({start:"10:00",end:"10:00"},Date.parse("2026-12-31T10:00Z")),"Post-event");
+assert.equal(M.phase({},Date.parse("2026-12-19T10:00Z")),"Event window — verify personal times");
+console.log("Events: UTC dates, personal slot, daily isolation, coupon caps and collection calculations passed.");
