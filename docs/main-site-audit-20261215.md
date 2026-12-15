@@ -65,3 +65,7 @@ Observed faction efficiency and draft per-hit/usage/margin review implemented; 2
 
 ### War milestone evidence and selected historical review (15DEC2026 TCT)
 Implemented provisional milestone-counter and chain-window association, conflict and coverage labels, and selected completed report versus observed member contributions. 257 adapted assertions passed; official chain bonus attribution and actual realized profit remain gated. Native acceptance pending.
+
+
+### Crime shared focus and scenario economics (15DEC2026 TCT)
+Baseline c344fba096024f63cd292decae159b82a7c7a7d2; #54 Pages successful. Existing global Focus/Interests/Jail Risk/Financial Risk/OD Risk reused; Overview/Planning goal mapping, qualitative risk scope, recent Nerve and commitment review, account-local manual cash/item economics and observed success share/Nerve coverage. Home crime review honors explicit crime/completion focus or Crime/OC interest, status and recovery hold; explicit override above Jail Risk labeled. No new endpoints, no travel/consumable implementation change beyond manual crime review. 78 adapted assertions ({"tests/crime-workspace.test.cjs":40,"tests/action-prompter.test.cjs":38}); native/full suite/authenticated validation pending. No actual financial Log or critical-failure inference. Next named scenario comparisons and progression/unique evidence, coordinate scheduling with parallel travel thread.
