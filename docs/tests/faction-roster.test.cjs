@@ -20,4 +20,6 @@ assert.deepEqual(roster.rosterRows(rows,now,{filter:"inactive"}).rows.map(x=>x.i
 assert.deepEqual(roster.rosterRows(rows,now,{query:"Player 12"}).rows.map(x=>x.id),[12]);
 assert.throws(()=>roster.rosterRows(rows,now,{reviewHours:100,inactiveDays:1}));
 assert.equal(roster.classify({last:now+1000},now).flag,"unknown");
+const ready=roster.readiness([...rows,{id:15,level:null,tenure:null,status:"Hospital",activity:"Online",oc:true},{id:16,status:"Okay",activity:"Online",oc:false},{id:17,status:"Unrecognized",activity:"Unrecognized",oc:null}]);assert.equal(ready.total,7);assert.equal(ready.status.hospital,1);assert.equal(ready.status.unknown,1);assert.equal(ready.onlineOkay,1);assert.equal(ready.onlineOkayNotOC,1);assert.equal(ready.oc.unknown,1);assert.equal(ready.averageLevel,null);assert.equal(roster.readiness([]),null);
+const mixed=[...rows,{id:15,name:"Member",status:"Hospital",activity:"Online",oc:true,last:now}];assert.deepEqual(roster.rosterRows(mixed,now,{status:"hospital",online:"online",oc:"yes"}).rows.map(x=>x.id),[15]);assert.equal(roster.rosterRows(mixed,now,{status:"okay",oc:"yes"}).rows.length,0);
 console.log("Faction key ownership, restricted response, roster normalization, scoped expiry, inactivity boundaries, search and filtering passed.");

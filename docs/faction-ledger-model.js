@@ -21,6 +21,14 @@ const tornFactionLedgerModel=(()=>{
   const liquid=missing.length?null:Math.max(0,amount(vault-positiveMembers,"liquid faction funds",true));
   return {vault,points,netMembers,positiveMembers,memberPoints,factionMoney,liquid,missing:missing.length,members:[...rows,...missing].sort((a,b)=>Number(b.current)-Number(a.current)||a.name.localeCompare(b.name)||a.id-b.id)};
  }
+ // Read-only diagnostics; no new balance or transaction authority.
+ function treasuryReview(snapshot,allocation){
+  const safe=n=>Number.isSafeInteger(n)&&n>=0;
+  if(!snapshot||snapshot.missing!==0||!safe(snapshot.vault)||!safe(snapshot.positiveMembers)||!safe(snapshot.liquid))return null;
+  const claimGap=Math.max(0,snapshot.positiveMembers-snapshot.vault),coverage=snapshot.positiveMembers>0?100*Math.min(snapshot.vault,snapshot.positiveMembers)/snapshot.positiveMembers:null;
+  const known=allocation?.warKnown===true&&!allocation.error&&safe(allocation.reserved)&&safe(allocation.general)&&allocation.reserved+allocation.general===snapshot.liquid;
+  return {claimGap,coverage,positiveClaims:snapshot.positiveMembers,liquid:snapshot.liquid,reserved:known?allocation.reserved:null,general:known?allocation.general:null,earmarkedPct:known&&snapshot.liquid>0?100*allocation.reserved/snapshot.liquid:null};
+ }
  function earmarks(cash,accounts){
   const seen=new Set(["general"]);
   const rows=accounts.map(x=>{
@@ -297,6 +305,6 @@ const tornFactionLedgerModel=(()=>{
   const next={...journal,receipts};combinedEarmarks(next,manual,cash);writeJournal(storage,s,next);
   return "applied";
  }
- return {balances,earmarks,parseMoney,newAccountName,balanceRecord,restoreBalance,chooseBalance,sortPlayers,readWarEarmarks,readReviews,warAmounts,warReceiptState,saveWarEarmark,saveReview,readAccounts,accountAudit,saveAccountEvent,readAllocation,transferAudit,saveTransfer,reviewRevisions,correctionAudit,saveCorrection};
+ return {balances,earmarks,treasuryReview,parseMoney,newAccountName,balanceRecord,restoreBalance,chooseBalance,sortPlayers,readWarEarmarks,readReviews,warAmounts,warReceiptState,saveWarEarmark,saveReview,readAccounts,accountAudit,saveAccountEvent,readAllocation,transferAudit,saveTransfer,reviewRevisions,correctionAudit,saveCorrection};
 })();
 if(typeof module!=="undefined")module.exports=tornFactionLedgerModel;
