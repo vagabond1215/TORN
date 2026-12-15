@@ -1904,7 +1904,9 @@ const tornCrimeGuide = (() => {
   function actionCard(model,training){
     const priority=model.actions.filter(x=>x.category==="background"),other=model.actions.filter(x=>x.category!=="background");
     const list=(items,plain=false)=>'<ul class="crime-recommendations rec-advice">'+items.map(x=>recItem(x.title,(plain?"":x.status==="review"?"Review · ":"Ready · ")+x.detail,x.link)).join("")+'</ul>';
-    return actionPrimary(model,training)+(priority.length?'<div class="action-opportunities"><strong>Priority activities</strong>'+list(priority,true)+'</div>':"")+
+    const eventActions=typeof tornEventsGuide!=="undefined"?tornEventsGuide.homeActions(model.now):[];
+    const eventHtml=eventActions.length?'<div class="action-opportunities"><strong>Events</strong><ul class="crime-recommendations rec-advice">'+eventActions.map(x=>'<li><strong>'+esc(x.title)+'</strong><small>'+esc(x.detail)+'</small> <a href="#events" data-home-event="'+esc(x.id)+'">View</a></li>').join("")+'</ul></div>':"";
+    return actionPrimary(model,training)+eventHtml+(priority.length?'<div class="action-opportunities"><strong>Priority activities</strong>'+list(priority,true)+'</div>':"")+
       (other.length?'<div class="action-opportunities"><strong>Also available / review</strong>'+list(other)+'</div>':priority.length?"":'<div class="action-opportunities"><p class="fine-print">No additional verified opportunities.</p></div>');
   }
   function adviceSections(count,trainingRecommendation){
@@ -2331,6 +2333,8 @@ const tornCrimeGuide = (() => {
     }
     view.addEventListener("keydown",e=>{const btn=e.target.closest("[data-growth-tab]");if(!btn)return;const ids=["summary","steps","build"],i=ids.indexOf(btn.dataset.growthTab);let next;if(e.key==="ArrowRight")next=ids[(i+1)%3];else if(e.key==="ArrowLeft")next=ids[(i+2)%3];else if(e.key==="Home")next=ids[0];else if(e.key==="End")next=ids[2];else return;e.preventDefault();selectGrowthTab(next,true);});
     view.addEventListener("click",e=>{
+      const eventLink=e.target.closest("[data-home-event]");if(eventLink){tornEventsGuide.openEvent(eventLink.dataset.homeEvent);return;}
+
       // Links navigate normally; non-interactive summary areas expand the tile.
       const headerAction=e.target.closest(".rec-header-actions");
       if(headerAction)e.preventDefault();

@@ -2,7 +2,7 @@
 // Manual seasonal event companion. No game actions, network requests, or API credentials.
 const tornEventsGuide=(()=>{
  const season="2026", first=season+"-12-19",last=season+"-12-31";
- const tabs=[["planner","Event planner"],["overview","Christmas Town"],["prep","Preparation"],["daily","Daily tracker"],["collection","Collection"],["tools","CT tools"],["guide","Guide & links"],["directory","Annual events"],["calculators","Event calculators"],["resources","Resource schedule"],["performance","Performance"]];
+ const tabs=tornEventCatalog.entries.map(e=>[e.id,e.name]);
  const links=[
  ["Enter Christmas Town","https://www.torn.com/christmas_town.php#/"],
  ["Torn calendar / personal event times","https://www.torn.com/calendar.php"],
@@ -43,8 +43,8 @@ const tornEventsGuide=(()=>{
  function phase(v,at=Date.now()){const s=normalize(v),day=utcDay(at),start=s.start?Date.parse(first+"T"+s.start+":00Z"):null,end=s.end?Date.parse(last+"T"+s.end+":00Z"):null;return day<first||(start!==null&&at<start)?"Preparation":day>last||(end!==null&&at>=end)?"Post-event":!s.start||!s.end?"Event window — verify personal times":"Event window";}
  function changeDay(v,day,edit){const s=normalize(v);if(!validDay(day))return s;s.days[day]=dayRecord(edit(dayRecord(s.days[day])));return s;}
  let pref,selected=null,owner=null,notice="";
- const P=()=>pref??=tornWorkspace.preference("events",tabs,{tab:"overview",christmas2026:{},annualPrep:{},eventPlans:{},calculators:{},resourcePlan:{},performance:{}});
- const S=()=>normalize(P().get().christmas2026);
+ const P=()=>pref??=tornWorkspace.preference("events",tabs,{tab:"christmas",christmas2026:{},annualPrep:{},eventPlans:{},calculators:{},resourcePlan:{},resourcePlans:{},performance:{}});
+ const S=()=>{const s=normalize(P().get().christmas2026),w=tornEventFocus.current().find(x=>x.id==="christmas");return {...s,start:w?.exact?new Date(w.start).toISOString().slice(11,16):"",end:w?.exact?new Date(w.end).toISOString().slice(11,16):""};};
  const esc=x=>tornWorkspace.esc(x),panel=(t,b)=>tornWorkspace.panel(t,b);
  const link=([name,url])=>'<a href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">'+esc(name)+'</a>';
  const list=rows=>'<ul>'+rows.map(x=>'<li>'+x+'</li>').join("")+'</ul>';
@@ -57,7 +57,7 @@ const tornEventsGuide=(()=>{
  const visibleDay=view=>{const d=view.querySelector("[data-event-day]")?.value;return validDay(d)?d:day();};
  const timeLabel=at=>new Date(at).toISOString().slice(0,16).replace("T"," ")+" TCT";
  function countdown(s,at=Date.now()){const p=phase(s,at),date=p==="Preparation"?first:last,slot=p==="Preparation"?s.start:s.end;if(p==="Post-event")return "Season closed";if(!slot)return "Set your personal event times in Preparation";const target=Date.parse(date+"T"+slot+":00Z"),minutes=Math.max(0,Math.ceil((target-at)/60000));return (p==="Preparation"?"Opens in ":"Closes in ")+Math.floor(minutes/1440)+"d "+Math.floor(minutes%1440/60)+"h "+minutes%60+"m · "+timeLabel(target);}
- function tick(){const status=document.querySelector("[data-event-countdown]");if(status&&location.hash==="#events")status.textContent=countdown(S());}
+ function tick(){const status=document.querySelector("[data-event-focus-countdown]");if(status&&location.hash==="#events"){const w=tornEventFocus.current().find(x=>x.id===status.dataset.eventFocusCountdown);status.textContent=tornEventFocus.countdown(w);}}
  function overview(s){const t=totals(s);return panel("Christmas Town · 19–31 December 2026",metrics([["Status",phase(s)],["Coupons recorded",t.coupons],["Loot runs",t.runs],["Globes tracked",t.globes+" / "+globes.length],["Movement bonus","+"+t.speed+"%"]])+
  '<p data-event-countdown role="status">'+esc(countdown(s))+'</p><p>Seasonal exploration, free rewards and long-term upgrades. Prepare now, start when your personal event slot opens, and revisit each TCT day. Dates are published; exact personal times must be checked in Torn.</p><p>'+link(links[0])+' · '+link(links[1])+'</p><p class="fine-print">Manual tracker; not live game data. New mechanics may be announced at launch.</p>')+
  panel("Your event timeline",list(["Before December 19: confirm your slot, bookmark maps and plan your availability.","At opening: claim daily rewards, finish five coupon-earning games, then start exploring.","During the event: revisit daily, prioritize permanent bonuses and space out loot runs.","Before your personal closing time on December 31: verify balances and decide whether to redeem or carry forward coupons.","After the event: review actual sale prices, keep useful items and record upgrades for next year."]))+
@@ -93,15 +93,27 @@ const tornEventsGuide=(()=>{
  "Compare current market prices before selling energy drinks, boosters and tickets; avoid carrying excessive cash and consider safe trading. Prices and loot values are not guaranteed."]))+
  panel("End-of-event checklist",check("end","redeemed","I have reviewed the coupon exchange / carryover decision",s.redeemed)+'<p>Check your closing time and redeem before it if you want this season’s rewards. '+link(links[3])+'</p>')+
  panel("Clickable resources",list(links.map(link))+'<p class="fine-print">Reference checked 2026-12-14. Community tactics are suggestions, not official rules. Third-party sites have their own access and privacy requirements.</p>');}
- function render(){const id=String(tornGuideApi.state.identity?.id??"guest");if(id!==owner){owner=id;selected=null;notice="";}const s=S(),tab=P().get().tab;
- return '<div class="activity-workspace">'+tornWorkspace.navigation("events","Events",tabs,tab,{allowed:false})+'<div class="activity-workspace-content event-workspace"><p class="fine-print" role="status">'+esc(notice||"Manual event tracking · browser-local, per connected account or guest · not included in portable account backup.")+'</p>'+({planner:()=>tornEventPlanner.render(P().get().eventPlans),overview,prep:preparation,daily:tracker,collection,guide,tools:()=>tornChristmasTools.render(),directory:()=>tornEventCatalog.render(P().get().annualPrep),calculators:()=>tornEventCalculators.render(P().get().calculators),resources:()=>tornEventResources.render(P().get().resourcePlan),performance:()=>tornEventPerformance.render(P().get().performance)}[tab]??overview)(s)+'</div></div>';}
+ const fold=(id,title,body)=>body?'<details class="event-fold" data-event-fold="'+id+'"><summary>'+esc(title)+'</summary><div>'+body+'</div></details>':"";
+ const dateLabel=n=>new Date(n).toISOString().slice(0,16).replace("T"," ")+" TCT";
+ function render(){const id=String(tornGuideApi.state.identity?.id??"guest");if(id!==owner){owner=id;selected=null;notice="";}const prefs=P().get(),tab=prefs.tab,s=S(),entry=tornEventCatalog.find(tab)??tornEventCatalog.find("christmas"),w=tornEventFocus.current().find(x=>x.id===entry.id),ct=entry.id==="christmas",calcs=tornEventCalculators.render(prefs.calculators,entry.id);
+ const heading=panel(entry.name,'<div class="event-hero"><div><strong>'+(w?(w.exact?esc(dateLabel(w.start)+" – "+dateLabel(w.end)):esc(new Date(w.start).toISOString().slice(0,10)+" – "+new Date(w.end).toISOString().slice(0,10))):esc(entry.window))+'</strong><p data-event-focus-countdown="'+entry.id+'">'+esc(tornEventFocus.countdown(w))+'</p><p>'+esc(entry.benefit)+'</p></div><div><a href="'+esc(entry.url)+'" target="_blank" rel="noopener noreferrer">Guide</a>'+(ct?' · '+link(links[0]):"")+'</div></div>');
+ const prepHtml=panel("Preparation",tornEventFocus.preparation(entry,prefs.annualPrep));
+ const supply=tornEventPlanner.render(prefs.eventPlans,entry.id,w);
+ const resource=["halloween","elimination","valentine","population","tiger","caffeine"].includes(entry.id)?tornEventResources.render(prefs.resourcePlans?.[entry.id],w):"";
+ const body=heading+(notice?'<p role="status">'+esc(notice)+'</p>':"")+prepHtml+supply+(ct?tracker(s)+fold("collection","Collection & upgrades",collection(s))+fold("tools","Chest solver & loot calculator",tornChristmasTools.render())+fold("guide","Tips & walkthroughs",guide(s)):"")+(calcs?fold("calculators","Calculators",calcs):"")+fold("resources","Resource schedule",resource)+fold("performance","Performance & history",tornEventPerformance.render(prefs.performance,entry.id));
+ return '<div class="activity-workspace">'+tornWorkspace.navigation("events","Events",tabs,entry.id,{allowed:tornGuideApi.isConnected()})+'<div class="activity-workspace-content event-workspace">'+body+'</div></div>';
+ }
+ function resourceP(){const id=P().get().tab;return {get:()=>({resourcePlan:P().get().resourcePlans?.[id]}),patch:v=>P().update(s=>({resourcePlans:{...s.resourcePlans,[id]:v.resourcePlan}}))};}
+ function homeActions(now=Date.now()){return tornEventFocus.due(tornEventFocus.current(now),P().get().annualPrep,tornEventCatalog,now);}
+ function openEvent(id){if(tornEventCatalog.find(id))P().patch({tab:id});}
  function wire(view){if(view.dataset.eventsBound)return;view.dataset.eventsBound="1";const active=()=>location.hash==="#events";
- const draw=focus=>{if(!active())return;view.innerHTML=render();if(focus)view.querySelector(focus)?.focus({preventScroll:true});};
+ const draw=focus=>{if(!active())return;const opened=[...view.querySelectorAll("[data-event-fold][open]")].map(x=>x.dataset.eventFold);view.innerHTML=render();for(const x of view.querySelectorAll("[data-event-fold]"))if(opened.includes(x.dataset.eventFold))x.open=true;if(focus)view.querySelector(focus)?.focus({preventScroll:true});};
  tornChristmasTools.wire(view,draw);
  tornEventPlanner.wire(view,draw,P);
  tornEventCalculators.wire(view,draw,P);
- tornEventResources.wire(view,draw,P);
+ tornEventResources.wire(view,draw,resourceP);
  tornEventPerformance.wire(view,draw,P);
+ view.addEventListener("click",async e=>{const b=e.target.closest("[data-workspace-refresh=events]");if(!active()||!b||b.disabled)return;b.disabled=true;try{await tornGuideApi.loadPage("eventPlanner",true);}finally{if(active())draw();}});
  function update(edit){const ok=P().update(v=>({christmas2026:normalize(edit(normalize(v.christmas2026)))}));notice=ok?"Saved locally.":"Storage unavailable; changes may not survive reload.";}
  view.addEventListener("click",e=>{if(!active())return;const b=e.target.closest("[data-workspace-route='events'],[data-event-today],[data-event-run]");if(!b||b.disabled)return;if(b.dataset.workspaceTab&&tabs.some(x=>x[0]===b.dataset.workspaceTab)){P().patch({tab:b.dataset.workspaceTab});notice="";draw('[data-workspace-route="events"][data-workspace-tab="'+b.dataset.workspaceTab+'"]');}
  else if(b.hasAttribute("data-event-today")){selected=defaultDay();draw("[data-event-day]");}
@@ -111,6 +123,6 @@ const tornEventsGuide=(()=>{
  const focus=[...view.querySelectorAll("[data-event-group]")].find(x=>x.dataset.eventGroup===group&&x.dataset.eventId===id);const index=[...view.querySelectorAll("[data-event-group]")].indexOf(focus);draw();view.querySelectorAll("[data-event-group]")[index]?.focus({preventScroll:true});});
  view.addEventListener("submit",e=>{if(!active()||!e.target.matches("[data-event-form]"))return;e.preventDefault();const kind=e.target.dataset.eventForm,d=visibleDay(view),f=new FormData(e.target);if(kind==="slot"){const start=String(f.get("start")??""),end=String(f.get("end")??"");if((start&&!timeValid(start))||(end&&!timeValid(end)))return;update(s=>({...s,start,end}));}else if(kind==="day"||kind==="balance"){const keys=kind==="day"?["coupons","gifts","chests","runs"]:fields,next={};for(const k of keys){const raw=f.get(k),v=Number(raw),max=kind==="day"&&k==="coupons"?5:kind==="day"&&k==="runs"?100:999999999999;if(raw===null||String(raw).trim()===""||!Number.isSafeInteger(v)||v<0||v>max){notice="Enter valid nonnegative whole numbers.";draw();return;}next[k]=v;}update(s=>kind==="day"?changeDay(s,d,x=>({...x,...next})):({...s,balances:next}));}draw('[data-event-form="'+kind+'"] button');});
  }
- return {render,wire,tick,normalize,totals,phase,changeDay,defaultDay,validDay,dayRecord,countdown};
+ return {render,wire,tick,normalize,totals,phase,changeDay,defaultDay,validDay,dayRecord,countdown,homeActions,openEvent};
 })();
 if(typeof module!=="undefined")module.exports=tornEventsGuide;
