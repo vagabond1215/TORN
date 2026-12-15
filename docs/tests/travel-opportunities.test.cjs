@@ -21,3 +21,23 @@ A.equal(a.status,"watch-only");A.equal(a.calibrated,false);A.equal(a.assessment,
 A.equal(F.arrival(rows,{load:28,issuedAt:1300000,arrivalAt:1400000,minSamples:2}).reason,"stale-or-missing-observation");
 A.equal(F.arrival(rows,{load:28,issuedAt:900000,arrivalAt:990000}).reason,"insufficient-availability-history");
 console.log("18 opportunity/arrival assertions passed");
+
+ // Paired synthetic histories aligned to the same evaluation timestamp.
+ function history(period,on,offset){
+  return Array.from({length:period*10+offset+1},(_,i)=>({at:now-(period*10+offset-i)*60000,quantity:i%period<on?100:0}));
+ }
+ const long={...x,history:history(100,70,20),stock:100};
+ const short={...x,itemId:206,marketKey:"mexico:206",category:"Drug",foreignPrice:1000,resalePrice:100000,history:history(30,4,4),stock:0};
+ const paired=run({markets:[long,short]});
+ A.equal(paired.items[0].forecast.classification,"long");
+ A.equal(paired.items[1].forecast.classification,"short");
+ const speculative=paired.opportunities.find(o=>o.speculative);
+ A.equal(speculative.primary.itemId,206);
+ A.equal(speculative.fallback.itemId,277);
+ A.equal(speculative.cash,Math.max(speculative.primary.economics.cash,speculative.fallback.economics.cash));
+ A.equal(speculative.evidence,"watch-only");
+ A.equal(speculative.fallbackViable,false);
+ A.equal(speculative.combinedChance,null);
+ A.equal(run({markets:[short]}).opportunities.length,0);
+ A.equal(run({markets:[long,short],settings:{...settings,minFallbackNet:1000000}}).opportunities.some(o=>o.speculative),false);
+ console.log("10 paired-market assertions passed");
