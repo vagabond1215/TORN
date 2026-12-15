@@ -170,3 +170,23 @@
 .event-page-panel[hidden],img.ct-art[hidden]{display:none!important}
 .event-page-panel>.ct-beginner-guide{padding:.2rem .55rem}
 @media(max-width:640px){#topic-view .event-page-bar>button{padding:.3rem .65rem}}
+
+/* Compact contextual event actions in the Home rail. */
+.event-action-opportunities{display:grid;gap:.45rem}
+.event-action-line{font-size:.84rem;padding:.2rem 0;line-height:1.4}
+.event-action-line a,.event-action-title a{color:var(--accent-strong);font-weight:600;text-decoration:none}
+.event-action-line a:hover,.event-action-title a:hover{text-decoration:underline}
+.event-action-card{border:1px solid var(--border);border-radius:4px;padding:.45rem;display:grid;gap:.35rem;background:var(--surface);font-size:.8rem}
+.event-action-title{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.2rem .5rem}
+.event-action-title small,.event-trip small{color:var(--muted);font-size:.72rem}
+.event-stock-line{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.25rem .4rem;padding:.2rem 0}
+.event-stock-line>span:first-child{display:flex;align-items:center;gap:.3rem}
+.event-stock-short{color:var(--accent-strong)}
+.event-action-art{object-fit:contain;width:30px;height:22px;vertical-align:middle}
+.event-set-heading{display:flex;justify-content:space-between;align-items:center;padding:.2rem 0}
+.event-set-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(61px,1fr));gap:3px}
+.event-set-item{display:grid;justify-items:center;align-content:center;gap:2px;min-height:54px;text-align:center;background:var(--raised);border:1px solid var(--border);border-radius:3px;padding:3px;font-size:.67rem;overflow-wrap:anywhere}
+.event-set-item.ready{border-color:var(--accent)}.event-set-item.short strong{color:#e8ba62}.event-set-item.unknown strong{color:var(--muted)}
+:root[data-theme="light"] .event-set-item.short strong{color:#805200}
+.event-trip{display:grid;gap:.2rem;border-left:3px solid var(--accent);padding:.35rem .5rem;background:var(--raised)}
+.event-trip a{color:var(--accent-strong)}

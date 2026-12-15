@@ -1884,7 +1884,14 @@ const tornCrimeGuide = (() => {
     if(home&&fresh("bars")&&interests.some(x=>["Crime","OC"].includes(x))&&Number(payload("bars","bars")?.nerve?.current)>0)
       candidates.push({id:"crime-review",category:"crime",title:"Review available crimes",detail:"Use available Nerve without consuming reserved Energy.",link:"#crime",status:"review",requiresHome:true});
     const hospital=hospitalAdvice(state,now);
-    return {...actionSelection({focus:prefs.priority,training,travel,war,hospital,items:candidates,interests,home:home&&!hospital,held:training.recoveryHeld}),war,travel,hospital,now};
+    const money=payload("money","money"),bars=payload("bars","bars"),profile=payload("profile","profile"),energy=bars?.energy;
+    const wallet=money?.wallet??money?.cash,energyCurrent=energy?.current,energyMax=energy?.maximum;
+    // Without a verified energy bar and next tick, use the shorter 10-minute tick as a conservative bound.
+    const room=fresh("bars")&&Number.isFinite(energyCurrent)&&Number.isFinite(energyMax)?Math.max(0,Math.floor((energyMax-energyCurrent)/5)-1)*600000:null;
+    const eventContext={focus:prefs.priority,deadline,wallet:fresh("money")&&Number.isSafeInteger(wallet)&&wallet>=0?wallet:null,trainingReserve:training.budget,energyRoomMs:room,canTravel:home&&!hospital&&!training.activity.blocked&&!race&&raceKnown&&!war?.stale&&war?.phase!=="active"&&war?.phase!=="stacking"&&fresh("profile")&&fresh("travel")&&["okay","ok"].includes(String(profile?.status?.state??"").toLowerCase())&&Number(state.identity?.level??profile?.level)>=15&&interests.includes("Travel")};
+    // Never propose departure on an overdue training step or without a verified deadline.
+    if(training.scheduled.some(e=>e.start<=now)||training.session&&!training.scheduled.length)eventContext.canTravel=false;
+    return {...actionSelection({focus:prefs.priority,training,travel,war,hospital,items:candidates,interests,home:home&&!hospital,held:training.recoveryHeld}),war,travel,hospital,now,eventContext,eventRoutes:tornActivityScheduler.travelOpportunities(now,deadline,training.settings)};
   }
   function actionPrimary(model,training){
     const p=training.plan,fmt=v=>v==null?"Unavailable":number(Math.round(v)),names={xanax:"Xanax",ecstasy:"Ecstasy",candy:"Candy",dvd:"Erotic DVD",refill:"Points refill"};
@@ -1904,8 +1911,8 @@ const tornCrimeGuide = (() => {
   function actionCard(model,training){
     const priority=model.actions.filter(x=>x.category==="background"),other=model.actions.filter(x=>x.category!=="background");
     const list=(items,plain=false)=>'<ul class="crime-recommendations rec-advice">'+items.map(x=>recItem(x.title,(plain?"":x.status==="review"?"Review · ":"Ready · ")+x.detail,x.link)).join("")+'</ul>';
-    const eventActions=typeof tornEventsGuide!=="undefined"?tornEventsGuide.homeActions(model.now):[];
-    const eventHtml=eventActions.length?'<div class="action-opportunities"><strong>Events</strong><ul class="crime-recommendations rec-advice">'+eventActions.map(x=>'<li><strong>'+esc(x.title)+'</strong><small>'+esc(x.detail)+'</small> <a href="#events" data-home-event="'+esc(x.id)+'">View</a></li>').join("")+'</ul></div>':"";
+    const eventActions=typeof tornEventsGuide!=="undefined"?tornEventsGuide.homeActions(model.now,model.eventContext,model.eventRoutes):[];
+    const eventHtml=eventActions.length?'<div class="action-opportunities event-action-opportunities">'+tornEventActions.render(eventActions,tornGuideApi.state)+'</div>':"";
     return actionPrimary(model,training)+eventHtml+(priority.length?'<div class="action-opportunities"><strong>Priority activities</strong>'+list(priority,true)+'</div>':"")+
       (other.length?'<div class="action-opportunities"><strong>Also available / review</strong>'+list(other)+'</div>':priority.length?"":'<div class="action-opportunities"><p class="fine-print">No additional verified opportunities.</p></div>');
   }
@@ -2333,7 +2340,7 @@ const tornCrimeGuide = (() => {
     }
     view.addEventListener("keydown",e=>{const btn=e.target.closest("[data-growth-tab]");if(!btn)return;const ids=["summary","steps","build"],i=ids.indexOf(btn.dataset.growthTab);let next;if(e.key==="ArrowRight")next=ids[(i+1)%3];else if(e.key==="ArrowLeft")next=ids[(i+2)%3];else if(e.key==="Home")next=ids[0];else if(e.key==="End")next=ids[2];else return;e.preventDefault();selectGrowthTab(next,true);});
     view.addEventListener("click",e=>{
-      const eventLink=e.target.closest("[data-home-event]");if(eventLink){tornEventsGuide.openEvent(eventLink.dataset.homeEvent);return;}
+      const eventLink=e.target.closest("[data-home-event]");if(eventLink){tornEventsGuide.openEvent(eventLink.dataset.homeEvent,eventLink.dataset.homeEventPage);return;}
 
       // Links navigate normally; non-interactive summary areas expand the tile.
       const headerAction=e.target.closest(".rec-header-actions");
