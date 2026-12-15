@@ -72,3 +72,19 @@ Prior thread reported only two eligible Xanax regression tests per mode, no posi
 - Replay at actual departure horizon for each mode, normal/book Japan minutes 213/160,149/112,107/80,64/48. Include purchase buffer, return deadline, capacity 1–99, unknown arrivals, precision/recall, coverage, failed trips, profit/hour, timing MAE/RMSE/bias, sample sizes and confidence intervals clustered by cycle/day. Compare against unconditional baseline and persistence; report abstentions separately.
 - Acquire truly 30-day flower export and more markets if permitted; target >=100 clean cycles where feasible, separate model selection and final chronological test. Investigate price-dependent depletion using time-aligned price evidence only; constant flower cost cannot establish effect.
 - Keep forecast watch-only until prospective calibration and live transport are verified. No automatic polling, credentials, UI/scheduler integration or changes to other projects in research stage.
+
+
+## Full 30-day Cherry Blossom follow-up (executed Python audit)
+Upload Pasted text(20261215-065420).txt, 8487350 bytes, SHA-256 1f6a19338d91952255dfaef9b3171400910d92a8bab1adc65f52fe06adf38c69. Observation span 2026-11-15T06:50:05Z to 2026-12-15T06:50:02Z. Provider reports 107 cycles, 309 minute mean time to deplete, 9693 mean restock quantity, 60-minute cadence (107 samples, confidence .869159); 126 restock and 108 depletion markers. These are provider statistics, not measured forecast accuracy. Constant price $500.
+
+Python parsed entire JSON and grouped exact timestamps into distinct quantity sets. 74617 raw stock rows, 41351 unique timestamps, 10357 conflicting timestamps, 30994 unambiguous, 24512 unambiguous >=28 (79.0863% of unambiguous timestamps); median unique timestamp gap 1 minute, maximum 15.0167 minutes. Conflicts represent 25.05% of unique timestamps, so dropping them can bias availability. Do not combine this overlapping export with the two 24h snapshots as independent samples.
+
+Strict exploratory replay executed in Python: sort all unique timestamps, map conflicting quantities to -1 (barrier). For each eligible timestamp >=15 minutes after previous eligible departure, take trailing 30 minutes inclusive, require >=8 points, all quantities >=28, no positive jumps and no gaps >5 minutes. Fit ordinary least squares quantity vs minutes relative to departure; predict >=28 at horizon. Outcome is an agreeing threshold classification at the two adjacent observations bracketing the target, both unambiguous and <=5 minutes apart; otherwise unknown. Exclude targets beyond export. No price, flight buffers or waiting modeled. No model selection or calibrated probability. Results:
+| mode | horizon min | TP | FP | TN | FN | unknown |
+|---|---:|---:|---:|---:|---:|---:|
+| Business |64|8|1|1|0|3|
+| WLT |107|5|1|0|1|6|
+| Airstrip |149|6|0|0|1|6|
+| Standard |213|4|2|0|1|6|
+
+Only 13 in-range eligible departure attempts per horizon, despite 30 days of data, because strict conflict and monotonicity rules severely restrict coverage. Precision among known recommended outcomes: 8/9, 5/6, 6/6, 4/6 respectively; do not interpret as production accuracy. Next evaluate uncertainty bands using per-timestamp min/max and consensus threshold classification; retain conflict flags and source ambiguity, never invent provider IDs. Compare coverage and accuracy against this strict baseline using fixed chronological holdouts. 
