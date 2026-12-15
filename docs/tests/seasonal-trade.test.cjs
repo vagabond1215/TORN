@@ -18,3 +18,13 @@ a.deepEqual(T.categories({"420":v,diabetes:{item:"Candy",enabled:true}}),["Drug"
 a.deepEqual(T.normalize({"420":{...v,item:"Xanax"}}),{});
 a.deepEqual(T.itemList("beer",[]),["Bottle of Beer","Glass of Beer"]);
 console.log("Seasonal watch: reserve protection, budget, price threshold, 5% tax, date and freshness checks passed.");
+
+a.equal(T.evaluate("420",v,{...s,count:100},12000,{start:now+10*D},ctx,cfg,now).qty,30);
+a.equal(T.evaluate("420",{...v,extra:0},{...s,count:100},12000,{start:now+10*D},ctx,cfg,now),null);
+const P=require("../event-planner.js"),state={inventory:{Drug:[{name:"Cannabis",amount:40}]}},info=()=>({at:now,coverage:"page-end"});
+const late={start:now+10*D};
+a.equal(T.protectedReserve("420",v,late,{eventPlans:{"420:2027":{targets:{cannabis:35}}}},P,state,info,now),35);
+a.equal(T.protectedReserve("420",v,late,{},P,state,info,now),10);
+a.equal(T.protectedReserve("420",v,late,{eventPlans:{"420:2027":{targets:{cannabis:35}}}},P,state,()=>({at:now,coverage:"partial"}),now),null);
+const beer={...v,item:"Bottle of Beer",reserve:10},drinks={inventory:{Alcohol:[{name:"Bottle of Beer",amount:40},{name:"Glass of Beer",amount:15}]}};
+a.equal(T.protectedReserve("beer",beer,late,{eventPlans:{"beer:2027":{targets:{beer:50}}}},P,drinks,info,now),35);
