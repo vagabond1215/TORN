@@ -297,7 +297,7 @@ function renderTopic(route) {
   if (route === "education") { view.innerHTML = renderEducationPage(); wireEducationPage(view); return; }
   if (route === "money") {view.innerHTML=tornMoneyGuide.render()+tornToolsGuide.contextLinks("money");tornMoneyGuide.wire(view);return;}
   if (route === "stocks") { view.innerHTML = '<h1 id="topic-title" tabindex="-1" class="sr-only">Stocks</h1>'+renderStocksPanel(); wireStocksPanel(view); return; }
-  if (route === "inventory") { view.innerHTML = renderInventoryPage()+tornToolsGuide.contextLinks("inventory"); layoutInventoryTiles(view); return; }
+  if (route === "inventory") { view.innerHTML = renderInventoryPage()+tornToolsGuide.contextLinks("inventory"); tornInventoryPlanner.wire(view); layoutInventoryTiles(view); return; }
   if (route === "jobs") { view.innerHTML = tornJobsGuide.render(); tornJobsGuide.wire(view); return; }
   if (route === "attacking") {view.innerHTML=tornAttackingGuide.render()+tornToolsGuide.contextLinks("attacking");tornAttackingGuide.wire(view);return;}
   if (route === "tools") { view.innerHTML = tornToolsGuide.render(); tornToolsGuide.wire(view); return; }
