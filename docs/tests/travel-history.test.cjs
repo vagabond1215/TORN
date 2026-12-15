@@ -19,8 +19,9 @@ t+=M;s=feed(s,t,100);const arrival=H.arrivalEvidence(s,29,t+M,t);a.equal(arrival
 a.equal(H.nextRestock(s,t+10*M).status,"learning");a.equal(H.reduce(s,{...obs(t+M,0),active:false},t+M).quality.stale,1);
 const old=s,far=Date.UTC(2030,0,1);s=feed(s,far,0);a.equal(Object.keys(s.months).length,1);a.equal(s.cycles.length,32);a.equal(Object.keys(old.months).length,1);
 let cross=H.create(market),end=Date.UTC(2026,7,31,23,59);cross=feed(cross,end,50);cross=feed(cross,end+2*M,0);a.equal(cross.months["2026-08"].coverageMs,M);a.equal(cross.months["2026-09"].coverageMs,M);
-console.log("Compact travel history, uncertainty bounds, retention and uncalibrated forecast evidence passed.");
 
+
+ s=old; // Restore the active cycle before the retention time jump.
  // All model-supported capacities, including formerly unsupported quantities.
  a.equal(H.slots.length,99);
  for(let q=1;q<=99;q++){a.equal(H.slots[q-1],q);a.equal(Object.hasOwn(s.cycles.at(-1).thresholds,"qty:"+q),true);}
@@ -35,3 +36,5 @@ console.log("Compact travel history, uncertainty bounds, retention and uncalibra
  mixed=feed(mixed,t+5*M,100,"yata");
  a.equal(H.arrivalEvidence(mixed,29,t+6*M,t+5*M).status,"learning");
  a.equal(H.nextRestock(feed(mixed,t+6*M,0,"yata"),t+6*M).status,"learning");
+
+console.log("Compact travel history, capacity coverage, source isolation and retention checks passed.");
