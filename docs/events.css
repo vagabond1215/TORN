@@ -125,3 +125,48 @@
 @media(max-width:1000px){.ct-task-grid.ct-games{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:640px){.ct-task-grid.ct-gifts,.ct-task-grid.ct-games,.ct-daily-progress{grid-template-columns:repeat(2,minmax(0,1fr))}.ct-task{flex-wrap:wrap}.ct-task-coordinate{margin-left:auto}.ct-task-copy strong{font-size:.83rem}}
 @media(max-width:380px){.ct-task-grid.ct-gifts,.ct-task-grid.ct-games{grid-template-columns:1fr}}
+
+/* Seasonal hierarchy and public Torn artwork, scoped to Christmas Town. */
+.event-workspace{--ct-gold:#f1c675;--ct-blue:#95d1f5;--ct-red:#f0a29b;--ct-violet:#c9b7f0}
+:root[data-theme="light"] .event-workspace{--ct-gold:#805200;--ct-blue:#075e91;--ct-red:#a52d27;--ct-violet:#604098}
+.ct-beginner-guide{color:var(--muted)}
+.ct-beginner-guide strong,.ct-beginner-guide b{color:var(--text)}
+.ct-beginner-guide .event-guide-opening strong[data-event-guide-countdown]{color:var(--accent-strong)}
+.ct-beginner-guide .event-guide-step h3{display:flex;align-items:center;gap:.55rem;color:var(--accent-strong)}
+.ct-step-number{display:inline-flex;align-items:center;justify-content:center;width:1.6rem;height:1.6rem;border:1px solid currentColor;border-radius:50%;font-size:.84rem;flex:none}
+.ct-beginner-guide [data-ct-step="2"] h3{color:var(--ct-gold)}
+.ct-beginner-guide [data-ct-step="3"] h3{color:var(--ct-blue)}
+.ct-beginner-guide [data-ct-step="5"] h3{color:var(--ct-violet)}
+.ct-currency{border:1px solid var(--border);border-radius:5px;padding:.65rem!important;background:var(--surface)}
+.ct-currency h4{display:flex;align-items:center;gap:.5rem}
+.ct-bucks h4,.ct-speed-card span{color:var(--ct-gold)}
+.ct-coupons h4{color:var(--ct-blue)}
+.ct-art{display:inline-block;object-fit:contain;flex:none;vertical-align:middle;width:44px;height:44px}
+.ct-currency .ct-art{width:32px;height:32px}
+.ct-speed-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(70px,1fr));gap:.25rem;margin:.6rem 0}
+.ct-speed-card{display:grid;justify-items:center;text-align:center;gap:.12rem;background:var(--raised);border-radius:4px;padding:.35rem .2rem;font-size:.75rem}
+.ct-speed-card .ct-art{width:38px;height:38px}
+.ct-speed-card strong{font-size:.76rem}
+.ct-key-strip,.ct-globe-intro{display:flex;flex-wrap:wrap;align-items:center;gap:.35rem .8rem}
+.ct-key-strip>span{display:flex;align-items:center;gap:.25rem;text-transform:capitalize;font-size:.85rem}
+.ct-key-strip .ct-art,.ct-globe-intro .ct-art{width:36px;height:36px}
+.ct-globe-intro strong{color:var(--ct-violet)}
+.ct-beginner-guide .ct-warning{border-left:3px solid var(--ct-red);padding:.35rem .65rem;background:var(--surface);color:var(--text)}
+.ct-warning strong{color:var(--ct-red)}
+.ct-task .ct-art{width:28px;height:28px}
+.ct-ornament-grid .ct-art{width:36px;height:36px}
+.ct-beginner-guide a{color:var(--ct-blue);text-decoration:underline;text-underline-offset:2px}
+.ct-beginner-guide .event-guide-enter{color:var(--accent-strong);text-decoration:none}
+@media(max-width:680px){.ct-task .ct-art{width:24px;height:24px}.ct-task{gap:.35rem}.ct-currency-priorities{grid-template-columns:1fr}}
+
+/* Secondary page strip is docked directly below the event selector. */
+#topic-view > .activity-workspace > .event-page-bar{display:flex;align-items:stretch;gap:0;margin:0;min-width:0;overflow-x:auto;background:var(--surface);border:1px solid var(--border);border-top:0;scrollbar-width:thin}
+#topic-view .event-page-bar>button{flex:0 0 auto;min-height:30px;padding:.32rem .9rem;margin:0;border:0;border-right:1px solid var(--border);border-bottom:2px solid transparent;border-radius:0;background:transparent;color:var(--muted);font:inherit;font-size:.83rem;font-weight:600;white-space:nowrap;cursor:pointer}
+#topic-view .event-page-bar>button[aria-selected="true"]{color:var(--accent-strong);border-bottom-color:var(--accent);background:var(--raised)}
+#topic-view .event-page-bar>button:hover{color:var(--text);background:var(--raised)}
+#topic-view .event-page-bar>button:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}
+#topic-view .event-paged{padding-top:.4rem}
+.event-page-panel{min-width:0}
+.event-page-panel[hidden],img.ct-art[hidden]{display:none!important}
+.event-page-panel>.ct-beginner-guide{padding:.2rem .55rem}
+@media(max-width:640px){#topic-view .event-page-bar>button{padding:.3rem .65rem}}
