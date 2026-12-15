@@ -103,11 +103,11 @@ const tornGuideApi=(()=>{
     honors:24*hrs,medals:24*hrs,honorCatalog:30*days,medalCatalog:30*days,gymCatalog:90*days, meritCatalog:30*days, stockCatalog:15*mins, educationCatalog:7*days, itemCatalog:15*mins, pointsCatalog:15*mins
   };
   const ROUTES={
-    home:["profile","icons","perks","gymCatalog","pointsCatalog","honors","medals","organizedcrime","skills","itemCatalog","bars","cooldowns","refills","money","networth","battlestats","workstats","gym","job","property","education","educationCatalog","virus","merits","meritCatalog","stocks","stockCatalog","missions","factionWars","travel","races"],
+    home:["profile","icons","perks","gymCatalog","pointsCatalog","honors","medals","organizedcrime","skills","itemCatalog","bars","cooldowns","refills","money","networth","battlestats","workstats","gym","job","property","education","educationCatalog","virus","merits","meritCatalog","stocks","stockCatalog","missions","factionWars","travel","races","calendarCatalog","calendar"],
     trainingProgress:["bars","cooldowns","battlestats","refills"],
     energy:["bars","cooldowns","refills","battlestats","gym","perks","icons","money","factionWars","profile","travel","itemCatalog","pointsCatalog","gymCatalog","education"],
     calendar:["bars","cooldowns","refills","battlestats","gym","perks","icons","money","factionWars","profile","travel","education","organizedcrime","virus","rehabStats","factionChain","races","calendarCatalog","calendar","itemCatalog","pointsCatalog","gymCatalog"],
-    actions:["bars","cooldowns","refills","battlestats","gym","perks","icons","money","factionWars","profile","travel","education","job","virus","organizedcrime","rehabStats","factionChain","races","itemCatalog","pointsCatalog","gymCatalog"],
+    actions:["bars","cooldowns","refills","battlestats","gym","perks","icons","money","factionWars","profile","travel","education","job","virus","organizedcrime","rehabStats","factionChain","races","itemCatalog","pointsCatalog","gymCatalog","calendarCatalog","calendar"],
     warProgress:["factionWars","factionChain","warAttacks","bars","cooldowns","icons"],
     warPreparation:["bars","cooldowns","icons","factionWars"],
     rehabProgress:["profile","icons","rehabStats","travel"],
@@ -125,7 +125,7 @@ const tornGuideApi=(()=>{
     stocks:["stocks","stockCatalog","itemCatalog"],
     education:["education","educationCatalog","merits","meritCatalog","stocks","stockCatalog","perks"],
     inventory:["itemCatalog"],
-    events:[], eventPlanner:["calendarCatalog","calendar","cooldowns"], eventResources:["bars","cooldowns","refills","factionWars"], log:[], racing:["skills"], raceHistory:[], faction:[], "faction-management":[], attacking:["bars","battlestats","perks","equipment"], attackHistory:[], war:["factionRankedWars","factionWars"], tools:[]
+    events:["calendarCatalog","calendar"], eventPlanner:["calendarCatalog","calendar","cooldowns"], eventResources:["bars","cooldowns","refills","factionWars"], log:[], racing:["skills"], raceHistory:[], faction:[], "faction-management":[], attacking:["bars","battlestats","perks","equipment"], attackHistory:[], war:["factionRankedWars","factionWars"], tools:[]
   };
   const state={identity:null,data:{},inventory:{},errors:{},inventoryErrors:{},
     fetchedAt:{},failedAt:{},cachedSources:{},sourceMeta:{},updated:null,loading:false,cached:false,
