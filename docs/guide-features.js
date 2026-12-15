@@ -1184,7 +1184,7 @@ const tornGuideApi=(()=>{
   // Reuse foreground coordinator; optional racing reads only on live tabs.
   let racingSession=null;
   const racingTab=()=>typeof tornRacingGuide!=="undefined"?tornRacingGuide.currentTab():"overview";
-  const racingDemand=route=>["racing","raceHistory"].includes(route)&&routeName()==="racing"&&["overview","garage","history"].includes(racingTab())&&(typeof document==="undefined"||document.visibilityState==="visible");
+  const racingDemand=route=>["racing","raceHistory"].includes(route)&&routeName()==="racing"&&["overview","garage","tracks","history"].includes(racingTab())&&(typeof document==="undefined"||document.visibilityState==="visible");
   function racingContext(){
     const owner=state.identity?.id;
     if(!secret||!Number.isSafeInteger(owner)||owner<=0||typeof tornRacingModel==="undefined"){racingSession=null;return null;}
@@ -1192,7 +1192,7 @@ const tornGuideApi=(()=>{
     return racingSession;
   }
   function racingView(){const s=racingContext();return s?{record:s.record,hydrated:s.hydrated,errors:s.errors,storageError:s.storageError}:null;}
-  const racingKinds=older=>older?["races"]:({overview:["races"],garage:["garage","upgrades"],history:["races","records","tracks"]}[racingTab()]??[]);
+  const racingKinds=older=>older?["races"]:({overview:["races"],garage:["garage","upgrades"],tracks:["garage","upgrades"],history:["races","records","tracks"]}[racingTab()]??[]);
   const raceAge={races:5*mins,garage:15*mins,records:6*hrs,upgrades:7*days,tracks:7*days};
   function racingDue(force=false,older=false){
     const s=racingContext();if(!s)return false;

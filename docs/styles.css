@@ -3399,3 +3399,6 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
 .rg-stat-grid div{min-width:0}.rg-stat-grid dt{color:var(--muted);font-size:.76rem}.rg-stat-grid dd{font-weight:600;margin:0;overflow-wrap:anywhere}
 .rg-upgrade-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:.5rem 1rem}
 .rg-upgrade-groups h4{margin:.2rem 0;font-size:.85rem;color:var(--muted)}.rg-upgrade-groups ul{margin:.2rem 0;padding-inline-start:1.1rem;font-size:.85rem}
+
+/* Racing progression and evidence-linked track comparison. */
+.rg-plan-class{display:inline-block;min-width:1.7em;color:var(--accent-strong);font-weight:750}.rg-plan-list details p{margin:.45rem 0 .15rem;font-size:.87rem}.rg-setup-match{min-width:145px}.rg-setup-match summary{cursor:pointer;font-size:.82rem;overflow-wrap:anywhere}.rg-setup-match ul{padding-inline-start:1rem;margin:.3rem 0 .6rem;font-size:.77rem}.rg-part-confirmed{font-weight:700;color:var(--accent-strong)}.rg-part-unverified,.rg-part-not-listed{color:var(--muted)}.rg-setup-status{margin:.4rem 0}.rg-track-table{min-width:900px}.rg-track-table td:nth-child(5){min-width:155px}.rg-search{min-width:min(100%,200px)}

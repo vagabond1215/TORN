@@ -31,4 +31,20 @@ out=tab("tracks");assert.ok(out.includes("all 16 tracks"));assert.ok(out.include
 out=tab("tracks",{surface:"Dirt",search:"Mudpit"});assert.ok(out.includes("Mudpit")&&!out.includes("<th>Uptown"));
 out=tab("history");assert.ok(out.includes("Observed race history"));assert.ok(out.includes("34,000"));assert.ok(out.includes("Personal lap records"));assert.ok(out.includes("Car"));
 api.isConnected=()=>false;out=tab("overview");assert.ok(!out.includes(">1.5<"));out=tab("tracks");assert.ok(out.includes("all 16 tracks"));assert.ok(!out.includes("Your racing garage"));
+// Setup evidence: exact model names, recognized aliases, no removed cars or unknown-ID guesses.
+const built={id:20,name:"Edomondo NSX",nickname:"Road",removed:false,parts:[1,2,3,4,5]};
+const setupRecord={garage:{rows:[built,{...built,id:21,removed:true},{...built,id:22,name:"Different",nickname:"Edomondo NSX"}]},upgrades:{rows:[{id:1,name:"Track Tires"},{id:2,name:"Paddle Shift Gearbox (Short Ratio)"},{id:3,name:"Adjustable Coilover Suspension"},{id:4,name:"Stage Three Turbo Kit"},{id:5,name:"Stage Three Remap"},{id:6,name:"Rally Tires"}]}};
+let match=M.setupCandidates(setupRecord,"Edomondo NSX","TS3");assert.equal(match.cars.length,1);assert.equal(match.cars[0].confirmed,5);assert.equal(M.setupCandidates(setupRecord,"Edomondo NSX","DS3").cars[0].checks[0].state,"not-listed");assert.equal(M.setupCandidates(null,"Edomondo NSX","TS3").observed,false);
+match=M.setupCandidates({...setupRecord,upgrades:null},"Edomondo NSX","TS3");assert.equal(match.cars[0].checks[0].state,"unverified");
+match=M.setupCandidates({...setupRecord,garage:{rows:[{...built,parts:[999]}]}},"Edomondo NSX","TS3");assert.equal(match.cars[0].checks[0].state,"unverified");
+assert.equal(M.setupCandidates(setupRecord,"Missing","TS3").cars.length,0);
+const observed={track:1,status:"finished",result:{car:"Car",position:1,crashed:false,bestLap:24},skillGain:0.1};
+const perf=M.performance([observed,{...observed,result:{car:"Car",position:1,crashed:null,bestLap:1},skillGain:null},{...observed,result:{car:"Car",crashed:true,bestLap:2},skillGain:0},{...observed,status:"open"}])[0];
+assert.equal(perf.finishes,3);assert.equal(perf.known,2);assert.equal(perf.wins,1);assert.equal(perf.crashes,1);assert.equal(perf.bestLap,24);assert.equal(perf.skillKnown,2);
+assert.equal(M.pointScenario(100,20).classFromEntered,"C");assert.equal(M.pointScenario(100,20).toNext,150);assert.equal(M.pointScenario(100,20).buildShortfall,246);assert.equal(M.pointScenario(null,0),null);assert.equal(M.pointScenario(475,300).next,null);assert.equal(M.pointScenario(475,300).buildShortfall,0);
+api.isConnected=()=>true;record.garage=setupRecord.garage;record.upgrades=setupRecord.upgrades;
+out=tab("tracks",{search:"Commerce"});assert.ok(out.includes("5/5 key parts confirmed"));assert.ok(out.includes("Confirmed"));assert.ok(out.includes('aria-pressed="true"'));assert.ok(!out.includes("<th>Uptown"));
+out=tab("progression",{earnedPoints:"100",availablePoints:"20"});assert.ok(out.includes("Class from entered total"));assert.ok(out.includes("B · 150 points"));assert.ok(out.includes("246"));
+out=tab("history",{historyQuery:"Car"});assert.ok(out.includes("Track and car performance"));assert.ok(out.includes("Known outcomes"));
+out=tab("history",{historyQuery:"no match"});assert.ok(out.includes("No matching finished race observations"));
 console.log("Racing archive, ownership, lifecycle, pagination and workspace passed.");
