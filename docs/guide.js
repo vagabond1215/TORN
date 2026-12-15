@@ -330,6 +330,7 @@ function renderRoute() {
   const hash = location.hash.slice(1);
   if(factionNavVisible!==!!tornGuideApi.factionAccess().snapshot)renderDirectory();
   const route = hash === "quickstart" ? "checklist" : hash === "dashboard" ? "home" : (Object.hasOwn(topics, hash) || hash === "profile" ? hash : "home");
+  if(lastRoute!==route)tornEventsGuide.routeChanged(route);
   logHost.beforeRoute(route);
   const isTopic = Object.hasOwn(topics, route);
   const navRoute = isTopic ? route : "home";
