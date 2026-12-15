@@ -5,8 +5,8 @@ const b=T.evaluate("420",v,s,4000,w,ctx,cfg,now);a.equal(b.kind,"buy");a.equal(b
 a.equal(T.evaluate("420",v,s,6000,w,ctx,cfg,now),null);
 a.equal(T.evaluate("420",v,{...s,fresh:false},4000,w,ctx,cfg,now),null);
 a.equal(T.evaluate("420",v,s,4000,null,ctx,cfg,now),null);
-a.equal(T.evaluate("420",v,s,4000,w,{...ctx,wallet:50000},cfg,now),null);
-a.equal(T.evaluate("420",v,s,4000,w,{...ctx,trainingReserve:null},cfg,now),null);
+a.equal(T.evaluate("420",v,s,4000,w,{...ctx,wallet:50000},cfg,now).funding.shortfall,100000);
+a.equal(T.evaluate("420",v,s,4000,w,{...ctx,trainingReserve:null},cfg,now).funding.reserveUnverified,true);
 a.equal(T.evaluate("420",v,s,4000,{start:now+10*D},ctx,cfg,now),null);
 const sale=T.evaluate("420",v,{...s,count:40},12000,{start:now+10*D},ctx,cfg,now);
 a.equal(sale.kind,"sell");a.equal(sale.qty,30);a.equal(sale.estimatedProfit,222000);
@@ -28,3 +28,8 @@ a.equal(T.protectedReserve("420",v,late,{},P,state,info,now),10);
 a.equal(T.protectedReserve("420",v,late,{eventPlans:{"420:2027":{targets:{cannabis:35}}}},P,state,()=>({at:now,coverage:"partial"}),now),null);
 const beer={...v,item:"Bottle of Beer",reserve:10},drinks={inventory:{Alcohol:[{name:"Bottle of Beer",amount:40},{name:"Glass of Beer",amount:15}]}};
 a.equal(T.protectedReserve("beer",beer,late,{eventPlans:{"beer:2027":{targets:{beer:50}}}},P,drinks,info,now),35);
+
+a.equal(T.evaluate("420",v,s,4000,w,{...ctx,wallet:null},cfg,now).funding.shortfall,null);
+a.equal(T.evaluate("420",{...v,budget:0},s,4000,w,{...ctx,wallet:0},cfg,now).qty,28);
+a.equal(T.evaluate("420",v,s,4000,w,{...ctx,wallet:0},cfg,now).qty,25);
+a.equal(T.evaluate("420",{...v,budget:3999},s,4000,w,ctx,cfg,now),null);

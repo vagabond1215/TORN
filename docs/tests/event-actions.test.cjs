@@ -10,7 +10,7 @@ a.equal(E.trip(cards,E.norm(p.eventActionSettings),{...context,canTravel:false},
 a.equal(E.trip(cards,E.norm(p.eventActionSettings),{...context,deadline:now+1000},routes,now),null);
 a.equal(E.trip(cards,E.norm({...p.eventActionSettings,priority:"growth"}),{...context,energyRoomMs:1000},routes,now),null);
 a.equal(E.trip(cards,E.norm({...p.eventActionSettings,priority:"growth"}),{...context,energyRoomMs:null},routes,now),null);
-a.equal(E.trip(cards,E.norm(p.eventActionSettings),{...context,wallet:900},routes,now),null);
+a.equal(E.trip(cards,E.norm(p.eventActionSettings),{...context,wallet:900},routes,now).funding.shortfall,9500);
 a.equal(E.trip(cards,E.norm({...p.eventActionSettings,capacity:0}),context,routes,now),null);
 a.equal(E.stockCards(w,{},p,state,()=>({at:now,coverage:"partial"}),P,M,now)[0].items[0].held,null);
 const cannabis={id:"420",start:now+86400000,end:now+2*86400000,exact:true};
@@ -36,10 +36,16 @@ const full=E.trip(shortCards,cfg,context,routes,now);
 a.equal(full.quantity,10);a.equal(full.required,2);a.equal(full.surplus,8);a.equal(full.cash,9500);
 a.equal(E.trip(shortCards,{...cfg,budget:9499},context,routes,now),null);
 a.equal(E.trip(shortCards,{...cfg,budget:9500},context,routes,now).quantity,10);
-a.equal(E.trip(shortCards,cfg,{...context,wallet:10499},routes,now),null);
+a.equal(E.trip(shortCards,cfg,{...context,wallet:10499},routes,now).funding.shortfall,1);
 a.equal(E.trip(shortCards,cfg,{...context,wallet:10500},routes,now).quantity,10);
 a.equal(E.trip(shortCards,{...cfg,capacity:30},context,routes,now),null);
 const other=[{complete:true,items:[{name:"Dahlia",need:2},{name:"Crocus",need:10}]}],rr=[...routes,{destination:"Canada",duration:5400000,standardFare:9000}];
 a.equal(E.trip(other,{...cfg,budget:20000},{...context,wallet:30000},rr,now).name,"Crocus");
 a.equal(E.trip([{complete:true,items:[{name:"Dahlia",need:0}]}],cfg,context,routes,now),null);
 console.log("Full loads: surplus, exact budget/reserve boundary, event-progress ranking and no partial trips passed.");
+
+a.equal(E.trip(shortCards,cfg,{...context,wallet:null},routes,now).funding.shortfall,null);
+a.equal(E.trip(shortCards,{...cfg,budget:0},{...context,wallet:0},routes,now).quantity,10);
+a.equal(E.trip(shortCards,cfg,{...context,wallet:0},routes,now).funding.shortfall,9500);
+a.equal(E.trip(shortCards,cfg,context,[{...routes[0],minutes:25}],now).arrivalAt,now+25*60000);
+a.equal(E.trip(shortCards,cfg,context,routes,now).arrivalAt,null);
