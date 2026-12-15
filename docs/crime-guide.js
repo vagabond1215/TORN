@@ -476,9 +476,25 @@ const tornCrimeGuide = (() => {
     if(!groups)return "";
     return '<li class="rec-crime-options"><div><strong>Available activities &amp; reference options</strong><small>Static in-game reference; check live availability and requirements. Unique examples are not a complete collected-reward list.</small>'+groups.map(([heading,rows])=>'<details class="rec-crime-option-group" data-collapse-key="crime-reference-option:'+esc(heading)+'" open><summary><strong>'+esc(heading)+'</strong></summary><ul>'+rows.map(([label,meta,detail])=>'<li class="rec-crime-option"><div class="rec-crime-option-head"><strong>'+esc(label)+'</strong><small>'+esc(meta)+'</small></div>'+(detail?'<div class="rec-crime-option-reward">'+esc(detail)+'</div>':"")+'</li>').join("")+'</ul></details>').join("")+'</div></li>';
   }
+  const crimeRiskRank={"Starter":0,"Low":0,"Low–Medium":1,"Medium":1,"Variable":1,"Medium–High":2,"High":2};
+  function crimeFocus(prefs={},interests=[]){
+    const selected=new Set(interests),priority=prefs.priority??"growth",jail=["low","medium","high"].includes(prefs.jailRisk)?prefs.jailRisk:"low";
+    const goal=priority==="completion"?"completion":priority==="crime"?"progression":priority==="networth"?"economics":selected.has("OC")?"oc":selected.has("Merits")?"completion":selected.has("Crime")?"progression":"secondary";
+    return {goal,priority,jail,maxRisk:{low:0,medium:1,high:2}[jail],financialRisk:prefs.risk??"low",odRisk:prefs.odRisk??"medium",interested:priority==="crime"||priority==="completion"||selected.has("Crime")||selected.has("OC")};
+  }
+  function crimeScenario(v){
+    const parse=x=>typeof x==="string"&&/^\d+$/.test(x.trim())&&Number.isSafeInteger(Number(x))?Number(x):null;
+    const [attempts,nerve,cash,items,cost]=["attempts","nerve","cash","items","cost"].map(k=>parse(v?.[k]));
+    if([attempts,nerve,cash,items,cost].some(x=>x===null)||attempts<=0||nerve<=0||!Number.isSafeInteger(cash+items))return null;
+    return {attempts,nerve,cash,items,cost,netCash:cash-cost,valuedNet:cash+items-cost,cashPerNerve:(cash-cost)/nerve,valuePerNerve:(cash+items-cost)/nerve,nervePerAttempt:nerve/attempts};
+  }
+  function crimeOutcomeSummary(rows){
+    const clean=rows.filter(x=>!x.possibleOverlap),success=clean.filter(x=>x.kind.endsWith(":success")).length,fail=clean.filter(x=>x.kind.endsWith(":fail")).length,known=clean.filter(x=>Number.isSafeInteger(x.nerve)&&x.nerve>0);
+    return {success,fail,overlap:rows.length-clean.length,known:known.length,nerve:known.length?known.reduce((n,x)=>n+x.nerve,0):null,rate:success+fail?100*success/(success+fail):null,clean:clean.length};
+  }
   function crimeRecommendation(risk,completion,refreshIds){
     if(tornGuideApi.crimeVersion?.()===1)return '<li><div><strong>Crimes 1.0 detected</strong><small>Use the legacy crime report; Crimes 2.0 skill and unique recommendations do not apply.</small><a href="https://torn.report/crimes" target="_blank" rel="noopener noreferrer">Old Crimes report</a></div></li>';
-    const riskRank={"Starter":0,"Low":0,"Low–Medium":1,"Medium":1,"Variable":1,"Medium–High":2,"High":2};
+    const riskRank=crimeRiskRank;
     const maxRisk={low:0,medium:1,high:2}[risk]??0;
     const all=crimes.map(([name,r,detail],i)=>{const progress=crimeProgress(name),cs=skill(name)??(Number.isFinite(progress?.skill)?progress.skill:null),total=reference.find(x=>x[0]===name)?.[2]??0;return {name,r,detail,i,cs,rank:riskRank[r]??2,total,uniqueCount:Array.isArray(progress?.uniques)?new Set(progress.uniques.map(u=>u.id)).size:null};});
     const allowed=all.filter(x=>x.rank<=maxRisk);
@@ -489,7 +505,7 @@ const tornCrimeGuide = (() => {
       const uniqueText=x.total?x.uniqueCount==null?"Unique collection not loaded":x.uniqueCount+" / "+x.total+" Uniques Collected":"No documented unique outcomes";
       return '<li><div><strong>'+esc(x.name)+(x.cs===null?"":" "+number(x.cs))+'</strong>'+(x.cs===null?'<small>Skill unavailable</small>':"")+(x.name==="Pickpocketing"?"":'<p>'+esc(crimeAdvice[x.name]??x.detail)+'</p>')+'<small>'+esc(uniqueText)+'</small>'+(equipmentText?'<small>'+esc(equipmentText)+'</small>':"")+'</div></li>'+(x.name==="Pickpocketing"?pickpocketRows(x.cs,risk,incompleteUniquesOnly,x.uniqueCount!==null&&x.total>0&&x.uniqueCount>=x.total):crimeOptionRows(x.name,x.cs,risk,incompleteUniquesOnly,x.uniqueCount!==null&&x.total>0&&x.uniqueCount>=x.total));
     };
-    if(manual){refreshIds.push(crimeIds[manual.name]);return card(manual);}
+    if(manual){refreshIds.push(crimeIds[manual.name]);return (manual.rank>maxRisk?'<li><div><strong>Manual review exceeds selected Jail Risk</strong><small>Explicit override bypasses the qualitative difficulty filter; review in-game conditions.</small></div></li>':"")+card(manual);}
     if(recUniques){
       const scope=allowed.filter(x=>!recIncomplete||x.cs!==null&&x.cs<100);
       const unknownSkill=recIncomplete?allowed.filter(x=>x.total>0&&x.cs===null):[];
@@ -1881,8 +1897,8 @@ const tornCrimeGuide = (() => {
         if(fits.length||gap===null)candidates.push({id:"travel-review",category:"travel",title:needed>0?"Compare Xanax restock trip":"Compare merchandise travel routes",detail:window+" · "+routeText+" · "+training.settings.travel+" estimate incl. scheduling margin; verify stock, cash, race status, capacity and profit. Not a recommendation for a specific item.",link:"https://www.torn.com/travelagency.php",status:"review",requiresHome:true,interest:"Travel"});
       }
     }
-    if(home&&fresh("bars")&&interests.some(x=>["Crime","OC"].includes(x))&&Number(payload("bars","bars")?.nerve?.current)>0)
-      candidates.push({id:"crime-review",category:"crime",title:"Review available crimes",detail:"Use available Nerve without consuming reserved Energy.",link:"#crime",status:"review",requiresHome:true});
+    if(home&&fresh("bars")&&!training.activity.statusBlocked&&!training.recoveryHeld&&crimeFocus(prefs,interests).interested&&Number(payload("bars","bars")?.nerve?.current)>0)
+      candidates.push({id:"crime-review",category:"crime",title:"Review available crimes",detail:"Use available Nerve independently of reserved Energy; "+(war?.active||war?.phase==="active"?"protect war availability; review jail risk.":gap!==null?"review the "+Math.floor(gap/60000)+" min commitment window and jail risk.":"verify timing and jail risk.")+" No automatic action.",link:"#crime",status:"review",requiresHome:true});
     const hospital=hospitalAdvice(state,now);
     const money=payload("money","money"),bars=payload("bars","bars"),profile=payload("profile","profile"),energy=bars?.energy;
     const wallet=money?.wallet??money?.cash,energyCurrent=energy?.current,energyMax=energy?.maximum;
@@ -2415,7 +2431,7 @@ const tornCrimeGuide = (() => {
 
   const workspaceTabs=[["overview","Overview"],["progress","Progress"],["planning","Planning"],["reference","Reference"],["history","History"]];
   let workspacePrefs=null,historyPage=0,historyOwner=null,workspaceNotice="",workspaceBusy=false;
-  function workspace(){return workspacePrefs??=tornWorkspace.preference("crime",workspaceTabs,{tab:"overview",historyQuery:"",historyDate:"",historyOutcome:"all"});}
+  function workspace(){return workspacePrefs??=tornWorkspace.preference("crime",workspaceTabs,{tab:"overview",historyQuery:"",historyDate:"",historyOutcome:"all",scenario:{attempts:"",nerve:"",cash:"",items:"",cost:""}});}
   function currentTab(){return workspace().get().tab;}
   const show=v=>v===null||v===undefined?"—":number(v);
   const crimePanel=(title,body)=>tornWorkspace.panel(title,body);
@@ -2425,6 +2441,23 @@ const tornCrimeGuide = (() => {
       const p=crimeProgress(name),cs=skill(name)??(Number.isFinite(p?.skill)?p.skill:null),ref=reference.find(x=>x[0]===name),total=ref?.[2]??null;
       return {name,risk,tip,cs,total,uniques:Array.isArray(p?.uniques)?new Set(p.uniques.map(u=>u.id).filter(id=>id!=null)).size:null,loaded:!!p,ref};
     });
+  }
+  function focusMarkup(rows){
+    const prefs=typeof tornRoadmap!=="undefined"?tornRoadmap.preferences():{},interests=typeof tornRoadmap!=="undefined"?tornRoadmap.selectedStyles():[],c=crimeFocus(prefs,interests);
+    const eligible=rows.filter(x=>crimeRiskRank[x.risk]<=c.maxRisk),known=eligible.filter(x=>x.cs!==null),unfinished=known.filter(x=>x.cs<100);
+    const goals={completion:"Skill milestones and documented uniques",progression:"Reliable CE / CS progression",economics:"Compare cash and item value per Nerve",oc:"Support organized crime readiness and CE progression",secondary:"Use Nerve as a secondary activity"};
+    const s=tornGuideApi.state,now=Date.now(),b=s.data.bars?.bars?.nerve,at=s.fetchedAt?.bars,barFresh=tornGuideApi.isConnected()&&Number.isFinite(at)&&at>0&&at<=now&&now-at<300000&&!s.errors?.bars&&!s.cachedSources?.bars;
+    const limits=typeof tornActivityScheduler!=="undefined"&&typeof tornTrainSequence!=="undefined"?activityLimits(now):null;
+    const war=limits?.war,protectedWar=war?.active||["active","stacking"].includes(war?.phase),blocked=limits?.statusBlocked||limits?.away;
+    const timing=blocked?"Account status or location restricts action; review only.":protectedWar?"War commitment: protect availability and Energy; review jail risk.":!limits?"Commitment status unavailable; check Calendar.":limits.blocked?"Protected activity or uncertain timing; review Calendar before acting.":"Check next commitments and in-game availability before attempting a crime.";
+    const stat=(l,v)=>'<div><small>'+esc(l)+'</small><strong>'+esc(v)+'</strong></div>';
+    return '<div class="workspace-metrics">'+stat("Global priority",c.priority)+stat("Crime goal",goals[c.goal])+stat("Jail Risk",c.jail)+stat("Financial Risk / OD Risk",c.financialRisk+" / "+c.odRisk)+stat("Eligible reference categories",eligible.length+" / "+rows.length)+stat("Unfinished observed skills",unfinished.length)+stat("Nerve (recent observation)",barFresh&&Number.isSafeInteger(b?.current)&&Number.isSafeInteger(b?.maximum)?b.current+" / "+b.maximum:"—")+'</div><p class="fine-print">'+esc(c.interested?"Crime / OC interest or explicit focus is active.":"Crime remains optional; no dedicated focus or Crime/OC interest selected.")+' '+esc(timing)+'</p><p>Within the selected qualitative Jail Risk range: '+esc(eligible.map(x=>x.name).join(", ")||"None")+'.</p><p class="fine-print">Category risk is a reference filter, not a predicted success or jail chance. Financial Risk informs review of costs and item value, OD Risk is handled by existing consumable safeguards. Crime uses Nerve rather than reserved Energy; travel, war, training, rehab, racing and OC deadlines still affect availability. Check live requirements, skill and inventory.</p><p><a href="#home">Edit shared interests, priority and risk</a> · <a href="#calendar">Activity calendar</a> · <a href="#war">War</a> · <a href="#racing">Racing</a> · <a href="#money">Financial planning</a> · <a href="#education">Education</a> · <a href="#jobs">Jobs</a></p>';
+  }
+  function scenarioMarkup(){
+    const defaults={attempts:"",nerve:"",cash:"",items:"",cost:""},v=workspace().get().scenario??defaults,r=crimeScenario(v);
+    const labels=[["attempts","All attempts (incl. failures)"],["nerve","Total Nerve spent"],["cash","Cash received ($)"],["items","Estimated item value ($)"],["cost","All known input costs ($)"]];
+    const format=n=>Number.isFinite(n)?n.toLocaleString("en-US",{maximumFractionDigits:2}):"—",cash=n=>n==null?"—":(n<0?"−$":"$")+format(Math.abs(n));
+    return '<p class="fine-print">Manual batch scenario only. Enter totals for the same batch, including failures, all costs and explicit zero amounts. Item values are not cash receipts. Not a Log-derived profitability estimate or expected return.</p><form data-crime-scenario class="money-budget"><div class="money-budget-inputs">'+labels.map(([k,l])=>'<label>'+esc(l)+'<input name="'+k+'" type="number" min="'+(["attempts","nerve"].includes(k)?1:0)+'" step="1" max="9007199254740991" required value="'+esc(typeof v[k]==="string"?v[k]:"")+'"></label>').join("")+'</div><button type="submit">Save scenario</button></form><div class="workspace-metrics">'+[["Net cash",cash(r?.netCash)],["Net cash + item valuation",cash(r?.valuedNet)],["Net cash / Nerve",cash(r?.cashPerNerve)],["Net value / Nerve",cash(r?.valuePerNerve)],["Nerve / attempt",format(r?.nervePerAttempt)]].map(([k,v])=>'<div><small>'+esc(k)+'</small><strong>'+esc(v)+'</strong></div>').join("")+'</div><p class="fine-print">Do not count unsold items as available cash. Hidden CE, critical-failure losses and future availability are not monetized.</p>';
   }
   function progressMarkup(rows){
     const known=rows.filter(x=>x.cs!==null),done=known.filter(x=>x.cs>=100).length;
@@ -2437,9 +2470,9 @@ const tornCrimeGuide = (() => {
   function historyMarkup(){
     const p=workspace().get(),all=typeof tornLogGuide!=="undefined"?tornLogGuide.crimeEvents():[],q=String(p.historyQuery??"").toLowerCase(),day=String(p.historyDate??""),outcome=String(p.historyOutcome??"all");
     const rows=all.filter(x=>(!q||x.text.toLowerCase().includes(q))&&(!day||new Date(x.at).toISOString().slice(0,10)===day)&&(outcome==="all"||x.kind.endsWith(":"+outcome)));
-    const clean=rows.filter(x=>!x.possibleOverlap),known=clean.filter(x=>x.nerve!==null),success=clean.filter(x=>x.kind.endsWith(":success")).length,fail=clean.filter(x=>x.kind.endsWith(":fail")).length;
+    const stats=crimeOutcomeSummary(rows),{success,fail}=stats;
     const pages=Math.max(1,Math.ceil(rows.length/50));historyPage=Math.min(Math.max(0,historyPage),pages-1);
-    return '<div class="workspace-metrics">'+[["Recognized records",number(rows.length)],["Confirmed successes",number(success)],["Confirmed failures",number(fail)],["Known Nerve spent",known.length?number(known.reduce((n,x)=>n+x.nerve,0))+(known.length<clean.length?" + unknown":""):"—"]].map(([k,v])=>'<div><small>'+esc(k)+'</small><strong>'+esc(v)+'</strong></div>').join("")+'</div><p class="fine-print">Recognized subset of the shared Log archive, not lifetime totals. '+(rows.length-clean.length)+' possibly overlapping records excluded from summary. Cash, item costs and all critical failures are not consistently available; no net profit per Nerve is calculated.</p>'+(rows.length?'<div class="workspace-table-wrap"><table class="crime-table workspace-table"><thead><tr><th>TCT</th><th>Activity</th><th>Outcome</th><th>Nerve</th><th>Source</th></tr></thead><tbody>'+rows.slice(historyPage*50,(historyPage+1)*50).map(x=>'<tr><td data-label="TCT">'+esc(timeLabel(x.at))+'</td><td data-label="Activity">'+esc(x.text)+'</td><td data-label="Outcome">'+(x.kind.endsWith(":success")?"Success":"Failure")+'</td><td data-label="Nerve">'+show(x.nerve)+'</td><td data-label="Source">'+esc(x.source)+(x.possibleOverlap?" · Possible overlap":"")+'</td></tr>').join("")+'</tbody></table></div>':'<p>No recognized crime events in the currently available archive. <a href="#log">Open Log</a> to inspect and collect sources.</p>')+'<div class="attack-actions"><button type="button" data-crime-history-page="-1" '+(historyPage===0?"disabled":"")+'>Previous</button><span>Page '+(historyPage+1)+' / '+pages+'</span><button type="button" data-crime-history-page="1" '+(historyPage>=pages-1?"disabled":"")+'>Next</button></div>';
+    return '<div class="workspace-metrics">'+[["Recognized records",number(rows.length)],["Confirmed successes",number(success)],["Confirmed failures",number(fail)],["Known Nerve spent",stats.known?number(stats.nerve)+(stats.known<stats.clean?" + unknown":""):"—"],["Observed success share",outcome==="all"&&stats.rate!==null?stats.rate.toFixed(1)+"%":"—"],["Nerve coverage",stats.known+" / "+stats.clean]].map(([k,v])=>'<div><small>'+esc(k)+'</small><strong>'+esc(v)+'</strong></div>').join("")+'</div><p class="fine-print">Recognized subset of the shared Log archive, not lifetime totals. '+stats.overlap+' possibly overlapping records excluded from summary. Observed success share is among recognized outcomes only; hidden or unrecognized attempts can bias it. Outcome-filtered rates are suppressed. Cash, item costs and all critical failures are not consistently available; no net profit per Nerve is calculated.</p>'+(rows.length?'<div class="workspace-table-wrap"><table class="crime-table workspace-table"><thead><tr><th>TCT</th><th>Activity</th><th>Outcome</th><th>Nerve</th><th>Source</th></tr></thead><tbody>'+rows.slice(historyPage*50,(historyPage+1)*50).map(x=>'<tr><td data-label="TCT">'+esc(timeLabel(x.at))+'</td><td data-label="Activity">'+esc(x.text)+'</td><td data-label="Outcome">'+(x.kind.endsWith(":success")?"Success":"Failure")+'</td><td data-label="Nerve">'+show(x.nerve)+'</td><td data-label="Source">'+esc(x.source)+(x.possibleOverlap?" · Possible overlap":"")+'</td></tr>').join("")+'</tbody></table></div>':'<p>No recognized crime events in the currently available archive. <a href="#log">Open Log</a> to inspect and collect sources.</p>')+'<div class="attack-actions"><button type="button" data-crime-history-page="-1" '+(historyPage===0?"disabled":"")+'>Previous</button><span>Page '+(historyPage+1)+' / '+pages+'</span><button type="button" data-crime-history-page="1" '+(historyPage>=pages-1?"disabled":"")+'>Next</button></div>';
   }
   function historyPanel(){
     const p=workspace().get();
@@ -2462,6 +2495,7 @@ const tornCrimeGuide = (() => {
     });
     const change=e=>{if(location.hash!=="#crime")return;const k=e.target.dataset.crimeHistory;if(!["historyQuery","historyDate","historyOutcome"].includes(k))return;workspace().patch({[k]:String(e.target.value).slice(0,120)});historyPage=0;paintHistory();};
     view.addEventListener("input",change);view.addEventListener("change",change);
+    view.addEventListener("submit",e=>{if(location.hash!=="#crime"||!e.target.matches("[data-crime-scenario]"))return;e.preventDefault();const d=new FormData(e.target),v=Object.fromEntries(["attempts","nerve","cash","items","cost"].map(k=>[k,String(d.get(k)??"")]));if(!crimeScenario(v)){workspaceNotice="Enter complete valid scenario totals.";draw();return;}workspaceNotice=workspace().patch({scenario:v})?"Manual scenario saved.":"Browser storage unavailable.";draw();});
   }
 
   function render(){
@@ -2474,6 +2508,7 @@ const tornCrimeGuide = (() => {
     if(tab==="progress")out+=crimePanel("Crime skill and unique progression",progressMarkup(rows));
     if(tab==="history")out+=historyPanel();
     if(tab==="overview"){
+    out+=crimePanel("Crime focus and commitments",focusMarkup(rows));
     out+='<section class="panel"><div class="panel-heading"><h2>How crimes and nerve work</h2></div><div class="panel-content">';
     if(nerve)out+='<p class="crime-nerve">Your nerve right now: <strong>'+esc(number(nerve.current))+' / '+esc(number(nerve.maximum))+'</strong> <small>(total bar, including bonuses, not necessarily your NNB)</small></p>';
     out+='<p><strong>Crimes 2.0 is the current system.</strong> It launched in June 2023 and became the default for new players in January 2024. Many older Crimes 1.0 guides are obsolete for Crimes 2.0; existing legacy accounts may be an exception.</p>'+
@@ -2484,6 +2519,7 @@ const tornCrimeGuide = (() => {
     out+=crimePanel("Current progression",'<p>Skills observed: '+rows.filter(x=>x.cs!==null).length+' / '+rows.length+' · CS 100: '+rows.filter(x=>x.cs!==null&&x.cs>=100).length+'</p><p><button type="button" data-workspace-route="crime" data-workspace-tab="progress">Open progress</button> <a href="#home">Home recommendations</a> · <a href="#calendar">Activity calendar</a></p><p class="fine-print">Skill and unique observations are read-only; hidden crime experience is not estimated.</p>');
     }
     if(tab==="planning"){
+    out+=crimePanel("Crime focus and commitments",focusMarkup(rows))+crimePanel("Manual profitability scenario",scenarioMarkup());
     out+='<section class="panel"><div class="panel-heading"><h2>Recommended completion order</h2></div><div class="panel-content">'+
       '<p><strong>Safe completionist route:</strong> Search for Cash → Bootlegging → Graffiti → Shoplifting / Card Skimming → Pickpocketing / Hustling → Disposal / Burglary → Cracking → Forgery / Scamming / Arson.</p>'+
       '<p>Aim to approach <strong>CS 100</strong> in early crimes before taking on difficult targets; you can work on skimmers and time-gated Disposal jobs in parallel once safe. This is a <em>suggested</em> path, not a hard unlock order. If your goal is CE/NNB rather than every honor, a faster alternative is <strong>Graffiti → Hustling → Disposal → Cracking</strong>, once you have enough CE to avoid critical failures.</p>'+
@@ -2512,5 +2548,5 @@ const tornCrimeGuide = (() => {
     const value=document.querySelector(".crime-nerve strong");
     if(nerve&&value)value.textContent=number(nerve.current)+" / "+number(nerve.maximum);
   }
-  return {render,wireWorkspace,currentTab,planningInventoryCategories,paintHistory,renderCalendar,wireCalendar:wireActivity,liveOptimizationContext,trainingRecommendationContext,railForecastKey,railSchedule,recoveryPreview,crimes,syncNerve,recommendations,wireRecommendations,refreshRecommendations,tickGrowth};
+  return {render,wireWorkspace,currentTab,crimeFocus,crimeScenario,crimeOutcomeSummary,planningInventoryCategories,paintHistory,renderCalendar,wireCalendar:wireActivity,liveOptimizationContext,trainingRecommendationContext,railForecastKey,railSchedule,recoveryPreview,crimes,syncNerve,recommendations,wireRecommendations,refreshRecommendations,tickGrowth};
 })();
