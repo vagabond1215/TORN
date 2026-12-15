@@ -57,3 +57,7 @@ Implemented review prompts and ranked investment comparison modes, explicit budg
 
 ### Faction leadership and treasury segment (15DEC2026 TCT)
 Implemented Overview, readiness evidence counts, combined roster filters, current scope and existing ledger liquidity diagnostics. 112 adapted assertions passed; authenticated/native validation pending. Member status is not combat readiness; treasury values are observations and local planning only. Next War contributions and profitability.
+
+
+### War efficiency and profitability (15DEC2026 TCT)
+Observed faction efficiency and draft per-hit/usage/margin review implemented; 226 adapted assertions passed. Actual realized profit and milestone attribution remain unverified. Native acceptance pending. Dedicated main-site thread handoff created.

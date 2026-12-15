@@ -127,3 +127,6 @@ assert.equal(stealth.totals.opponent.attempts,2);
 assert.equal(stealth.members.length,0);
 assert.equal(stealth.totals.unknown.hits,2);
 assert.equal(stealth.totals.own.hits,0);
+
+const eff=M.efficiency({attempts:4,hits:3,respect:12,respectMissing:0});assert.equal(eff.hitRate,75);assert.equal(eff.energy,100);assert.equal(eff.respectPerAttempt,3);assert.equal(eff.respectPer100Energy,12);assert.equal(M.efficiency({attempts:1,hits:1,respect:0,respectMissing:1}).respectPerAttempt,null);assert.equal(M.efficiency({attempts:0,hits:0,respect:0,respectMissing:0}),null);assert.equal(M.efficiency({attempts:1,hits:2,respect:0,respectMissing:0}),null);assert.equal(M.efficiency({attempts:1,hits:1,respect:0,respectMissing:0},false),null);
+const review=M.contributionReview(recon,"opponent");assert.equal(review.overall.hits,3);assert.equal(review.overall.respectPerAttempt,null);assert.equal(review.unattributedAttempts,1);assert.equal(M.contributionReview({known:false},"own"),null);assert.equal(M.contributionReview(recon,"unknown"),null);

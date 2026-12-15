@@ -182,6 +182,19 @@ const tornWarIntelligence=(()=>{
   const sum=side=>known?totals[side].hits:null;
   return {own:sum("own"),opponent:sum("opponent"),members:list,coverage,unattributed,known,totals,cutoff};
  }
+ // Rates use observed attempts only, never official hit weights or roster headcount.
+ function efficiency(row,known=true){
+  if(!known||!Number.isSafeInteger(row?.attempts)||row.attempts<=0||!Number.isSafeInteger(row.hits)||row.hits<0||row.hits>row.attempts)return null;
+  const energy=row.attempts*25;if(!Number.isSafeInteger(energy))return null;
+  const respect=Number.isFinite(row.respect)&&row.respect>=0&&row.respectMissing===0?row.respect:null;
+  return {attempts:row.attempts,hits:row.hits,energy,hitRate:100*row.hits/row.attempts,respectPerAttempt:respect===null?null:respect/row.attempts,respectPer100Energy:respect===null?null:100*respect/energy};
+ }
+ function contributionReview(summary,side){
+  if(!summary?.known||!["own","opponent"].includes(side))return null;
+  const total=summary.totals?.[side],overall=efficiency(total),rows=(summary.members??[]).filter(r=>r.side===side&&r.attempts>0).map(r=>({...r,efficiency:efficiency(r)}));
+  const sum=rows.reduce((n,r)=>n+r.attempts,0);
+  return {overall,participants:rows.length,attributedAttempts:sum,unattributedAttempts:Number.isSafeInteger(total?.attempts)&&total.attempts>=sum?total.attempts-sum:null,rows};
+ }
  function parseJob(j,payload,at,historyModel){
   if(j.kind==="intelBasic")return basic(payload,j.target);
   if(j.kind==="intelMembers")return members(payload);
@@ -191,6 +204,6 @@ const tornWarIntelligence=(()=>{
   }
   throw Error("Unsupported intelligence job.");
  }
- return {inspect,discover,archiveRow,read,merge,select,history,lead,phase,roster,basic,members,availability,jobs,parseJob,liveEligible,liveWindows,liveCoverage,liveAttackSummary};
+ return {inspect,discover,archiveRow,read,merge,select,history,lead,phase,roster,basic,members,availability,jobs,parseJob,liveEligible,liveWindows,liveCoverage,liveAttackSummary,efficiency,contributionReview};
 })();
 if(typeof module!=="undefined")module.exports=tornWarIntelligence;
