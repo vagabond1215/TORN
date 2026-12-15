@@ -9,4 +9,34 @@
 
 .event-workspace .event-hero{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:.5rem}.event-workspace .event-hero p{margin:.35rem 0}.event-workspace .event-fold{border:1px solid var(--border,#68737b);border-radius:5px;margin:.5rem 0}.event-workspace .event-fold>summary{cursor:pointer;padding:.8rem;font-weight:700}.event-workspace .event-fold>div{padding:0 .5rem .5rem}.activity-workspace:has(.event-workspace) .faction-management-nav{flex-wrap:wrap}.event-workspace .event-fold .panel{margin:.35rem 0}
 
-.event-selector-bar{display:flex;align-items:center;gap:.6rem;flex-wrap:nowrap}.event-selector-bar>label{font-weight:700;white-space:nowrap}.event-selector-bar>select{flex:1;min-width:0;max-width:24rem;padding:.55rem .7rem;border:1px solid var(--border,#68737b);border-radius:4px;background:var(--surface,#30363a);color:inherit;font:inherit}.event-selector-bar .faction-management-actions{margin-left:auto}
+/* Match the shared docked navigation: flat, flush controls rather than a floating form. */
+#topic-view > .activity-workspace > .event-selector-bar.faction-management-titlebar{
+ display:flex;align-items:stretch;justify-content:flex-start;gap:0;padding:0;min-height:var(--guide-bar-height);flex-wrap:nowrap
+}
+.event-selector-bar .event-selector-control{
+ position:relative;flex:0 1 19rem;min-width:8rem;display:flex;align-items:stretch;background:var(--raised);
+ border-right:1px solid var(--border)
+}
+#topic-view .event-selector-bar #event-selector{
+ appearance:none;-webkit-appearance:none;display:block;width:100%;min-width:0;margin:0;box-sizing:border-box;
+ min-height:var(--guide-bar-height);height:auto;padding:.3rem 1.9rem .3rem .8rem;
+ border:0;border-radius:0;background:transparent;box-shadow:none;color:inherit;font:inherit;font-weight:700;cursor:pointer
+}
+.event-selector-bar #event-selector option{background:var(--surface);color:var(--text)}
+.event-selector-bar .event-selector-chevron{pointer-events:none;position:absolute;right:.75rem;top:50%;width:.45rem;height:.45rem;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:translateY(-70%) rotate(45deg)}
+#topic-view .event-selector-bar .event-go{
+ display:flex;align-items:center;justify-content:center;flex:0 0 auto;min-width:3.2rem;padding:0 .7rem;
+ border-right:1px solid var(--border);background:var(--raised);color:var(--accent-strong);font-weight:700;text-decoration:none
+}
+#topic-view .event-selector-bar :is(#event-selector,.event-go):hover{background:var(--surface)}
+#topic-view .event-selector-bar :is(#event-selector,.event-go):focus-visible{outline:2px solid var(--accent);outline-offset:-3px}
+.event-selector-bar .event-selector-timing{flex:1 1 auto;min-width:0;display:flex;flex-wrap:wrap;align-items:center;align-content:center;gap:.15rem .75rem;padding:.25rem .7rem;font-size:.83rem;line-height:1.25}
+.event-selector-bar .event-selector-timing strong{font-weight:600}
+.event-selector-bar [data-event-focus-countdown]{font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--muted)}
+#topic-view > .activity-workspace > .event-selector-bar > .faction-management-actions{align-items:center;padding:0 .15rem;flex:0 0 auto}
+@media(max-width:680px){
+ #topic-view > .activity-workspace > .event-selector-bar.faction-management-titlebar{flex-wrap:wrap}
+ .event-selector-bar .event-selector-control{flex:1 1 0;min-width:0}
+ .event-selector-bar .event-selector-timing{order:4;flex:1 0 100%;box-sizing:border-box;border-top:1px solid var(--border);padding:.35rem .7rem}
+ #topic-view > .activity-workspace > .event-selector-bar > .faction-management-actions{margin-left:0}
+}
