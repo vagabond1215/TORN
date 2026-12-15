@@ -20,7 +20,7 @@ const tornEventFocus=(()=>{
   return windows(tornActivityScheduler.externalEvents(now),tornEventCatalog,slot,now);
  }
  const short=n=>{const mins=Math.max(0,Math.ceil(n/60000));return Math.floor(mins/1440)+"d "+Math.floor(mins%1440/60)+"h "+mins%60+"m";};
- function countdown(w,now=Date.now()){if(!w)return "Date to be announced";if(now>=w.end)return "Ended";if(!w.exact)return now<w.start?"Opens "+new Date(w.start).toISOString().slice(0,10)+" · time pending":"Personal time pending";return now<w.start?"Starts in "+short(w.start-now):"Ends in "+short(w.end-now);}
+ function countdown(w,now=Date.now()){if(!w)return "Date to be announced";if(now>=w.end)return "Ended";if(!w.exact)return now<w.start?"Opens "+(typeof tornDateFormat!=="undefined"?tornDateFormat:require("./date-format.js")).day(w.start)+" · time pending":"Personal time pending";return now<w.start?"Starts in "+short(w.start-now):"Ends in "+short(w.end-now);}
  // Known active events take precedence; date-only windows remain provisional.
  function preferred(rows,now=Date.now()){
   const valid=(Array.isArray(rows)?rows:[]).filter(w=>w&&typeof w.id==="string"&&Number.isFinite(w.start)&&Number.isFinite(w.end)&&w.end>w.start&&w.end>now).sort((a,b)=>a.start-b.start||a.id.localeCompare(b.id));

@@ -56,7 +56,7 @@ const tornActivityScheduler=(()=>{
     return write("events",list);
   }
   const removeEvent=id=>write("events",events().filter(e=>e.id!==id));
-  const time=at=>new Date(at).toISOString().slice(0,16).replace("T"," ")+" TCT";
+  const time=at=>(typeof tornDateFormat!=="undefined"?tornDateFormat:require("./date-format.js")).utc(at,false,true);
   const shortTime=at=>new Date(at).toISOString().slice(11,16);
   function warWindow(war,warSettings,now=Date.now()){
     if(!war||!Number.isFinite(war.start)||war.start<=0||war.end>0&&war.end<=now||warSettings.mode==="off")return null;
@@ -305,7 +305,7 @@ const tornActivityScheduler=(()=>{
     for(const x of training)if(x.start>=now-60000&&(limit==null||x.start<limit))list.push(x);
     return list.sort((a,b)=>a.start-b.start||(a.kind==="training"&&b.kind==="training"&&Number.isInteger(a.sequence)&&Number.isInteger(b.sequence)?a.sequence-b.sequence:0));
   }
-  const dateLabel=at=>new Date(at).toISOString().slice(0,10);
+  const dateLabel=at=>(typeof tornDateFormat!=="undefined"?tornDateFormat:require("./date-format.js")).day(at);
   function renderAgenda(list){
     let day="";
     return '<div class="activity-agenda">'+list.map(e=>{
@@ -418,7 +418,7 @@ const tornActivityScheduler=(()=>{
     const nowX=position(window?.at??now);
     for(let at=Math.ceil(start/step)*step;at<end;at+=step){
       const major=at%D===0;
-      ticks.push('<span class="activity-time-tick'+(major?' is-day':'')+'" style="--x:'+pct((at-start)/(end-start)*width)+'" aria-hidden="true"><span>'+(major?'<b>'+esc(dateLabel(at).slice(5))+'</b>':"")+esc(shortTime(at))+'</span></span>');
+      ticks.push('<span class="activity-time-tick'+(major?' is-day':'')+'" style="--x:'+pct((at-start)/(end-start)*width)+'" aria-hidden="true"><span>'+(major?'<b>'+esc(dateLabel(at))+'</b>':"")+esc(shortTime(at))+'</span></span>');
     }
     let seq=0;const templates=[];
     const button=(events,body,cls,style)=>{
@@ -620,7 +620,7 @@ const tornActivityScheduler=(()=>{
       if(week)templates.push('<template data-activity-timeline-content="'+id+'">'+dayItemDetail(summary,at)+'</template>');
       const control=week?'<button type="button" class="activity-day-package" data-activity-timeline-item="'+id+'" aria-pressed="false" aria-label="'+esc(dateLabel(at)+" planned item value: "+(summary.total===null?"incomplete":itemMoney(summary.total)))+'">'+packageIcon+'</button>':"";
       const entries=list.filter(e=>e.start<at+D&&(e.end>e.start?e.end>at:e.start>=at)).slice(0,8);
-      return '<section><div class="activity-day-heading"><strong>'+dateLabel(at).slice(5)+'</strong>'+control+'</div>'+entries.map(e=>'<small class="activity-'+esc(e.kind)+'">'+esc(shortTime(Math.max(e.start,at))+" "+e.title)+'</small>').join("")+'</section>';
+      return '<section><div class="activity-day-heading"><strong>'+dateLabel(at)+'</strong>'+control+'</div>'+entries.map(e=>'<small class="activity-'+esc(e.kind)+'">'+esc(shortTime(Math.max(e.start,at))+" "+e.title)+'</small>').join("")+'</section>';
     }).join("");
     const grid='<div class="activity-grid">'+tiles+'</div>';
     return week?'<div class="activity-week" data-activity-timeline>'+grid+'<div class="activity-timeline-inspector activity-week-inspector" data-activity-timeline-inspector aria-live="polite"><small>Hover or select a package icon for the day’s projected item value.</small></div><div class="activity-timeline-tooltip" data-activity-timeline-tooltip hidden aria-hidden="true"></div>'+templates.join("")+'</div>':grid;
@@ -999,7 +999,7 @@ const tornActivityScheduler=(()=>{
       const step=H/4;
       for(let at=Math.ceil(now/step)*step;at<=layout.end;at+=step){
         const top=(at-now)/(layout.end-now)*100,kind=at%H===0?"hour":at%(H/2)===0?"half":"quarter";
-        const label=kind==="hour"&&top*canvasHeight/100>=12?'<span>'+esc(shortTime(at))+(at%D===0?'<small>'+esc(dateLabel(at).slice(5))+'</small>':"")+'</span>':"";
+        const label=kind==="hour"&&top*canvasHeight/100>=12?'<span>'+esc(shortTime(at))+(at%D===0?'<small>'+esc(dateLabel(at))+'</small>':"")+'</span>':"";
         ticks.push('<div class="rail-time-tick is-'+kind+'" data-tick-at="'+at+'" style="--top:'+top+'%">'+label+'</div>');
       }
       const ruler=side=>'<div class="rail-time-ruler is-'+side+'" aria-hidden="true">'+ticks.join("")+'<div class="rail-time-now">NOW</div></div>';

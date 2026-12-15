@@ -63,11 +63,9 @@ const tornGuidePreferences=(()=>{
     if(!Number.isFinite(value.getTime()))return "Unknown";
     try{
       const zone=current.timeZone;
-      const opts={dateStyle:"medium",timeStyle:"short"};
-      if(zone!=="local")opts.timeZone=zone;
-      return new Intl.DateTimeFormat(undefined,opts).format(value)+
+      return (typeof tornDateFormat!=="undefined"?tornDateFormat:require("./date-format.js")).zoned(value,zone)+
         (zone==="UTC"?" TCT":zone==="local"?"":" ("+zones.find(x=>x[0]===zone)?.[1]+")");
-    }catch{return value.toLocaleString();}
+    }catch{return (typeof tornDateFormat!=="undefined"?tornDateFormat:require("./date-format.js")).utc(value);}
   }
   function externalLink(event){
     if(event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;

@@ -58,7 +58,7 @@ const tornEventsGuide=(()=>{
  const form=(kind,body)=>'<form data-event-form="'+kind+'"><div class="event-fields">'+body+'</div><button class="button secondary" type="submit">Save</button></form>';
  const day=()=>selected??defaultDay();
  const visibleDay=view=>{const d=view.querySelector("[data-event-day]")?.value;return validDay(d)?d:day();};
- const timeLabel=at=>new Date(at).toISOString().slice(0,16).replace("T"," ")+" TCT";
+ const timeLabel=at=>(typeof tornDateFormat!=="undefined"?tornDateFormat:require("./date-format.js")).utc(at,false,true);
  function countdown(s,at=Date.now()){const p=phase(s,at),date=p==="Preparation"?first:last,slot=p==="Preparation"?s.start:s.end;if(p==="Post-event")return "Season closed";if(!slot)return "Set your personal event times in Preparation";const target=Date.parse(date+"T"+slot+":00Z"),minutes=Math.max(0,Math.ceil((target-at)/60000));return (p==="Preparation"?"Opens in ":"Closes in ")+Math.floor(minutes/1440)+"d "+Math.floor(minutes%1440/60)+"h "+minutes%60+"m · "+timeLabel(target);}
  function tick(){const status=document.querySelector("[data-event-focus-countdown]");if(status&&location.hash==="#events"){const rows=tornEventFocus.current(),id=status.dataset.eventFocusCountdown,next=activeEvent(rows);if(next!==id){const root=status.closest(".activity-workspace")?.parentElement;if(root){root.innerHTML=render();wire(root);return;}}const w=rows.find(x=>x.id===id),entry=tornEventCatalog.find(id);status.textContent=tornEventFocus.countdown(w);const period=document.querySelector("[data-event-period]");if(period&&entry)period.textContent=periodText(w,entry);}}
  function tracker(s){const d=day(),v=dayRecord(s.days[d]),t=totals(s),now=Date.now(),latest=Math.max(0,...Object.values(s.days).map(x=>x.lastRun??0)),next=latest?latest+6*3600000:null;
@@ -89,8 +89,8 @@ const tornEventsGuide=(()=>{
  panel("End-of-event checklist",check("end","redeemed","I have reviewed the coupon exchange / carryover decision",s.redeemed)+'<p>Check your closing time and redeem before it if you want this season’s rewards. '+link(links[3])+'</p>')+
  panel("Clickable resources",list(links.map(link))+'');}
  const fold=(id,title,body,open=false)=>body?'<details class="event-fold" data-event-fold="'+id+'" '+(open?"open":"")+' ><summary>'+esc(title)+'</summary><div>'+body+'</div></details>':"";
- const dateLabel=n=>new Date(n).toISOString().slice(0,16).replace("T"," ")+" TCT";
- const periodText=(w,entry)=>w?(w.exact?dateLabel(w.start)+" – "+dateLabel(w.end):new Date(w.start).toISOString().slice(0,10)+" – "+new Date(w.end).toISOString().slice(0,10)):entry.window;
+ const dateLabel=n=>(typeof tornDateFormat!=="undefined"?tornDateFormat:require("./date-format.js")).utc(n,false,true);
+ const periodText=(w,entry)=>w?(w.exact?dateLabel(w.start)+" – "+dateLabel(w.end):(typeof tornDateFormat!=="undefined"?tornDateFormat:require("./date-format.js")).day(w.start)+" – "+(typeof tornDateFormat!=="undefined"?tornDateFormat:require("./date-format.js")).day(w.end)):entry.window;
  function render(){syncOwner();const prefs=P().get(),rows=tornEventFocus.current(),tab=activeEvent(rows),s=S(),entry=tornEventCatalog.find(tab)??tornEventCatalog.find("christmas"),w=rows.find(x=>x.id===entry.id),ct=entry.id==="christmas",calcs=tornEventCalculators.render(prefs.calculators,entry.id);
  const prepHtml=panel("Preparation",tornEventFocus.preparation(entry,prefs.annualPrep));
  const supply=tornEventPlanner.render(prefs.eventPlans,entry.id,w);
