@@ -1,0 +1,13 @@
+"use strict";
+const a=require("node:assert/strict"),W=require("../event-walkthrough.js"),C=require("../event-catalog.js");
+const now=Date.UTC(2026,11,15),w={start:now+86400000,end:now+2*86400000,exact:true};
+a.equal(W.phase(w,now),"upcoming");a.equal(W.phase(w,w.start),"active");a.equal(W.phase(w,w.end),"ended");a.equal(W.phase({...w,exact:false},now),"pending");
+a.ok(W.intro(w,"Christmas Town",now).includes("Be online"));a.ok(W.intro(w,"Christmas Town",w.start).includes("Start now"));
+a.equal(W.games.length,8);a.equal(new Set(W.games.map(x=>x[0])).size,8);a.equal(W.maps.length,7);a.ok(W.maps.every(x=>/^[a-f0-9]{24}$/.test(x[1])));
+a.equal(Object.keys(W.plans).length,20);
+for(const e of C.entries.filter(e=>e.id!=="christmas"))a.equal(W.plans[e.id].length,3);
+globalThis.tornWorkspace={esc:x=>String(x).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/"/g,"&quot;")};
+const h=W.christmas(w,"Starts in 1d 0h 0m","PREP","END",now);
+a.ok(h.includes("Enter Christmas Town HERE"));a.ok(h.includes("data-event-guide-countdown"));a.ok(h.includes("data-event-jump=\"daily\""));a.ok(h.includes("data-event-jump=\"collection\""));a.ok(h.includes("data-event-jump=\"tools\""));a.ok(h.includes("PREP")&&h.includes("END"));a.ok(h.indexOf("1. Get ready")<h.indexOf("6. Rewards"));
+for(const e of C.entries.filter(e=>e.id!=="christmas")){const h=W.other(e,w,"Starts soon",C.goUrl(e.id),[],now);a.ok(h.includes("How to participate"));a.ok(h.includes("Event rules and rewards"));a.ok(!h.includes('data-event-jump="resources"'));}
+console.log("Event walkthrough phases, all event plans, game/map references and jump controls passed.");
