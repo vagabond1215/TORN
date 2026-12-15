@@ -23,7 +23,7 @@ assert.equal(M.edit(input,{id:1,purpose:"Training",target:9}).find(x=>x.purpose=
 assert.equal(M.reserves([{id:1,purpose:"Training",target:1},{id:1,purpose:"Training",target:2}]).length,0);
 assert.equal(M.review([],items,inventory,info,{now}).restock,null);
 const api={state:{identity:{id:1},data:{itemCatalog:{items:[{id:1,name:"Fixture",type:"Drug",market_value:100}]}},inventory,fetchedAt:{}},isConnected:()=>true,sourceInfo:k=>k==="itemCatalog"?{at:now}:info[k.slice(10)]??{}};
-const storage=new Map(),ls={getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v)},W=new Function("tornGuideApi","localStorage",read("activity-workspace.js")+"\nreturn tornWorkspace;")(api,ls);
+const storage=new Map(),ls={getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v)},D=new Function(read("date-format.js")+"\nreturn tornDateFormat;")(),W=new Function("tornGuideApi","localStorage","tornDateFormat",read("activity-workspace.js")+"\nreturn tornWorkspace;")(api,ls,D);
 ls.setItem("torn-guide:workspace:v1:inventory-reserves:1",JSON.stringify({tab:"review",targets:input}));
 const UI=new Function("tornGuideApi","tornWorkspace","tornMoneyGuide",read("inventory-planner.js")+"\nreturn tornInventoryPlanner;")(api,W,{fundingCapacity:()=>200});
 let out=UI.render();assert.ok(out.includes("Activity reserves and restocking")&&out.includes("$300")&&out.includes("$100")&&out.includes("Training")&&out.includes("War"));
