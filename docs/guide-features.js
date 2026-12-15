@@ -2784,7 +2784,7 @@ function renderInventoryPage(){
   let out=inventoryFilterBar()+'<h1 id="topic-title" tabindex="-1" class="sr-only">Inventory</h1>'+inventoryRwDiagnostics();
   if(!tornGuideApi.isConnected())return out+'<section class="panel"><div class="panel-content">Connect your account to load inventory.</div></section>';
   const st=tornGuideApi.state;
-  out+='<div class="inventory-grid">';
+  out+='<div data-inventory-reserve-host>'+(typeof tornInventoryPlanner!=="undefined"?tornInventoryPlanner.render():"")+'</div><div class="inventory-grid">';
   for(const cat of tornGuideApi.inventoryTypes){
     const items=st.inventory[cat],stamp=Number(st.fetchedAt["inventory:"+cat])||0;
     const info=tornGuideApi.sourceInfo("inventory:"+cat),error=info.error,busy=inventoryRefreshState(cat),partial=info.coverage==="partial",observed=Array.isArray(items);
