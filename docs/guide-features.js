@@ -1315,7 +1315,7 @@ const tornGuideApi=(()=>{
     const visibleTimeline=route===routeName()&&!category&&timelineDemand();
     const crimeTab=route==="crime"&&typeof tornCrimeGuide!=="undefined"?tornCrimeGuide.currentTab():"overview";
     const crimeNames=route==="crime"?({overview:["bars","skills"],progress:["bars","skills"],planning:["skills","itemCatalog"],reference:[],history:[]}[crimeTab]??ROUTES.crime):null;
-    const moneyNames=route==="money"&&typeof tornMoneyGuide!=="undefined"?({overview:["money","networth"],banking:["money"],investments:["stocks","stockCatalog"],cashflow:["money"],history:["money","networth"]}[tornMoneyGuide.currentTab()]??ROUTES.money):null;
+    const moneyNames=route==="money"&&typeof tornMoneyGuide!=="undefined"?({overview:["money","networth"],banking:["money"],investments:["money","stocks","stockCatalog","itemCatalog"],cashflow:["money"],history:["money","networth"]}[tornMoneyGuide.currentTab()]??ROUTES.money):null;
     const educationNames=route==="education"&&typeof tornWorkspace!=="undefined"&&["catalog","completed"].includes(educationTab())?["education","educationCatalog"]:null;
     const racingNames=route==="racing"?(racingTab()==="overview"?["skills"]:[]):null;
     const attackNames=route==="attacking"?(attackTab()==="overview"?["bars","battlestats"]:attackTab()==="equipment"?["equipment","perks","battlestats"]:[]):null;
@@ -2168,10 +2168,12 @@ function stockRows(){
   const days=active&&!passive?(ready?0:progress!=null&&cycle>0?Math.max(0,cycle-progress):null):null;
   const nextShares=req>0&&shares!=null&&!(passive&&active)?Math.max(0,req*(2**(tier+1)-1)-shares):null;
   const nextCost=nextShares!=null&&price!=null?nextShares*price:null,blockCost=req>0&&price!=null?req*price:null;
-  const itemName=String(f[2]||description).toLowerCase(),item=itemList.find(x=>String(x.name||"").toLowerCase()===itemName);
+  const itemName=description.trim().toLowerCase(),item=itemList.find(x=>String(x.name||"").trim().toLowerCase()===itemName);
   const itemPrice=num(item?.market_value??item?.value?.market_price??item?.value?.market_value??item?.market_price);
   const cashMatch=description.match(/^\$([\d,]+)$/);
-  const payout=num((cashMatch?cashMatch[1].replace(/,/g,""):null)??f[3]??itemPrice);
+  const cashPayout=cashMatch?num(cashMatch[1].replace(/,/g,"")):null;
+  const payoutKind=passive?"passive":cashPayout!==null?"cash":itemPrice!==null&&itemPrice>=0?"item":"unpriced";
+  const payout=payoutKind==="cash"?cashPayout:payoutKind==="item"?itemPrice:null;
   const daily=payout!=null&&freq>0?payout/freq:null,roi=daily!=null&&blockCost>0?daily*365/blockCost*100:null;
   const nextRoi=daily!=null&&blockCost>0?daily*365/(blockCost*2**tier)*100:null;
   const transactions=Array.isArray(h?.transactions)?h.transactions:Object.values(h?.transactions||{});
@@ -2186,14 +2188,14 @@ function stockRows(){
   const lifetimeRoi=dividendTotal!=null&&cost>0?dividendTotal/cost*100:null;
   const combinedReturn=dividendTotal!=null&&profit!=null?dividendTotal+profit:null;
   const combinedRoi=combinedReturn!=null&&cost>0?combinedReturn/cost*100:null;
-  return {name:c.name||ticker,ticker,price,shares,value,req,freq,description,passive,tier,active,ready,waiting,days,nextShares,nextCost,blockCost,payout,daily,roi,nextRoi,cost,profit,claimed,dividendTotal,lifetimeRoi,combinedReturn,combinedRoi};
+  return {name:c.name||ticker,ticker,price,shares,value,req,freq,description,passive,tier,active,ready,waiting,days,nextShares,nextCost,blockCost,payout,payoutKind,daily,roi,nextRoi,cost,profit,claimed,dividendTotal,lifetimeRoi,combinedReturn,combinedRoi};
 
  });
 }
 function renderStocksPanel(){
  const rows=stockRows(),money=v=>v==null?"—":"$"+formatNumber(Math.round(v)),number=v=>v==null?"—":formatNumber(v),percent=v=>v==null?"—":v.toFixed(1)+"%";
  const total=rows.filter(r=>r.shares>0),sum=key=>total.length&&total.every(r=>r[key]!=null)?total.reduce((n,r)=>n+r[key],0):null;
- const options=[["default","Active dividends, then value"],["name","Stock name"],["value","Holdings value"],["shares","Shares owned"],["price","Share price"],["roi","Annual ROI (first block)"],["nextRoi","Annual ROI (next block)"],["nextCost","Cost to next block"],["days","Days to payout"],["daily","Daily dividend value"],["lifetimeRoi","Collected dividend ROI"],["combinedRoi","Combined total ROI"]];
+ const options=[["default","Active dividends, then value"],["name","Stock name"],["value","Holdings value"],["shares","Shares owned"],["price","Share price"],["roi","Annual benefit yield (first block)"],["nextRoi","Annual benefit yield (next block)"],["nextCost","Cost to next block"],["days","Days to payout"],["daily","Daily dividend value"],["lifetimeRoi","Estimated collected benefit ROI"],["combinedRoi","Estimated combined ROI"]];
  const q=stockView.query.toLowerCase(),filtered=rows.filter(r=>(r.name+" "+r.ticker).toLowerCase().includes(q)&&(stockView.filter==="all"||stockView.filter==="owned"&&r.shares>0||stockView.filter==="active"&&r.active||stockView.filter==="cash"&&!r.passive||stockView.filter==="passive"&&r.passive));
  const cmp=(a,b,k,asc=false)=>a[k]==null?(b[k]==null?0:1):b[k]==null?-1:asc?a[k]-b[k]:b[k]-a[k];
  filtered.sort((a,b)=>stockView.sort==="default"?Number(b.active&&!b.passive)-Number(a.active&&!a.passive)||Number(b.active)-Number(a.active)||cmp(a,b,"value")||a.name.localeCompare(b.name):stockView.sort==="name"?a.name.localeCompare(b.name):cmp(a,b,stockView.sort,["nextCost","days"].includes(stockView.sort))||a.name.localeCompare(b.name));
@@ -2209,10 +2211,10 @@ function renderStocksPanel(){
  out+='<tr class="stock-summary '+(r.active?"stock-active":"")+'" data-stock-row="'+safe(r.ticker)+'"><td><button type="button" class="stock-expand" data-stock-expand="'+safe(r.ticker)+'" aria-expanded="'+expanded+'" aria-controls="'+safe(rowId)+'"><span class="stock-chevron" aria-hidden="true">'+(expanded?"▾":"▸")+'</span><span><span class="stock-ticker">'+safe(r.ticker)+'</span><strong>'+safe(r.name)+'</strong></span></button></td><td>'+(r.price!=null?"$"+r.price.toFixed(2):"—")+'</td><td><strong>'+ownedText+'</strong><small class="stock-current-value '+profitClass+'" title="'+safe(r.profit==null?"Profit unavailable":"Unrealized profit: "+money(r.profit))+'">'+money(r.value)+'</small></td><td><strong>'+safe(r.description)+'</strong><small class="'+(r.active?"stock-benefit-active":"")+'">'+safe(status)+(r.active&&!r.passive?' · '+r.tier+' block'+(r.tier===1?'':'s'):'')+'</small>'+(r.freq>0?'<small>Every '+r.freq+' days · '+money(r.payout)+' / block</small>':'')+'</td></tr>';
  out+='<tr id="'+safe(rowId)+'" class="stock-detail-row" '+(expanded?"":"hidden")+'><td colspan="4"><div class="stock-detail-grid"><section><h3>Next benefit block</h3>'+
  (r.passive&&r.active?'<p class="fine-print">Passive benefit unlocked; no additional block.</p>':field("Additional shares",number(r.nextShares))+field("Additional cost",money(r.nextCost))+field("First block cost",money(r.blockCost)))+
- '</section><section><h3>Annual dividend ROI</h3>'+field("First block",percent(r.roi))+field("Next block",percent(r.nextRoi))+field("Daily value / block",money(r.daily))+'</section><section><h3>Lifetime return</h3>'+
- field("Unrealized profit",money(r.profit),profitClass)+(r.passive?'<p class="fine-print">Passive benefit; no recurring dividend.</p>':field("Collected payouts",number(r.claimed))+field("Dividend value (current MV)",money(r.dividendTotal))+field("Dividend ROI",percent(r.lifetimeRoi))+field("Total return incl. price",money(r.combinedReturn))+field("Total ROI",percent(r.combinedRoi))+(r.claimed==null?'<p class="fine-print">Collected payout history unavailable in holdings data.</p>':""))+'</section></div></td></tr>';
+ '</section><section><h3>Annual benefit yield</h3>'+field("First block",percent(r.roi))+field("Next block",percent(r.nextRoi))+field("Daily value / block",money(r.daily))+'</section><section><h3>Estimated historical return</h3>'+
+ field("Unrealized profit",money(r.profit),profitClass)+(r.passive?'<p class="fine-print">Passive benefit; no recurring dividend.</p>':field("Collected payouts",number(r.claimed))+field("Collected count × current payout",money(r.dividendTotal))+field("Estimated benefit ROI",percent(r.lifetimeRoi))+field("Estimated return incl. price",money(r.combinedReturn))+field("Estimated combined ROI",percent(r.combinedRoi))+(r.claimed==null?'<p class="fine-print">Collected payout history unavailable in holdings data.</p>':""))+'</section></div></td></tr>';
  }
- return out+'</tbody></table></div><p class="fine-print">Annual dividend ROI uses current share prices and 365 days, excluding stock price changes. Item rewards use cached Torn market values; passive or unpriced rewards are not assigned a cash ROI. Next block cost is the additional shares required, excluding fees.</p>'+sourceError("stocks")+sourceError("stockCatalog")+sourceError("itemCatalog")+'</div></section>';
+ return out+'</tbody></table></div><p class="fine-print">Annual benefit yield uses current share prices and 365 days, excluding stock price changes and fees. Item reward values are estimates; passive or unpriced rewards are not assigned a cash ROI. Historical collected counts × current payout are estimates, not verified realized cash receipts. Next block cost is additional shares required; yield uses full incremental block cost. <a href="#money">Money workspace: bank interest, funding and stock price stress comparison.</a></p>'+sourceError("stocks")+sourceError("stockCatalog")+sourceError("itemCatalog")+'</div></section>';
 }
 function wireStocksPanel(view){
  if(view.dataset.stockBound==="1")return;view.dataset.stockBound="1";

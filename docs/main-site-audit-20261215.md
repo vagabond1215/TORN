@@ -37,3 +37,7 @@ Detailed plan: [main-site-content-ui-plan-20261215.md](main-site-content-ui-plan
 
 ### Attacking content/UI segment (15DEC2026 TCT)
 Implemented searchable account-local target review directory, exact-ID retained encounter links, source-aware readiness guidance, reported equipment ratings and filtered opponent comparisons. Existing data/access paths preserved. 55 adapted assertions passed. Authenticated gear fields, interactive layout, storage concurrency and provider integrations remain outstanding; no third-party requests or game automation. Next Finances (Money, Banking, Cash Flow, History, Stocks).
+
+
+### Finance ROI and risk/reward segment (15DEC2026 TCT)
+Bank quote and ROI comparison, protected funding capacity, next-block stock yield and price stress, cash/item/passive/unpriced separation, manual multiweek cash flow implemented. 59 adapted assertions passed; actual rates, fees, historical stock risk and realized cash not inferred. Native acceptance and history visualization outstanding.

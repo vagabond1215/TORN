@@ -47,6 +47,33 @@ const tornMoneyModel=(()=>{
   const delta=signed(last.value-first.value);
   return delta===null?null:{delta,first:first.at,last:last.at};
  }
- return {balances,networth,plan,planKeys,sample,merge,change};
+ // Manual game-finance scenarios; no assumed live rates or transactions.
+ const finite=v=>typeof v==="number"&&Number.isFinite(v)?v:null;
+ function bankQuote(principal,days,interest,fees=0){
+  if(money(principal)===null||principal===0||!Number.isSafeInteger(days)||days<1||days>3650||finite(interest)===null||interest<0||interest>1000||money(fees)===null)return null;
+  const gross=principal*interest/100,net=gross-fees,roi=net/principal*100,annual=roi*365/days;
+  return [gross,net,roi,annual,principal+net].every(Number.isFinite)?{principal,days,interest,fees,gross,net,roi,annual,maturity:principal+net}:null;
+ }
+ function deployable(wallet,inputs={}){
+  const w=money(wallet),r=money(inputs.reserve),t=money(inputs.training),war=money(inputs.war),o=money(inputs.other);
+  if([w,r,t,war,o].some(x=>x===null))return null;
+  const held=signed(r+t+war+o);return held===null?null:Math.max(0,w-held);
+ }
+ const funding=(cost,capacity)=>finite(cost)!==null&&cost>=0&&money(capacity)!==null?Math.max(0,Math.ceil(cost)-capacity):null;
+ function stockOpportunity(row,stress=10,capacity=null){
+  const price=finite(row?.price),block=finite(row?.blockCost),payout=finite(row?.payout),freq=finite(row?.freq),tier=Number.isSafeInteger(row?.tier)&&row.tier>=0&&row.tier<53?row.tier:null;
+  const eligible=row?.passive===false&&block!==null&&block>0&&price!==null&&price>0&&payout!==null&&payout>=0&&freq!==null&&freq>0&&["cash","item"].includes(row.payoutKind);
+  const yearly=eligible?payout*365/freq:null,firstRoi=yearly===null?null:yearly/block*100,full=tier!==null&&block!==null&&block>0?block*2**tier:null;
+  const nextRoi=yearly!==null&&full!==null&&Number.isFinite(full)&&full>0?yearly/full*100:null;
+  const validStress=finite(stress)!==null&&stress>=0&&stress<=100,additional=finite(row?.nextCost)!==null&&row.nextCost>=0?row.nextCost:null;
+  return {firstRoi,nextRoi,full:row?.passive&&row?.active?null:full,yearly,additional,shortfall:funding(additional,capacity),down:nextRoi!==null&&validStress?nextRoi-stress:null,up:nextRoi!==null&&validStress?nextRoi+stress:null,kind:row?.passive?"passive":eligible?row.payoutKind:"unpriced"};
+ }
+ function horizonPlan(wallet,inputs,weeks){
+  if(!Number.isSafeInteger(weeks)||weeks<1||weeks>52)return null;
+  const p=plan(wallet,inputs);if(p.net===null||money(wallet)===null||money(inputs.reserve)===null)return null;
+  const ending=signed(wallet+weeks*p.net);if(ending===null)return null;
+  return {weeks,ending,available:Math.max(0,ending-inputs.reserve),shortfall:Math.max(0,inputs.reserve-ending)};
+ }
+ return {balances,networth,plan,planKeys,sample,merge,change,bankQuote,deployable,funding,stockOpportunity,horizonPlan};
 })();
 if(typeof module!=="undefined")module.exports=tornMoneyModel;
