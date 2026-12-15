@@ -3,8 +3,8 @@
 Updated 15DEC2026 TCT. Compact continuation record for the main website thread only. Read root AGENTS.md first; canonical repository `vagabond1215/TORN`, scope `docs/`, Pages main branch: https://vagabond1215.github.io/TORN/. Never operate in another repo or independent Faction Ledger / RainMeter Travel Assistant subtrees. Re-read current main and open PRs before changes.
 
 ## Parallel work boundaries
-- Main website owns general Guide content, UI and ordinary workspace fixes. Current focused branch `feature/inventory-reserve-planner`, baseline `d8e87b71d4ba1cbd1335fc8fe53c72331e6bbdc2` (#57 deployment successful).
-- Travel research: PR #46 `docs/travel-forecast-research-handoff` (b2964ef at this baseline), PR #44 `feature/travel-history-capacity` (9fbf5c4). Do not merge, rebase, amend or overwrite from this thread. No travel forecasting backend, foreign stock collection expansion, adaptive retention or hosting migration here.
+- Main website owns general Guide content, UI and ordinary workspace fixes. Current focused branch `feature/inventory-search-coverage`, baseline `2d21919a65158bdd48c11f6017fbb42b47802964` (#58 deployment successful).
+- Travel research: PR #46 `docs/travel-forecast-research-handoff` (5a9bd4a at this baseline), PR #44 `feature/travel-history-capacity` (9fbf5c4). Do not merge, rebase, amend or overwrite from this thread. No travel forecasting backend, foreign stock collection expansion, adaptive retention or hosting migration here.
 - Independent treasury/faction integration draft stack #23–27 remains untouched. Existing Guide diagnostics and payout review are not canonical settlement authority.
 - Use fresh focused branches from latest main; compare changed paths and base/head before merging. Reconcile overlaps rather than replacing files wholesale. Keep this handoff current in each main-site PR, shared history additive, travel research handoff owned by travel thread. No second conversation has been launched.
 
@@ -14,10 +14,11 @@ Updated 15DEC2026 TCT. Compact continuation record for the main website thread o
 - #55 Crime shared focus, manual batch economics, observed outcome share and coverage; Pages successful.
 - #56 Crime comparison slots, Nerve headroom, progression scope; Pages successful.
 - #57 Crime equipment, resource payback, progression benefits; Pages successful.
-- Current: Baseline d8e87b71d4ba1cbd1335fc8fe53c72331e6bbdc2; #57 Pages successful. Existing inventory category tiles/disclosures/gear and on-demand requests retained. New account-local additive item/purpose reserve planner for ordinary catalog stacks; exact ID/category and complete recent observation required, duplicate/individual/ambiguous quantities unknown. Independent per-item restock/above-reserve/stack valuation only with recent catalog, combined totals suppressed for unknown inputs; reviewed Money funding capacity read-only, no purchases, sale approval, or scheduler changes. 26 adapted assertions passed; source syntax compiled, native/full suite/authenticated acceptance pending. No new API requests. Next inventory search/coverage and resource planning usability, then Jobs/Education. Parallel travel untouched.
+- #58 Inventory activity reserves, restock and reviewed funding; Pages successful.
+- Current: Baseline 2d21919a65158bdd48c11f6017fbb42b47802964; #58 Pages successful. Inventory adds search over loaded item names/exact IDs and observed row state, category coverage and conservative recent complete ordinary stack catalog subtotals (priced subset labeled; no net worth or gear valuation), direct reserve edit/cancel and name/shortage/cost/shared-focus sort, per-category TTL. No bulk requests, purchase/sale authorization or scheduler changes. 45 adapted focused assertions passed, syntax compiled; native/full suite/authenticated acceptance pending. Next consumption forecast and collection/equipment review, then Jobs/Education; parallel travel untouched.
 
 ## Next actions
-1. Verify this PR's merge and Pages result. Continue Inventory search/coverage, resource planning usability and category valuation review. Preserve existing scheduler and travel work; actual cash attribution remains gated.
+1. Verify this PR's merge and Pages result. Continue Inventory consumption scenarios, collection/equipment review and cross-activity resource links. Preserve scheduler and travel boundaries.
 2. Jobs/Education, Merits/Stats, Home/supporting tools per main-site-content-ui-plan-20261215.md and main-site-audit-20261215.md.
 
 ## Working standard
