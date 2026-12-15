@@ -38,7 +38,7 @@ const tornFactionLedger=(()=>{
    localWarRows();return result;
   });
  }
- function observationStatus(){const observed=checked?"Last verified balance · "+new Date(checked).toISOString().slice(0,19).replace("T"," ")+" TCT":"Awaiting verified balances";return [observed,mode!=="ledger"&&status==="Waiting for shared API budget."?"":status,cacheStatus,snapshot?.missing?snapshot.missing+" current roster balances missing from latest response; retained individual values marked; available funds unknown.":"",checked&&Date.now()-checked>=300000?"Saved observation; refresh for current amounts.":""].filter(Boolean).join(" · ");}
+ function observationStatus(){const observed=checked?"Last verified balance · "+(typeof tornDateFormat!=="undefined"?tornDateFormat:require("./date-format.js")).utc(checked,true,true):"Awaiting verified balances";return [observed,mode!=="ledger"&&status==="Waiting for shared API budget."?"":status,cacheStatus,snapshot?.missing?snapshot.missing+" current roster balances missing from latest response; retained individual values marked; available funds unknown.":"",checked&&Date.now()-checked>=300000?"Saved observation; refresh for current amounts.":""].filter(Boolean).join(" · ");}
  const stat=(label,value)=>'<div><small>'+esc(label)+'</small><strong>'+esc(value)+'</strong></div>';
  function totals(){
   const a=allocation(),s=snapshot;
@@ -90,7 +90,7 @@ const tornFactionLedger=(()=>{
     ...corrections.map(x=>({...x,kind:x.kind==="review"?"review correction":"transfer reversal",name:x.kind==="review"?x.replacement.category+" · "+x.replacement.account:"Reversal of "+x.target,amount:x.kind==="review"?x.replacement.amount:moves.find(t=>t.id===x.target)?.amount}))
    ].sort((a,b)=>b.at-a.at);
    const size=50,pages=Math.max(1,Math.ceil(rows.length/size));auditPage=Math.min(Math.max(0,auditPage),pages-1);
-   return '<details '+(auditPage?"open":"")+'><summary>Local account history ('+rows.length+')</summary><div class="war-inline"><button type="button" data-ledger-audit-page="-1" '+(auditPage===0?"disabled":"")+'>Previous</button><span>Page '+(auditPage+1)+' / '+pages+'</span><button type="button" data-ledger-audit-page="1" '+(auditPage+1>=pages?"disabled":"")+'>Next</button></div>'+table(["Time (TCT)","Action","Account","Amount","Reason",""],rows.slice(auditPage*size,(auditPage+1)*size).map(x=>[esc(new Date(x.at).toISOString().slice(0,19).replace("T"," ")),esc(x.kind),esc(x.name),money(x.amount),esc(x.note),x.control??""]))+'</details>';
+   return '<details '+(auditPage?"open":"")+'><summary>Local account history ('+rows.length+')</summary><div class="war-inline"><button type="button" data-ledger-audit-page="-1" '+(auditPage===0?"disabled":"")+'>Previous</button><span>Page '+(auditPage+1)+' / '+pages+'</span><button type="button" data-ledger-audit-page="1" '+(auditPage+1>=pages?"disabled":"")+'>Next</button></div>'+table(["Time (TCT)","Action","Account","Amount","Reason",""],rows.slice(auditPage*size,(auditPage+1)*size).map(x=>[esc((typeof tornDateFormat!=="undefined"?tornDateFormat:require("./date-format.js")).utc(x.at,true,false)),esc(x.kind),esc(x.name),money(x.amount),esc(x.note),x.control??""]))+'</details>';
   }catch{return '<p>Local account history unavailable.</p>';}
  }
  async function reverseTransfer(id){
@@ -145,7 +145,7 @@ const tornFactionLedger=(()=>{
   const aria=fields=>fields.includes(playerSort)?' aria-sort="'+(playerDirection==="asc"?"ascending":"descending")+'"':"";
   const group=(list,label)=>'<table class="faction-table ledger-player-table" aria-label="'+label+'"><thead><tr><th scope="col"'+aria(["name","id"])+'>'+sortButton("name","Player")+' '+sortButton("id","[ID]")+'</th><th scope="col"'+aria(["money"])+'>'+sortButton("money","Balance")+'</th><th scope="col"'+aria(["points"])+'>'+sortButton("points","Points")+'</th></tr></thead><tbody>'+list.map(x=>{
    const member=roster.get(x.id),inactive=x.current&&member&&tornFactionRoster.classify(member,now).flag==="inactive",former=!x.current;
-   const detail=[String(x.name??x.id)+" ["+x.id+"]",former?"Former member":inactive?"Inactive (7+ days since last action)":"Current member",x.retained?"Retained earlier observation":"",x.observedAt?"Observed "+new Date(x.observedAt).toISOString().slice(0,19).replace("T"," ")+" TCT":"No observed balance"].filter(Boolean).join(" · ");
+   const detail=[String(x.name??x.id)+" ["+x.id+"]",former?"Former member":inactive?"Inactive (7+ days since last action)":"Current member",x.retained?"Retained earlier observation":"",x.observedAt?"Observed "+(typeof tornDateFormat!=="undefined"?tornDateFormat:require("./date-format.js")).utc(x.observedAt,true,true):"No observed balance"].filter(Boolean).join(" · ");
    return '<tr><td><span class="ledger-player-name'+(former||inactive?' ledger-player-red':'')+'" title="'+esc(detail)+'">'+esc(x.name??x.id)+' <small>['+x.id+']</small>'+(x.retained?'<sup aria-label="Retained earlier balance" title="Retained earlier balance">*</sup>':'')+'</span></td><td'+(x.money<0?' class="ledger-player-negative"':'')+' title="'+esc(detail)+'">'+esc(money(x.money))+'</td><td'+(x.points<0?' class="ledger-player-negative"':'')+'>'+esc(fmt(x.points))+'</td></tr>';
   }).join("")+'</tbody></table>';
   return '<div class="ledger-player-columns">'+group(rows.slice(0,middle),"Player accounts, first group")+(rows.length>middle?group(rows.slice(middle),"Player accounts, second group"):"")+'</div>'+(rows.some(x=>x.retained)?'<p class="ledger-status">* Retained earlier balance; hover for observation time.</p>':"");
@@ -162,13 +162,13 @@ const tornFactionLedger=(()=>{
   const cell=(label,value,extra="",tip="")=>'<div class="ledger-history-cell '+extra+'"><strong aria-label="'+esc(label)+': '+esc(value)+'" title="'+esc(tip||value)+'">'+esc(value)+'</strong></div>';
   const labels='<div class="ledger-history-labels"><div class="ledger-history-time-label">Time (TCT)</div><div class="ledger-history-summary ledger-history-column-labels"><span class="ledger-history-movement">Player / type</span><span>Amount</span><span>Total</span></div></div>';
   return '<div class="ledger-history-list">'+labels+'<div role="list" aria-label="Player transactions">'+rows.slice(0,200).map(x=>{
-   const iso=new Date(x.at).toISOString(),day=iso.slice(0,10),time=iso.slice(11,19);
+   const iso=new Date(x.at).toISOString(),day=(typeof tornDateFormat!=="undefined"?tornDateFormat:require("./date-format.js")).day(x.at),time=iso.slice(11,19);
    const movement=(x.member?x.member+" · ":"")+x.kind;
    const hasChange=Number.isSafeInteger(x.memberDelta),hasCash=Number.isSafeInteger(x.cashDelta);
    const amount=hasChange?signed(x.memberDelta):hasCash?signed(x.cashDelta):money(x.amount);
    const amountTip=hasChange?(["reviewed withdrawal","reviewed deposit"].includes(x.memberDeltaSource)?"Player balance effect attributed by local review; not independently reported.":x.memberDeltaSource?"Deposit amount; balance change derived from deposit rule.":"Confirmed member balance change."):hasCash?"Cash movement only; member balance effect not verified.": "Transaction direction not verified.";
    return '<article class="ledger-history-item" role="listitem"><time class="ledger-history-time" datetime="'+esc(iso)+'"><strong>'+esc(day)+'</strong><span>'+esc(time)+' TCT</span></time>'+
-    '<div class="ledger-history-main"><div class="ledger-history-summary">'+cell("Player / type",movement,"ledger-history-movement")+cell("Amount",amount,"",amountTip)+cell("Total",x.displayAfterSource?money(x.displayAfter)+"*":money(x.after),"",x.displayAfterSource?"Derived from latest balance observed "+new Date(x.displayAfterAt).toISOString().slice(0,19).replace("T"," ")+" TCT; funds history checked through observation, no later known change.":x.after==null?"Ending balance not included in this record":"Confirmed balance after transaction")+'</div>'+
+    '<div class="ledger-history-main"><div class="ledger-history-summary">'+cell("Player / type",movement,"ledger-history-movement")+cell("Amount",amount,"",amountTip)+cell("Total",x.displayAfterSource?money(x.displayAfter)+"*":money(x.after),"",x.displayAfterSource?"Derived from latest balance observed "+(typeof tornDateFormat!=="undefined"?tornDateFormat:require("./date-format.js")).utc(x.displayAfterAt,true,false)+" TCT; funds history checked through observation, no later known change.":x.after==null?"Ending balance not included in this record":"Confirmed balance after transaction")+'</div>'+
     '<div class="ledger-history-detail">'+esc(x.text)+'</div></div></article>';
   }).join("")+'</div></div>';
  }
@@ -232,7 +232,7 @@ const tornFactionLedger=(()=>{
  function unmarkedMarkup(all,reviews,error){
   const rows=H().unmarked(all,reviews),size=50,pages=Math.max(1,Math.ceil(rows.length/size));
   unmarkedPage=Math.min(Math.max(0,unmarkedPage),pages-1);
-  return '<section class="ledger-unmarked"><div class="ledger-heading"><h3>Unmarked transactions ('+rows.length+')</h3><div class="war-inline"><button type="button" data-ledger-unmarked-page="-1" '+(unmarkedPage===0?"disabled":"")+'>Previous</button><span>Page '+(unmarkedPage+1)+' / '+pages+'</span><button type="button" data-ledger-unmarked-page="1" '+(unmarkedPage+1>=pages?"disabled":"")+'>Next</button></div></div><p class="ledger-status">All retained unmarked funds observations; OC income/payouts and explicit war payouts excluded. Ordinary deposits are included even with zero faction change. Unknown or ambiguous observations remain visible; history coverage is incomplete.</p>'+ (error?'<p>Reviews unavailable; count may include previously reviewed observations.</p>':"")+(rows.length?table(["Time (TCT)","Movement","Amount","Category / funding","Detail"],rows.slice(unmarkedPage*size,(unmarkedPage+1)*size).map(x=>[new Date(x.at).toISOString().slice(0,19).replace("T"," "),esc(x.kind),esc(money(x.amount)),error?"Review unavailable":reviewMarkup(x,reviews),esc(x.text)])):"<p>No unmarked transactions in retained observations.</p>")+'</section>';
+  return '<section class="ledger-unmarked"><div class="ledger-heading"><h3>Unmarked transactions ('+rows.length+')</h3><div class="war-inline"><button type="button" data-ledger-unmarked-page="-1" '+(unmarkedPage===0?"disabled":"")+'>Previous</button><span>Page '+(unmarkedPage+1)+' / '+pages+'</span><button type="button" data-ledger-unmarked-page="1" '+(unmarkedPage+1>=pages?"disabled":"")+'>Next</button></div></div><p class="ledger-status">All retained unmarked funds observations; OC income/payouts and explicit war payouts excluded. Ordinary deposits are included even with zero faction change. Unknown or ambiguous observations remain visible; history coverage is incomplete.</p>'+ (error?'<p>Reviews unavailable; count may include previously reviewed observations.</p>':"")+(rows.length?table(["Time (TCT)","Movement","Amount","Category / funding","Detail"],rows.slice(unmarkedPage*size,(unmarkedPage+1)*size).map(x=>[(typeof tornDateFormat!=="undefined"?tornDateFormat:require("./date-format.js")).utc(x.at,true,false),esc(x.kind),esc(money(x.amount)),error?"Review unavailable":reviewMarkup(x,reviews),esc(x.text)])):"<p>No unmarked transactions in retained observations.</p>")+'</section>';
  }
  function reconciliationMarkup(all,reviews,error){
   if(error)return '<p class="ledger-status">Reconciliation unavailable while local reviews cannot be read.</p>';
@@ -254,7 +254,7 @@ const tornFactionLedger=(()=>{
    return warning+playerHistory(rows,signed);
   }
   return intro+'<p data-ledger-review-notice role="status">'+esc(reviewError||reviewNotice)+'</p>'+(reviewError?"":reviewPanel())+reconciliationMarkup(all,reviews,reviewError)+unmarkedMarkup(all,reviews,reviewError)+'<h3>Observed faction fund movements</h3>'+table(["Time (TCT)","Movement","Amount","Vault change","Player change","Faction change","Category / funding","Detail"],rows.slice(0,200).map(x=>{
-   const at=new Date(x.at).toISOString().slice(0,19).replace("T"," ");
+   const at=(typeof tornDateFormat!=="undefined"?tornDateFormat:require("./date-format.js")).utc(x.at,true,false);
    return [at,esc(x.kind),esc(money(x.amount)),esc(signed(x.cashDelta)),esc(signed(x.memberDelta)),esc(signed(x.factionDelta)),reviewError?"Review unavailable":reviewMarkup(x,reviews),esc(x.text)];
   }));
  }
@@ -264,7 +264,7 @@ const tornFactionLedger=(()=>{
  }
  function historyTitle(){
   const at=historyAge();
-  return (at?"Latest successful history observation: "+new Date(at).toISOString().slice(0,19).replace("T"," ")+" TCT. ":"No verified history observation yet. ")+"Sources update independently; history may be incomplete. Newest 200 matching records displayed.";
+  return (at?"Latest successful history observation: "+(typeof tornDateFormat!=="undefined"?tornDateFormat:require("./date-format.js")).utc(at,true,false)+" TCT. ":"No verified history observation yet. ")+"Sources update independently; history may be incomplete. Newest 200 matching records displayed.";
  }
  function paintHistory(){const form=mounted()?.querySelector("[data-ledger-review-form]");if(!reviewTarget||!form)paint("[data-ledger-history]",transactions);updateAge();}
  function readLocalHistory(s){

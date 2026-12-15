@@ -4,7 +4,7 @@ const tornEventResources=(()=>{
  const H=3600000,D=24*H,M=60000;
  const int=(n,min,max)=>Number.isSafeInteger(n)&&n>=min&&n<=max;
  const time=s=>{if(typeof s!=="string"||!/^20\d\d-\d\d-\d\dT\d\d:\d\d$/.test(s))return null;const n=Date.parse(s+"Z");return Number.isFinite(n)&&new Date(n).toISOString().slice(0,16)===s?n:null;};
- const stamp=n=>new Date(n).toISOString().slice(0,16).replace("T"," ")+" TCT";
+ const stamp=n=>(typeof tornDateFormat!=="undefined"?tornDateFormat:require("./date-format.js")).utc(n,false,true);
  const inputTime=n=>new Date(n).toISOString().slice(0,16);
  const ceilMinute=n=>Math.ceil(n/M)*M;
  const defs={start:"",end:"",held:0,xanax:0,drug:0,interval:480,buffer:60,cap:100,points:0,refillCost:30,todayRefill:"unknown",booster:0,boosterCap:1440,boosterCost:120,boosters:0,boosterEnergy:0,attackCost:25};

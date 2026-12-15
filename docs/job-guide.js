@@ -240,7 +240,7 @@ const tornJobsGuide=(()=>{
   }
  function currentTab(){preferences();return tab;}
  const money=x=>x==null?"—":"$"+fmt(x);
- const time=x=>Number.isFinite(x)&&x>0?new Date(x).toISOString().slice(0,16).replace("T"," ")+" TCT":"Not yet observed";
+ const time=x=>Number.isFinite(x)&&x>0?(typeof tornDateFormat!=="undefined"?tornDateFormat:require("./date-format.js")).utc(x,false,true):"Not yet observed";
  const pairs=rows=>'<dl class="home-stat-list">'+rows.map(([label,value])=>'<div class="home-pair"><dt>'+esc(label)+'</dt><dd>'+esc(value??"—")+'</dd></div>').join("")+'</dl>';
  const panel=(title,body)=>'<section class="panel"><div class="panel-heading"><h2>'+esc(title)+'</h2></div><div class="panel-content">'+body+'</div></section>';
  function context(){return tornGuideApi.isConnected()?tornGuideApi.companyView?.()??null:null;}

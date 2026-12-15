@@ -194,7 +194,7 @@ const tornLogGuide=(()=>{
  function filterRows(rows,q="",d=""){
    const search=q.trim().toLowerCase();return rows.filter(x=>(!search||x.text.toLowerCase().includes(search))&&(!d||new Date(x.at).toISOString().slice(0,10)===d));
  }
- const time=at=>new Date(at).toISOString().slice(0,19).replace("T"," ")+" TCT";
+ const time=at=>(typeof tornDateFormat!=="undefined"?tornDateFormat:require("./date-format.js")).utc(at,true,true);
  function request(){
    const id=ensureOwner();if(!id||location.hash!=="#log")return;requestedAt=Date.now();
    window.dispatchEvent(new CustomEvent("torn-guide-request-log",{detail:{playerId:id}}));

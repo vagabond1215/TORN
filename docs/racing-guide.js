@@ -69,7 +69,7 @@ const tornRacingGuide=(()=>{
     for(const [k,v] of Object.entries({E:0,D:15,C:63,B:130}))config.spend[k]=Number.isSafeInteger(p.spend?.[k])?Math.max(0,Math.min(475,p.spend[k])):v;
   }
   const fmt=x=>typeof x==="number"&&Number.isFinite(x)?x.toLocaleString("en-US",{maximumFractionDigits:4}):"—";
-  const time=x=>Number.isFinite(x)&&x>0?new Date(x).toISOString().slice(0,16).replace("T"," ")+" TCT":"Not yet observed";
+  const time=x=>Number.isFinite(x)&&x>0?(typeof tornDateFormat!=="undefined"?tornDateFormat:require("./date-format.js")).utc(x,false,true):"Not yet observed";
   const viewData=()=>tornGuideApi.isConnected()?tornGuideApi.racingView?.()??null:null;
   const archive=()=>viewData()?.record??null;
   const panel=(title,body)=>tornWorkspace.panel(title,body);

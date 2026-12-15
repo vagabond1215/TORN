@@ -1438,7 +1438,7 @@ const tornCrimeGuide = (() => {
   }
   function warCounter(advice){
     const display=warDisplay(advice);
-    return '<div class="growth-next-step" data-war-counter data-ready="'+(advice.due!=null&&advice.due<=Date.now()&&!advice.stale&&!advice.blocked)+'" '+(advice.due!=null?'data-war-due="'+advice.due+'"':"")+'><div class="growth-counter-header"><small class="growth-counter-title">Ranked war · '+esc(new Date(advice.start).toISOString().slice(0,16).replace("T"," ")+" TCT")+(advice.mode?" · "+esc(advice.mode):"")+'</small><div class="growth-counter-actions">'+growthWatchIndicator(growthWatchStatus(null,warTraining,advice))+
+    return '<div class="growth-next-step" data-war-counter data-ready="'+(advice.due!=null&&advice.due<=Date.now()&&!advice.stale&&!advice.blocked)+'" '+(advice.due!=null?'data-war-due="'+advice.due+'"':"")+'><div class="growth-counter-header"><small class="growth-counter-title">Ranked war · '+esc((typeof tornDateFormat!=="undefined"?tornDateFormat:require("./date-format.js")).utc(advice.start,false,true))+(advice.mode?" · "+esc(advice.mode):"")+'</small><div class="growth-counter-actions">'+growthWatchIndicator(growthWatchStatus(null,warTraining,advice))+
       '<button type="button" data-growth-session="war-refresh" aria-label="Refresh war preparation" title="Refresh war preparation" '+(recoveryBusy?"disabled":"")+'><span aria-hidden="true">↻</span></button></div></div><strong class="growth-next-clock growth-stage" data-war-stage>'+esc(display.status)+'</strong><strong class="growth-next-clock" data-war-clock>'+
       esc(advice.stale?"Verify":advice.phase==="active"?"Active":advice.due==null?"Verify":advice.due>Date.now()?tornTctClock.formatDuration((advice.due-Date.now())/1000):"Ready")+
       '</strong><span data-war-step>Next: '+esc(display.next)+'</span>'+
@@ -1481,7 +1481,7 @@ const tornCrimeGuide = (() => {
     }
     if(activeSession&&sessionDeadlineConflict(activeSession,training.activity))return '<div class="growth-card">'+setup+'<div class="growth-warning">Current cycle conflicts with '+esc(training.activity.reason??"a scheduled activity")+'. Confirming completed actions and replanning the remainder.</div>'+recoveryPanel()+'</div>';
     if(training.activity.deadline!=null)setup+='<small data-activity-cutoff="'+training.activity.deadline+'">Training cutoff: '+esc(tornActivityScheduler.time(training.activity.deadline))+' · '+esc(training.activity.reason??"activity")+'</small>';
-    if(war)setup+='<small data-war-switch="'+war.first+'">Ranked war starts '+esc(new Date(war.start).toISOString().slice(0,16).replace("T"," ")+" TCT")+(war.mode?" · "+esc(war.mode):"")+'</small>';
+    if(war)setup+='<small data-war-switch="'+war.first+'">Ranked war starts '+esc((typeof tornDateFormat!=="undefined"?tornDateFormat:require("./date-format.js")).utc(war.start,false,true))+(war.mode?" · "+esc(war.mode):"")+'</small>';
     if(activeSession&&!p?.stats){const fmt=v=>v==null?"Unavailable":number(Math.round(v));const names={xanax:"Xanax",ecstasy:"Ecstasy",candy:"Candy",dvd:"Erotic DVD",refill:"Points refill"};return '<div class="growth-card">'+setup+gymMembership(activeSession.gym)+(showCounter?sessionPanel(p??{},training,names,fmt):"")+growthDetails([["summary","Summary",growthPlanSequence(activeSession)+replayPanel(activeSession,fmt)+growthPeriodSummary(activeSession.periods,fmt,activeSession.actions.slice(0,activeSession.index))],["steps","Steps",'<div class="growth-execution"><ol>'+sessionSteps(activeSession,names,fmt)+'</ol></div>'],["build","Build",growthBuildContent(p)]])+'</div>';}
     if(p?.needsBuild||!p?.stats){
       const summary='<p class="fine-print">'+esc(p?.detail??"Load battle stats and choose a build in Stats → Gym.")+'</p>';
@@ -2411,7 +2411,7 @@ const tornCrimeGuide = (() => {
   function currentTab(){return workspace().get().tab;}
   const show=v=>v===null||v===undefined?"—":number(v);
   const crimePanel=(title,body)=>tornWorkspace.panel(title,body);
-  const timeLabel=at=>Number.isFinite(at)&&at>0?new Date(at).toISOString().slice(0,16).replace("T"," ")+" TCT":"Not yet observed";
+  const timeLabel=at=>Number.isFinite(at)&&at>0?(typeof tornDateFormat!=="undefined"?tornDateFormat:require("./date-format.js")).utc(at,false,true):"Not yet observed";
   function progressRows(){
     return crimes.map(([name,risk,tip])=>{
       const p=crimeProgress(name),cs=skill(name)??(Number.isFinite(p?.skill)?p.skill:null),ref=reference.find(x=>x[0]===name),total=ref?.[2]??null;

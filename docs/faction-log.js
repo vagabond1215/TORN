@@ -164,7 +164,7 @@ const tornFactionLog=(()=>{
  }
  function rowMarkup(x,channel,ownNames){
   const stamp=new Date(x.at).toISOString();
-  return '<tr><td class="faction-news-time"><time datetime="'+stamp+'" title="Torn City Time (UTC)">'+stamp.slice(0,10)+' '+stamp.slice(11,19)+'</time></td><td class="faction-news-entry">'+newsMarkup(x.text,channel,ownNames)+'</td><td class="faction-news-source">'+esc(x.displaySource)+'</td></tr>';
+  return '<tr><td class="faction-news-time"><time datetime="'+stamp+'" title="Torn City Time (UTC)">'+(typeof tornDateFormat!=="undefined"?tornDateFormat:require("./date-format.js")).utc(x.at,true,false)+'</time></td><td class="faction-news-entry">'+newsMarkup(x.text,channel,ownNames)+'</td><td class="faction-news-source">'+esc(x.displaySource)+'</td></tr>';
  }
  function content(){
   const snap=current(),local=companion.get(selected),rows=rowsFor(selected,records,query,local?.rows??[]),sources=channels.find(x=>x[0]===selected)[2],ownNames=factionNames(snap,tornGuideApi.state?.data);

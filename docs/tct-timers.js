@@ -16,7 +16,7 @@ const tornTctClock=(()=>{
     const d=new Date(at),local=mode==="local",pad=n=>String(n).padStart(2,"0");
     const day=local?d.getDate():d.getUTCDate(),month=local?d.getMonth():d.getUTCMonth();
     const parts=local?[d.getHours(),d.getMinutes(),d.getSeconds()]:[d.getUTCHours(),d.getUTCMinutes(),d.getUTCSeconds()];
-    return pad(day)+months[month]+" "+parts.map(pad).join(":")+(local?" Local":" TCT");
+    return pad(day)+months[month]+String(local?d.getFullYear():d.getUTCFullYear()).padStart(4,"0")+" "+parts.map(pad).join(":")+(local?" Local":" TCT");
   }
   const clockMode=()=>typeof tornGuidePreferences!=="undefined"&&tornGuidePreferences.get("clockMode")==="local"?"local":"tct";
   function syncClockMode(){

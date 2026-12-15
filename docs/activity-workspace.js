@@ -33,7 +33,7 @@ const tornWorkspace=(()=>{
   const stale=known&&Number.isFinite(maxAge)&&maxAge>0&&now-at>=maxAge;
   if(!connected)return {state:"disconnected",label:"Connect Torn API"};
   const labels=[];
-  if(known)labels.push("Observed "+new Date(at).toISOString().slice(0,16).replace("T"," ")+" TCT");
+  if(known)labels.push("Observed "+(typeof tornDateFormat!=="undefined"?tornDateFormat:require("./date-format.js")).utc(at,false,true));
   else labels.push("Not yet observed");
   if(known&&cached)labels.push("Restored cache");
   if(stale)labels.push("Stale");

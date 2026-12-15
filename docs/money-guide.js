@@ -8,7 +8,7 @@ const tornMoneyGuide=(()=>{
  const currentTab=()=>P().get().tab;
  const fmt=x=>typeof x==="number"&&Number.isFinite(x)?x.toLocaleString("en-US",{maximumFractionDigits:2}):"—";
  const cash=x=>typeof x==="number"&&Number.isFinite(x)?(x<0?"-$":"$")+fmt(Math.abs(x)):"—";
- const time=x=>Number.isFinite(x)&&x>0?new Date(x).toISOString().slice(0,16).replace("T"," ")+" TCT":"Not observed";
+ const time=x=>Number.isFinite(x)&&x>0?(typeof tornDateFormat!=="undefined"?tornDateFormat:require("./date-format.js")).utc(x,false,true):"Not observed";
  const data=()=>tornGuideApi.isConnected()?tornGuideApi.state.data:{};
  const balances=()=>M.balances(data().money);
  const source=k=>tornWorkspace.apiSource(({money:"Balances",networth:"Net worth",stocks:"Holdings",stockCatalog:"Stock catalog"})[k]??k,k);

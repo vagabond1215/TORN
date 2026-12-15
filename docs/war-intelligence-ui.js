@@ -3,7 +3,7 @@ const tornWarIntelligenceUi=(()=>{
  const M=tornWarIntelligence,esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
  const num=x=>typeof x==="number"&&Number.isFinite(x)?x.toLocaleString("en-US",{maximumFractionDigits:1}):"Unknown";
  const respect=x=>typeof x==="number"&&Number.isFinite(x)?x.toLocaleString("en-US",{maximumFractionDigits:2}):"—";
- const date=x=>Number.isSafeInteger(x)&&x>0&&x<8640000000000?new Date(x*1000).toISOString().slice(0,16).replace("T"," ")+" TCT":"Unknown";
+ const date=x=>Number.isSafeInteger(x)&&x>0&&x<8640000000000?(typeof tornDateFormat!=="undefined"?tornDateFormat:require("./date-format.js")).utc(x*1000,false,true):"Unknown";
  const age=x=>x?date(Math.floor(x/1000)):"Unknown";
  let scope=null,epoch=0,selected=null,archive=[],loading=false,loaded=false,archiveError=false,lastMarkup=null,archiveSavedStamp=null,newsRows=[];
  let comparison=null,desired=null,requesting=false,next=0,comparisonEpoch=0;
