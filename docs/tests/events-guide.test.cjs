@@ -16,3 +16,19 @@ assert.equal(M.phase({start:"10:00",end:"10:00"},Date.parse("2026-12-19T09:59Z")
 assert.equal(M.phase({start:"10:00",end:"10:00"},Date.parse("2026-12-31T10:00Z")),"Post-event");
 assert.equal(M.phase({},Date.parse("2026-12-19T10:00Z")),"Event window — verify personal times");
 console.log("Events: UTC dates, personal slot, daily isolation, coupon caps and collection calculations passed.");
+
+assert.deepEqual(M.dailyProgress({tasks:{santa:true,present:true,wheel:true},games:{wreath:true},coupons:5}),{gifts:3,wins:1,coupons:5,complete:true});
+assert.equal(M.dailyProgress({tasks:{santa:true,present:true,wheel:true},games:{wreath:true,ginger:true,hangman:true,claws:true,snowball:true},coupons:0}).complete,false);
+assert.equal(M.dailyProgress({tasks:{santa:true},coupons:5}).complete,false);
+assert.deepEqual(M.dailyProgress({}),{gifts:0,wins:0,coupons:0,complete:false});
+globalThis.tornWorkspace={esc:x=>String(x).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/"/g,"&quot;")};
+const current=M.defaultDay(),demo=M.changeDay({},current,x=>({...x,coupons:3,tasks:{santa:true},games:{wreath:true},runs:2}));
+const html=M.tracker(demo);
+assert.ok(html.includes("ct-daily-board"));assert.ok(html.includes("Daily reward goals: 2 gifts and 2 coupons remaining"));
+assert.equal((html.match(/class="ct-task is-done"/g)||[]).length,2);
+assert.equal((html.match(/data-event-group="tasks"/g)||[]).length,3);
+assert.equal((html.match(/data-event-group="games"/g)||[]).length,8);
+assert.equal((html.match(/<option value="2026-12-/g)||[]).length,13);
+assert.ok(html.includes("19DEC2026"));assert.ok(html.includes('data-event-fold="daily-results"'));assert.ok(html.includes('data-event-fold="daily-balances"'));
+assert.ok(!html.includes('type="date"'));assert.ok(!html.includes("Daily tracker · Torn City Time"));
+console.log("Compact daily checklist: manual coupon accuracy, completion state, date labels and detail controls passed.");
