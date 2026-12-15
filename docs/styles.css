@@ -3417,3 +3417,6 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
 
 /* Financial decisions: concise evidence and manual review prompts */
 .money-review-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:.5rem;margin:.65rem 0}.money-review-actions>div{min-width:0;padding:.55rem;border:1px solid var(--border);border-radius:4px;background:var(--raised)}.money-review-actions strong{font-size:.85rem;color:var(--accent-strong)}.money-review-actions p{font-size:.79rem;margin:.35rem 0}.money-review-actions button{max-width:100%;white-space:normal}
+
+/* Faction leadership review */
+.faction-review-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:.65rem;margin:.65rem 0}.faction-review-card{min-width:0;border:1px solid var(--border);border-radius:5px;padding:.65rem;background:var(--raised)}.faction-review-card h3{font-size:.87rem;margin:0 0 .4rem;color:var(--accent-strong)}.faction-review-card p{font-size:.8rem;margin:.35rem 0}.faction-review-card .workspace-metrics{grid-template-columns:repeat(auto-fit,minmax(min(100%,95px),1fr));gap:.35rem}.faction-review-card button{max-width:100%;white-space:normal;margin:.2rem 0}.ledger-review{margin:.65rem 0}

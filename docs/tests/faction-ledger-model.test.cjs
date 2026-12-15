@@ -53,3 +53,5 @@ assert.equal(M.sortPlayers(sortable,"money","desc").map(x=>x.id).join(","),"3,1,
 assert.equal(M.sortPlayers(sortable,"points","desc").map(x=>x.id).join(","),"3,1,2");
 assert.equal(sortable.map(x=>x.id).join(","),"3,1,2");
 assert.throws(()=>M.sortPlayers(sortable,"bad"),/Invalid/);
+
+const review=M.treasuryReview(s,{warKnown:true,error:"",reserved:300,general:400});assert.equal(review.coverage,100);assert.equal(review.claimGap,0);assert.equal(review.general,400);assert.ok(Math.abs(review.earmarkedPct-300/700*100)<1e-10);assert.equal(M.treasuryReview({...s,missing:1},{}),null);assert.equal(M.treasuryReview(s,{warKnown:false}).general,null);assert.equal(M.treasuryReview({...s,vault:200,liquid:0},{}).claimGap,100);assert.equal(M.treasuryReview({...s,positiveMembers:0},{}).coverage,null);

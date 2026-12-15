@@ -2,7 +2,7 @@
 const assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path");
 const read=p=>fs.readFileSync(path.join(__dirname,"..",p),"utf8");
 let snap={owner:11,faction:52984,connection:"1"},focused=false;
-const roster={accessPanel:()=>"<p>Settings</p>",renderSection:header=>header()+"<p>Roster content</p>",wire:()=>{}};
+const roster={accessPanel:()=>"<p>Settings</p>",renderSection:header=>header()+"<p>Roster content</p>",renderOverview:header=>header()+"<p>Leadership overview content</p>",wire:()=>{}};
 const war={render:header=>header()+"<p>War payout content</p>",wire:()=>{}};
 const ledger={render:(section,header)=>header()+(section==="player-accounts"?"<p>Player accounts content</p>":"<p>Ledger content</p>"),wire:()=>{}};
 const location={hash:"#faction-management"};
@@ -15,7 +15,7 @@ assert.ok(!view.innerHTML.includes("Settings"));
 assert.ok(!view.innerHTML.includes("War payout content"));
 assert.ok(view.innerHTML.indexOf("faction-management-nav")<view.innerHTML.indexOf("Roster content"));
 assert.equal((view.innerHTML.match(/id="topic-title"/g)||[]).length,1);
-select("war-payout");assert.ok(view.innerHTML.includes("War payout content"));assert.ok(!view.innerHTML.includes("Settings"));assert.ok(!view.innerHTML.includes("Roster content"));assert.ok(focused);
+select("overview");assert.ok(view.innerHTML.includes("Leadership overview content"));assert.ok(view.innerHTML.includes("data-faction-check"));assert.ok(!view.innerHTML.includes("Roster content"));select("war-payout");assert.ok(view.innerHTML.includes("War payout content"));assert.ok(!view.innerHTML.includes("Settings"));assert.ok(!view.innerHTML.includes("Roster content"));assert.ok(focused);
 assert.ok(management.render().includes("War payout content"));
 select("ledger");assert.ok(view.innerHTML.includes("Ledger content"));assert.ok(!view.innerHTML.includes("War payout content"));assert.ok(!view.innerHTML.includes("Roster content"));select("war-payout");
 select("player-accounts");assert.ok(view.innerHTML.includes("Player accounts content"));assert.ok(!view.innerHTML.includes("Ledger content"));select("war-payout");

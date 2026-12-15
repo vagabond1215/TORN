@@ -36,12 +36,23 @@ const tornFactionRoster=(()=>{
     const age=now-row.last;
     return {flag:age>=inactiveDays*day?"inactive":age>=reviewHours*3600000?"review":"active",age};
   }
-  function rosterRows(rows,now,{reviewHours=48,inactiveDays=7,filter="all",query="",sort="activity"}={}){
+  const states=["okay","hospital","jail","traveling","abroad"],activities=["online","idle","offline"];
+  const stateOf=x=>states.includes(String(x?.status??"").toLowerCase())?String(x.status).toLowerCase():"unknown";
+  const activityOf=x=>activities.includes(String(x?.activity??"").toLowerCase())?String(x.activity).toLowerCase():"unknown";
+  function readiness(rows){
+    if(!Array.isArray(rows)||!rows.length)return null;
+    const status=Object.fromEntries([...states,"unknown"].map(k=>[k,0])),activity=Object.fromEntries([...activities,"unknown"].map(k=>[k,0])),oc={yes:0,no:0,unknown:0};
+    let onlineOkay=0,onlineOkayNotOC=0;
+    for(const r of rows){const s=stateOf(r),a=activityOf(r);status[s]++;activity[a]++;oc[r.oc===true?"yes":r.oc===false?"no":"unknown"]++;if(s==="okay"&&a==="online"){onlineOkay++;if(r.oc===false)onlineOkayNotOC++;}}
+    const levels=rows.filter(r=>Number.isSafeInteger(r.level)&&r.level>=0),tenure=rows.filter(r=>Number.isSafeInteger(r.tenure)&&r.tenure>=0);
+    return {total:rows.length,status,activity,oc,onlineOkay,onlineOkayNotOC,averageLevel:levels.length===rows.length?levels.reduce((n,r)=>n+r.level,0)/rows.length:null,levelKnown:levels.length,tenureKnown:tenure.length};
+  }
+  function rosterRows(rows,now,{reviewHours=48,inactiveDays=7,filter="all",query="",sort="activity",status="all",online="all",oc="all"}={}){
     const review=Number(reviewHours),inactive=Number(inactiveDays);
     if(!Number.isFinite(review)||review<1||review>720||!Number.isFinite(inactive)||inactive<1||inactive>90||inactive*24<review)throw Error("Inactive threshold must not precede review threshold");
     const evaluated=rows.map(x=>({...x,...classify(x,now,review,inactive)})),q=String(query).trim().toLowerCase();
     const summary={total:evaluated.length,active:evaluated.filter(x=>x.age!==null&&x.age<day).length,review:evaluated.filter(x=>x.flag==="review").length,inactive:evaluated.filter(x=>x.flag==="inactive").length,unknown:evaluated.filter(x=>x.flag==="unknown").length};
-    const sorted=evaluated.filter(x=>(filter==="all"||x.flag===filter)&&(!q||x.name.toLowerCase().includes(q)||String(x.id).includes(q)||(x.position??"").toLowerCase().includes(q))).sort((a,b)=>{
+    const sorted=evaluated.filter(x=>(filter==="all"||x.flag===filter)&&(status==="all"||stateOf(x)===status)&&(online==="all"||activityOf(x)===online)&&(oc==="all"||(x.oc===true?"yes":x.oc===false?"no":"unknown")===oc)&&(!q||x.name.toLowerCase().includes(q)||String(x.id).includes(q)||(x.position??"").toLowerCase().includes(q))).sort((a,b)=>{
       if(sort==="name")return a.name.localeCompare(b.name)||a.id-b.id;
       if(sort==="tenure")return (b.tenure??-1)-(a.tenure??-1)||a.id-b.id;
       if(sort==="level")return (b.level??-1)-(a.level??-1)||a.id-b.id;
@@ -49,8 +60,9 @@ const tornFactionRoster=(()=>{
     });
     return {rows:sorted,summary};
   }
-  let prefs={reviewHours:48,inactiveDays:7,filter:"all",query:"",sort:"activity"},scope=null;
-  function resetPrefs(owner){if(scope!==owner){scope=owner;prefs={reviewHours:48,inactiveDays:7,filter:"all",query:"",sort:"activity"};}}
+  const defaults=()=>({reviewHours:48,inactiveDays:7,filter:"all",query:"",sort:"activity",status:"all",online:"all",oc:"all"});
+  let prefs=defaults(),scope=null;
+  function resetPrefs(owner){if(scope!==owner){scope=owner;prefs=defaults();}}
   const esc=x=>String(x??"Unknown").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const duration=ms=>ms===null?"Unknown":ms<60000?"<1m":ms<3600000?Math.floor(ms/60000)+"m":ms<day?Math.floor(ms/3600000)+"h "+Math.floor(ms%3600000/60000)+"m":Math.floor(ms/day)+"d "+Math.floor(ms%day/3600000)+"h";
   function accessStatus(){
@@ -74,16 +86,27 @@ const tornFactionRoster=(()=>{
     if(!snap)return "";
     const heading=header?header():'<div class="panel-heading"><h2>Member roster</h2></div>';
     if(!Array.isArray(snap.rows))return '<section class="panel faction-roster">'+heading+'<div class="panel-content"><p>Loading roster…</p></div></section>';
-    resetPrefs(snap.connection);
+    resetPrefs(JSON.stringify([snap.owner,snap.faction,snap.connection]));
     const labels={active:"No inactivity flag",review:"Review activity",inactive:"Inactive",unknown:"Unknown"};
-    const {rows,summary}=rosterRows(snap.rows,Date.now(),prefs);
+    const {rows,summary}=rosterRows(snap.rows,Date.now(),prefs),r=readiness(snap.rows),access=tornGuideApi.factionAccess();
     const options=(values,selected)=>values.map(([v,l])=>'<option value="'+v+'" '+(v===selected?'selected':'')+'>'+l+'</option>').join("");
     const stat=(l,n)=>'<div><small>'+l+'</small><strong>'+n+'</strong></div>';
-    return '<section class="panel faction-roster">'+heading+'<div class="panel-content"><div class="faction-summary">'+stat("Members",summary.total)+stat("Active <24h".replace("<","&lt;"),summary.active)+stat("Review",summary.review)+stat("Inactive",summary.inactive)+stat("Unknown",summary.unknown)+'</div><p class="fine-print">Snapshot '+esc((typeof tornDateFormat!=="undefined"?tornDateFormat:require("./date-format.js")).utc(snap.at,false,false))+' TCT. Last action is not a measure of time played or long-term activity. Growth, residence and consumable history are not loaded yet.</p>'+
-      '<form data-faction-filters class="faction-filters"><label>Search<input name="query" type="search" maxlength="100" value="'+esc(prefs.query)+'" placeholder="Name, ID or position"></label><label>Show<select name="filter">'+options([["all","All members"],["active","No inactivity flag"],["review","Review activity"],["inactive","Inactive"],["unknown","Unknown"]],prefs.filter)+'</select></label><label>Sort<select name="sort">'+options([["activity","Longest inactive first"],["name","Name"],["tenure","Tenure"],["level","Level"]],prefs.sort)+'</select></label><label>Review after (hours)<input type="number" name="reviewHours" min="1" max="720" required value="'+prefs.reviewHours+'"></label><label>Inactive after (days)<input type="number" name="inactiveDays" min="1" max="90" required value="'+prefs.inactiveDays+'"></label><button class="button secondary" type="submit">Apply filters</button><small data-faction-filter-error role="status"></small></form>'+
+    return '<section class="panel faction-roster">'+heading+'<div class="panel-content"><div class="faction-summary">'+stat("Members",summary.total)+stat("Active <24h".replace("<","&lt;"),summary.active)+stat("Review",summary.review)+stat("Inactive",summary.inactive)+stat("Unknown",summary.unknown)+'</div><p class="fine-print">Showing '+rows.length+' / '+summary.total+' members · '+(access.stale?"Access check is stale; refresh before relying on this retained roster. ":"")+(r?"Online + Okay: "+r.onlineOkay+" · OC status known: "+(r.oc.yes+r.oc.no)+" / "+r.total+". ":"")+'Snapshot '+esc((typeof tornDateFormat!=="undefined"?tornDateFormat:require("./date-format.js")).utc(snap.at,false,false))+' TCT. Last action is not a measure of time played or long-term activity. Growth, residence and consumable history are not loaded yet.</p>'+
+      '<form data-faction-filters class="faction-filters"><label>Search<input name="query" type="search" maxlength="100" value="'+esc(prefs.query)+'" placeholder="Name, ID or position"></label><label>Show<select name="filter">'+options([["all","All members"],["active","No inactivity flag"],["review","Review activity"],["inactive","Inactive"],["unknown","Unknown"]],prefs.filter)+'</select></label><label>Reported status<select name="status">'+options([["all","All statuses"],...states.map(x=>[x,x[0].toUpperCase()+x.slice(1)]),["unknown","Unknown"]],prefs.status)+'</select></label><label>Online state<select name="online">'+options([["all","All online states"],...activities.map(x=>[x,x[0].toUpperCase()+x.slice(1)]),["unknown","Unknown"]],prefs.online)+'</select></label><label>OC status<select name="oc">'+options([["all","All OC states"],["yes","In OC"],["no","Not in OC"],["unknown","Unknown"]],prefs.oc)+'</select></label><label>Sort<select name="sort">'+options([["activity","Longest inactive first"],["name","Name"],["tenure","Tenure"],["level","Level"]],prefs.sort)+'</select></label><label>Review after (hours)<input type="number" name="reviewHours" min="1" max="720" required value="'+prefs.reviewHours+'"></label><label>Inactive after (days)<input type="number" name="inactiveDays" min="1" max="90" required value="'+prefs.inactiveDays+'"></label><button class="button secondary" type="submit">Apply filters</button><small data-faction-filter-error role="status"></small></form>'+
       '<div class="faction-table-scroll"><table class="faction-table"><thead><tr><th>Member</th><th>Level</th><th>Position</th><th>Tenure</th><th>Last action</th><th>Status</th><th>OC</th><th>Activity review</th></tr></thead><tbody>'+
       rows.map(x=>'<tr><td><a href="https://www.torn.com/profiles.php?XID='+x.id+'" target="_blank" rel="noopener noreferrer">'+esc(x.name)+'</a><small> #'+x.id+'</small></td><td>'+esc(x.level)+'</td><td>'+esc(x.position)+'</td><td>'+esc(x.tenure===null?null:x.tenure+"d")+'</td><td>'+esc(duration(x.age))+'<small> '+esc(x.activity)+'</small></td><td>'+esc(x.status)+'</td><td>'+esc(x.oc===null?null:x.oc?"Yes":"No")+'</td><td class="faction-flag-'+x.flag+'">'+labels[x.flag]+'</td></tr>').join("")+
       '</tbody></table></div>'+(rows.length?'':'<p>No matching members.</p>')+'<p class="fine-print">Flags are review prompts, not disciplinary decisions. Filters are session-only. No financial operations are enabled.</p></div></section>';
+  }
+  function renderOverview(header){
+    const access=tornGuideApi.factionAccess(),snap=access.snapshot,r=readiness(snap?.rows),heading=header();
+    const jump=(id,label)=>'<button type="button" data-faction-section="'+id+'">'+esc(label)+'</button>';
+    const stats=items=>'<div class="workspace-metrics">'+items.map(([l,v])=>'<div><small>'+esc(l)+'</small><strong>'+esc(v===null?"—":v)+'</strong></div>').join("")+'</div>';
+    const group=(title,values)=>'<section class="faction-review-card"><h3>'+esc(title)+'</h3>'+stats(values)+'</section>';
+    let body='<p class="fine-print" role="status">'+esc(accessStatus())+'</p>';
+    if(!snap||access.stale||!r)body+='<p>Current access and roster observation required. Use refresh to verify; no leadership summary is inferred.</p>';
+    else {const s=rosterRows(snap.rows,Date.now()).summary;body+='<p class="fine-print">Roster observed '+esc((typeof tornDateFormat!=="undefined"?tornDateFormat:require("./date-format.js")).utc(snap.at,false,true))+' · Snapshot only; status and activity may change.</p>'+stats([["Members",r.total],["Last action under 24h",s.active],["Online + Okay",r.onlineOkay],["Activity review / inactive",s.review+s.inactive],["Last action unknown",s.unknown]])+'<div class="faction-review-grid">'+group("Reported status",Object.entries(r.status).map(([k,v])=>[k,v]))+group("Reported online state",Object.entries(r.activity).map(([k,v])=>[k,v]))+group("Organized crime status",[["In OC",r.oc.yes],["Not in OC",r.oc.no],["Unknown",r.oc.unknown],["Online + Okay + not in OC",r.onlineOkayNotOC]])+'</div><p class="fine-print">Online and Okay is an observed intersection, not proof of energy, life, availability for orders, battle stats or war participation. OC membership is not a readiness disqualification. No activity flag is a disciplinary decision.</p>';}
+    body+='<div class="faction-review-grid"><section class="faction-review-card"><h3>Member review</h3><p>Inspect activity, status and OC coverage before planning participation.</p>'+jump("roster","Open roster")+'</section><section class="faction-review-card"><h3>Treasury and obligations</h3><p>Review faction-owned liquidity, earmarks and player liabilities in the existing ledger.</p>'+jump("ledger","Open Faction Ledger")+' '+jump("player-accounts","Player accounts")+'</section><section class="faction-review-card"><h3>War preparation and payouts</h3><p>Use observed matchup and contribution evidence; review settlement separately.</p><a href="#war">Open War</a> '+jump("war-payout","Review war payout")+'</section></div>';
+    return '<section class="panel faction-roster">'+heading+'<div class="panel-content"><h2>Leadership overview</h2>'+body+'</div></section>';
   }
   function render(){return '<header class="panel topic-header"><h1 id="topic-title" tabindex="-1">Faction Management</h1></header>'+accessPanel()+renderSection();}
   function wire(view){
@@ -98,10 +121,10 @@ const tornFactionRoster=(()=>{
     view.addEventListener("submit",e=>{
       const form=e.target.closest("[data-faction-filters]");if(!form)return;
       e.preventDefault();const snap=tornGuideApi.factionAccess().snapshot;if(!snap){renderRoute();return;}
-      const d=new FormData(form),next={query:String(d.get("query")??""),filter:String(d.get("filter")),sort:String(d.get("sort")),reviewHours:Number(d.get("reviewHours")),inactiveDays:Number(d.get("inactiveDays"))};
+      const d=new FormData(form),next={query:String(d.get("query")??""),filter:String(d.get("filter")),sort:String(d.get("sort")),status:String(d.get("status")??"all"),online:String(d.get("online")??"all"),oc:String(d.get("oc")??"all"),reviewHours:Number(d.get("reviewHours")),inactiveDays:Number(d.get("inactiveDays"))};
       try{rosterRows(snap.rows,Date.now(),next);prefs=next;renderRoute();}catch(error){form.querySelector("[data-faction-filter-error]").textContent=String(error.message??error);}
     });
   }
-  return {keyContext,verifyNews,normalizeMembers,visible,classify,rosterRows,accessPanel,accessControls,refreshStatus,render,renderSection,wire};
+  return {keyContext,verifyNews,normalizeMembers,visible,classify,rosterRows,readiness,renderOverview,accessPanel,accessControls,refreshStatus,render,renderSection,wire};
 })();
 if(typeof module!=="undefined")module.exports=tornFactionRoster;

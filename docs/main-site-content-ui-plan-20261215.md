@@ -68,3 +68,15 @@ Risk is qualitative and scenario-based, not a probability or expected risk-adjus
 - Investments: selectable annual yield, cash-only and positive modeled downside modes; rank independent of wallet, separately mark funding as unverified, gap or fits entered budget. Recent price/holdings/item values and reviewed wallet capacity required for a fit. No guarantee of eligibility, costs or returns. No additional requests.
 - Financial actuals gate: log-history-observations-plan.md and log-durable-acceptance.md prohibit interpretation before authenticated exact type/field semantics, stable effect identity, ownership, revision and coverage acceptance. Keep durable Log disabled; no lexical money-field sums or unification of API and companion effects. Existing rehab evidence is purpose-specific, not a complete cash ledger. Future typed interpreter needs redacted exact type metadata, sign/unit/fee meaning, transfer exclusion, duplicate/conflict tests, replay identity and coverage. Do not mix transfers, balance differences, item market values or unrealized gains with realized cash flows.
 - 139 adapted assertions passed; native UI/full suite and authenticated evidence pending. Finance core planning complete enough to move to Faction/War; actuals remains gated.
+
+
+## Faction and War detailed segment — 15DEC2026 TCT
+| Area | Content and UI | Acceptance / next step |
+|---|---|---|
+| Leadership Overview | Docked read-only overview, member activity/status/OC coverage and exact observed intersections; review links to roster, ledger, accounts, war and payout | Existing access gate, stale access hides summary, native focus/layout |
+| Roster | Independent reported status, online state and OC filters alongside activity review, search and sorting; scoped session preference, matching count | Native filter and access-change interaction; no actual energy or battle-stat readiness claim |
+| Faction Ledger | Positive player claims, coverage, funding gap, earmarked share and unallocated funds in existing read-only balance display | Preserve existing Ledger authority, incomplete balances prevent diagnostic totals; no new journal/settlement |
+| Player Accounts | Existing reconciliation, reviewed classifications and coverage unchanged | Review typed evidence and transparency in separate phase |
+| War | Existing matchup/live archive and official contributions retained | Next: source-aware contributions, observed efficiency and readiness, verified chain attribution |
+| War Payout | Existing calculator and manual settlement boundaries unchanged | Next: draft profitability / costs and payout evidence, not new accounting or automatic payouts |
+112 adapted assertions passed ({"tests/faction-roster.test.cjs":29,"tests/faction-management-navigation.test.cjs":27,"tests/faction-ledger-model.test.cjs":56}). No extra API calls, no separate Faction Ledger integration, no draft stack merge. Native/full-suite/live acceptance pending.
