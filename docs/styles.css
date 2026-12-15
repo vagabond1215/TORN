@@ -3420,3 +3420,5 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
 
 /* Faction leadership review */
 .faction-review-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:.65rem;margin:.65rem 0}.faction-review-card{min-width:0;border:1px solid var(--border);border-radius:5px;padding:.65rem;background:var(--raised)}.faction-review-card h3{font-size:.87rem;margin:0 0 .4rem;color:var(--accent-strong)}.faction-review-card p{font-size:.8rem;margin:.35rem 0}.faction-review-card .workspace-metrics{grid-template-columns:repeat(auto-fit,minmax(min(100%,95px),1fr));gap:.35rem}.faction-review-card button{max-width:100%;white-space:normal;margin:.2rem 0}.ledger-review{margin:.65rem 0}
+
+.war-efficiency{margin:.65rem 0;border:1px solid var(--border);border-radius:4px;padding:.5rem}.war-efficiency summary{cursor:pointer;font-weight:600;color:var(--accent-strong)}.war-efficiency .faction-table-scroll{margin:.4rem 0}.war-profit-review{margin:.6rem 0}

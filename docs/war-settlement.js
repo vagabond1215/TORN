@@ -225,6 +225,13 @@ const tornWarSettlement=(()=>{
   return {net,cut,pool,deductions,totalHits,perHit:totalHits?pool/totalHits:null,members:members.map((x,i)=>({...x,payout:amounts[i].amount,factionEarned:factionAmounts[i].amount}))};
  }
  // Usage valuation is separate from actual stock replenishment and player payout.
+ // Draft economics from existing payout result; usage is a valuation, not a cash debit.
+ function profitabilityReview(gross,payout,used,price,{official=false,armoryComplete=false}={}){
+  const valid=n=>Number.isSafeInteger(n)&&n>=0;
+  if(!valid(gross)||!payout||![payout.cut,payout.pool,payout.deductions,payout.totalHits].every(valid)||BigInt(payout.cut)+BigInt(payout.pool)+BigInt(payout.deductions)!==BigInt(gross))return null;
+  const u=usageProfit(payout.cut,used,price);
+  return {gross,deductions:payout.deductions,factionCut:payout.cut,playerPool:payout.pool,hits:payout.totalHits,usage:u?.usage??null,netAfterUsage:u?.profit??null,margin:gross>0&&u?100*u.profit/gross:null,grossPerHit:payout.totalHits>0?gross/payout.totalHits:null,usagePerHit:payout.totalHits>0&&u?u.usage/payout.totalHits:null,netPerHit:payout.totalHits>0&&u?u.profit/payout.totalHits:null,official:official===true,armoryComplete:armoryComplete===true};
+ }
  function memberEconomics(member,settled,knownArmory,price){
   const xanax=knownArmory?int(member.xanax,"member Xanax count"):null;
   const xanaxValue=xanax===null||price===null||price===undefined?null:mul(xanax,int(price,"Xanax price"),"Xanax value");
@@ -305,6 +312,6 @@ const tornWarSettlement=(()=>{
   if(allocated>available)throw Error("Budget allocations exceed remaining faction funds.");
   return {gross,deductions,net,cut,pool,totalHits,perHit:totalHits?pool/totalHits:0,needed,restock,available,allocations,reserve:available-allocated,members:paid};
  }
- return {history,logHistory,matchHistory,logChains,combatSummary,report,windows,coverage,stockSnapshot,localXanax,reportDiscrepancies,settlementRows,page,summarize,calculate,pay,memberEconomics,marketPrice,cacheValue,usageProfit,allocateProfit,allocateWithGeneral,endMarketSample,saleComparison,adjustmentRecipients,validateAdjustments};
+ return {history,logHistory,matchHistory,logChains,combatSummary,report,windows,coverage,stockSnapshot,localXanax,reportDiscrepancies,settlementRows,page,summarize,calculate,pay,profitabilityReview,memberEconomics,marketPrice,cacheValue,usageProfit,allocateProfit,allocateWithGeneral,endMarketSample,saleComparison,adjustmentRecipients,validateAdjustments};
 })();
 if(typeof module!=="undefined")module.exports=tornWarSettlement;

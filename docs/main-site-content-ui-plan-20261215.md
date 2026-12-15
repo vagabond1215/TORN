@@ -80,3 +80,9 @@ Risk is qualitative and scenario-based, not a probability or expected risk-adjus
 | War | Existing matchup/live archive and official contributions retained | Next: source-aware contributions, observed efficiency and readiness, verified chain attribution |
 | War Payout | Existing calculator and manual settlement boundaries unchanged | Next: draft profitability / costs and payout evidence, not new accounting or automatic payouts |
 112 adapted assertions passed ({"tests/faction-roster.test.cjs":29,"tests/faction-management-navigation.test.cjs":27,"tests/faction-ledger-model.test.cjs":56}). No extra API calls, no separate Faction Ledger integration, no draft stack merge. Native/full-suite/live acceptance pending.
+
+
+### War efficiency and profitability follow-up (15DEC2026 TCT)
+- Active/retained attack-log reconciliation: collapsible observed faction efficiency comparison (participant attribution, unattributed attempts, hit rate, estimated energy, respect per attempt/100 estimated energy). Unknown respect suppresses respect ratios. No official payout weight mixing, no new requests.
+- Payout: review-only gross/adjustments/share/pool/usage valuation, margin and per-eligible-hit economics. Unknown usage suppresses net estimates; incomplete armory windows and provisional weights explicitly labeled. Saved manual gross is not verified receipt; no posting or settlement changes.
+- 226 adapted model assertions passed ({"tests/war-intelligence.test.cjs":100,"tests/war-settlement.test.cjs":126}); native UI/full suite and authenticated acceptance remain pending. Chain milestone attribution and historical realized profitability still gated. Dedicated main-site thread handoff maintained separately.
