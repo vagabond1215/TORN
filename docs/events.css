@@ -8,3 +8,5 @@
 .event-workspace li+li{margin-top:.5rem}
 
 .event-workspace .event-hero{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:.5rem}.event-workspace .event-hero p{margin:.35rem 0}.event-workspace .event-fold{border:1px solid var(--border,#68737b);border-radius:5px;margin:.5rem 0}.event-workspace .event-fold>summary{cursor:pointer;padding:.8rem;font-weight:700}.event-workspace .event-fold>div{padding:0 .5rem .5rem}.activity-workspace:has(.event-workspace) .faction-management-nav{flex-wrap:wrap}.event-workspace .event-fold .panel{margin:.35rem 0}
+
+.event-selector-bar{display:flex;align-items:center;gap:.6rem;flex-wrap:nowrap}.event-selector-bar>label{font-weight:700;white-space:nowrap}.event-selector-bar>select{flex:1;min-width:0;max-width:24rem;padding:.55rem .7rem;border:1px solid var(--border,#68737b);border-radius:4px;background:var(--surface,#30363a);color:inherit;font:inherit}.event-selector-bar .faction-management-actions{margin-left:auto}
