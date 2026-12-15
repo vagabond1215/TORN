@@ -81,3 +81,47 @@
 .event-guide-extra{margin:.45rem 0;border:1px solid var(--border);border-radius:4px}
 .event-guide-extra>summary{cursor:pointer;padding:.45rem .6rem;font-weight:600}
 .event-guide-extra>div{padding:.1rem .6rem .5rem}
+
+/* Christmas Town daily board: compact, readable progress and tap-sized checklist tiles. */
+.event-workspace .ct-daily-board{padding:.1rem .25rem .35rem;display:grid;gap:.65rem}
+.ct-day-toolbar,.ct-day-select,.ct-check-heading,.ct-loot-counts{display:flex;align-items:center;flex-wrap:wrap;gap:.4rem .65rem}
+.ct-day-toolbar,.ct-check-heading{justify-content:space-between}
+.ct-day-select label,.ct-season-count,.ct-check-heading>span{font-size:.84rem;color:var(--muted);font-weight:500}
+.ct-day-select select{width:auto;min-width:9.4rem;padding:.35rem .55rem;border:1px solid var(--border);border-radius:4px;background:var(--surface);color:var(--text);font:inherit}
+.ct-day-select button,.ct-loot-summary button{padding:.35rem .65rem;min-height:0;margin:0}
+.ct-season-count strong,.ct-loot-counts strong{color:var(--text);margin-left:.25rem;font-variant-numeric:tabular-nums}
+.ct-daily-progress{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.45rem}
+.ct-progress-item{display:grid;gap:.2rem;align-content:start;min-width:0;padding:.55rem .65rem;border:1px solid var(--border);border-radius:4px;background:var(--surface)}
+.ct-progress-item>span,.ct-progress-item>small{font-size:.78rem;color:var(--muted)}
+.ct-progress-item>strong{font-size:1.2rem;line-height:1.1;font-variant-numeric:tabular-nums}
+.ct-progress-item>strong small{font-size:.82rem;color:var(--muted);font-weight:500}
+.ct-progress-item progress{width:100%;height:6px;accent-color:var(--accent);border:0;border-radius:5px;overflow:hidden;background:var(--raised)}
+.ct-progress-item progress::-webkit-progress-bar{background:var(--raised);border-radius:5px}
+.ct-progress-item progress::-webkit-progress-value{background:var(--accent);border-radius:5px}
+.ct-progress-item progress::-moz-progress-bar{background:var(--accent);border-radius:5px}
+.ct-progress-item.is-complete{border-color:var(--accent)}
+.ct-progress-item.is-complete>strong,.ct-daily-status.is-complete{color:var(--accent-strong)}
+.ct-daily-status{font-size:.85rem;color:var(--muted);padding:.1rem .15rem}
+.ct-check-section{min-width:0;border-top:1px solid var(--border);padding-top:.55rem}
+.ct-check-heading{margin-bottom:.4rem}
+.ct-check-heading h3{margin:0;font-size:.96rem;font-weight:700}
+.ct-task-grid{display:grid;gap:.4rem;grid-template-columns:repeat(3,minmax(0,1fr))}
+.ct-task-grid.ct-games{grid-template-columns:repeat(4,minmax(0,1fr))}
+.ct-task{display:flex;align-items:center;gap:.5rem;min-width:0;min-height:3.25rem;box-sizing:border-box;padding:.5rem .55rem;border:1px solid var(--border);border-radius:4px;background:var(--surface);cursor:pointer}
+.ct-task:hover{background:var(--raised)}
+.ct-task:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+.ct-task input[type=checkbox]{width:1.15rem;height:1.15rem;flex:0 0 auto;margin:0;accent-color:var(--accent);cursor:pointer}
+.ct-task-copy{display:grid;gap:.1rem;flex:1;min-width:0;overflow-wrap:anywhere}
+.ct-task-copy strong{font-size:.87rem;line-height:1.3}
+.ct-task-copy small{font-size:.73rem;font-weight:400;color:var(--muted);line-height:1.25}
+.ct-task-coordinate{align-self:flex-start;font-size:.72rem;font-weight:400;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.ct-task.is-done{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 9%,var(--surface))}
+.ct-task.is-done .ct-task-copy strong{color:var(--accent-strong)}
+.ct-check-note,.ct-loot-summary>p{margin:.3rem 0;font-size:.8rem;font-weight:400;color:var(--muted);line-height:1.4}
+.ct-loot-counts{font-size:.85rem;gap:.35rem 1rem;margin:.35rem 0}
+.ct-tracker-detail{border:1px solid var(--border);border-radius:4px;background:var(--surface)}
+.ct-tracker-detail>summary{cursor:pointer;font-size:.88rem;font-weight:600;padding:.45rem .65rem}
+.ct-tracker-detail>div{padding:0 .65rem .35rem}
+@media(max-width:1000px){.ct-task-grid.ct-games{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:640px){.ct-task-grid.ct-gifts,.ct-task-grid.ct-games,.ct-daily-progress{grid-template-columns:repeat(2,minmax(0,1fr))}.ct-task{flex-wrap:wrap}.ct-task-coordinate{margin-left:auto}.ct-task-copy strong{font-size:.83rem}}
+@media(max-width:380px){.ct-task-grid.ct-gifts,.ct-task-grid.ct-games{grid-template-columns:1fr}}
