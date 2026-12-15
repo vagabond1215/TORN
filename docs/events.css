@@ -63,3 +63,21 @@
  .event-selector-bar .event-selector-timing{order:4;flex:1 0 100%;box-sizing:border-box;border-top:1px solid var(--border);padding:.35rem .7rem}
  #topic-view > .activity-workspace > .event-selector-bar > .faction-management-actions{margin-left:0}
 }
+
+/* Beginner guide: plain reading flow, one entry action, compact optional reference tables. */
+.event-workspace .ct-beginner-guide .event-guide-start{background:transparent;border-left:0;padding:.1rem .15rem .65rem;border-bottom:1px solid var(--border)}
+.ct-beginner-guide .event-guide-opening{font-size:1.06rem;margin:0 0 .5rem;line-height:1.55}
+.ct-beginner-guide .event-guide-entry{display:flex;flex-wrap:wrap;align-items:center;gap:.45rem .75rem;margin:.7rem 0 .15rem}
+.ct-beginner-guide .event-guide-enter{display:inline-flex;align-items:center;padding:.45rem .7rem;border:1px solid var(--accent-strong);border-radius:4px;font-weight:700;color:var(--accent-strong);text-decoration:none}
+.ct-beginner-guide .event-guide-enter:hover{text-decoration:underline;background:var(--raised)}
+.ct-beginner-guide .event-guide-entry span{color:var(--muted);font-size:.86rem}
+.ct-beginner-guide .event-guide-step{padding:.65rem .15rem}
+.ct-beginner-guide .event-guide-actions{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem .75rem}
+.ct-beginner-guide .event-guide-actions>a,.ct-beginner-guide .event-guide-extra a{text-decoration:underline;text-underline-offset:2px}
+.event-currency-priorities{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:.65rem 1.1rem;margin:.5rem 0}
+.event-currency-priorities>div{border-left:2px solid var(--border);padding:0 .65rem}
+.event-currency-priorities h4{margin:.15rem 0;font-size:.98rem}
+.event-speed-order{font-size:.88rem;font-weight:600}
+.event-guide-extra{margin:.45rem 0;border:1px solid var(--border);border-radius:4px}
+.event-guide-extra>summary{cursor:pointer;padding:.45rem .6rem;font-weight:600}
+.event-guide-extra>div{padding:.1rem .6rem .5rem}

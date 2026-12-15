@@ -8,6 +8,13 @@ a.equal(Object.keys(W.plans).length,20);
 for(const e of C.entries.filter(e=>e.id!=="christmas"))a.equal(W.plans[e.id].length,3);
 globalThis.tornWorkspace={esc:x=>String(x).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/"/g,"&quot;")};
 const h=W.christmas(w,"Starts in 1d 0h 0m","PREP","END",now);
-a.ok(h.includes("Enter Christmas Town HERE"));a.ok(h.includes("data-event-guide-countdown"));a.ok(h.includes("data-event-jump=\"daily\""));a.ok(h.includes("data-event-jump=\"collection\""));a.ok(h.includes("data-event-jump=\"tools\""));a.ok(h.includes("PREP")&&h.includes("END"));a.ok(h.indexOf("1. Get ready")<h.indexOf("6. Rewards"));
+a.ok(h.includes("Enter Christmas Town HERE"));a.ok(h.includes("data-event-guide-countdown"));a.ok(h.includes("data-event-jump=\"daily\""));a.ok(h.includes("data-event-jump=\"collection\""));a.ok(h.includes("data-event-jump=\"tools\""));a.ok(h.includes("PREP")&&h.includes("END"));a.ok(h.indexOf("Before it opens")<h.indexOf("Enter Christmas Town HERE"));a.ok(h.indexOf("Enter Christmas Town HERE")<h.indexOf("1. Complete your daily goals"));a.ok(h.indexOf("2. Spend your rewards wisely")<h.indexOf("3. Find Santa"));a.ok(h.indexOf("5. Build permanent bonuses")<h.indexOf("6. Before the event ends"));
 for(const e of C.entries.filter(e=>e.id!=="christmas")){const h=W.other(e,w,"Starts soon",C.goUrl(e.id),[],now);a.ok(h.includes("How to participate"));a.ok(h.includes("Event rules and rewards"));a.ok(!h.includes('data-event-jump="resources"'));}
 console.log("Event walkthrough phases, all event plans, game/map references and jump controls passed.");
+
+a.deepEqual(W.opening(w,"Starts in 1d 0h 0m",now),{prefix:"Be online when your Christmas Town event opens in ",timer:"1d 0h 0m",suffix:"."});
+a.deepEqual(W.opening(w,"Ends in 1d 0h 0m",w.start),{prefix:"Christmas Town is open now. You have ",timer:"1d 0h 0m",suffix:" left."});
+a.equal(W.opening(w,"Ended",w.end).timer,"");
+a.ok(W.opening(null,"Date to be announced",now).prefix.includes("calendar"));
+a.ok(h.includes("New players can skip this"));a.ok(h.includes("Snowshoes (30 Bucks)"));a.ok(h.includes("not ordinary Torn Points"));a.ok(h.includes("00:00 TCT"));
+a.ok(h.includes("event-guide-extra"));a.ok(h.includes('data-event-guide-suffix'));
