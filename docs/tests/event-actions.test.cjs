@@ -20,3 +20,12 @@ const ct={id:"christmas",start:now+86400000,end:now+3*86400000,exact:true};
 const row=E.build([ct],{},C,P,M,state,info,{},[],now)[0];a.equal(row.title,"Review the upcoming Christmas Town event page");a.equal(row.cards.length,0);a.equal(row.detail,undefined);
 a.deepEqual(E.categories([w],C,P,now),["Flower","Plushie"]);a.equal(E.build([w],p,C,P,M,state,info,context,routes,now)[0].trip.name,"Dahlia");
 console.log("Contextual event actions: inventory completeness, set shortages, budget, travel timing and growth protection passed.");
+
+a.equal(E.trip(cards,E.norm({...p.eventActionSettings,priority:"money"}),context,routes,now),null);
+a.equal(E.trip(cards,E.norm({...p.eventActionSettings,priority:"money"}),{...context,prices:{Dahlia:2000}},routes,now).saving,10500);
+a.equal(E.trip(cards,E.norm({...p.eventActionSettings,priority:"money"}),{...context,prices:{Dahlia:500}},routes,now),null);
+const filled={inventory:{Flower:M.sets.flower.map(name=>({name,amount:12})),Plushie:M.sets.plushie.map(name=>({name,amount:12}))},data:{}};
+a.equal(E.build([w],p,C,P,M,filled,info,context,routes,now)[0].cards.length,0);
+a.equal(E.norm({capacity:44}).capacity,0);
+a.equal(E.marketPrices({data:{itemCatalog:{items:[{id:260,name:"Dahlia",market_value:2500}]}}},info,now).Dahlia,2500);
+a.deepEqual(E.marketPrices({data:{itemCatalog:{items:[{id:260,name:"Dahlia",market_value:2500}]}}},()=>({at:now-999999}),now),{});

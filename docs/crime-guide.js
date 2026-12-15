@@ -1888,10 +1888,11 @@ const tornCrimeGuide = (() => {
     const wallet=money?.wallet??money?.cash,energyCurrent=energy?.current,energyMax=energy?.maximum;
     // Without a verified energy bar and next tick, use the shorter 10-minute tick as a conservative bound.
     const room=fresh("bars")&&Number.isFinite(energyCurrent)&&Number.isFinite(energyMax)?Math.max(0,Math.floor((energyMax-energyCurrent)/5)-1)*600000:null;
-    const eventContext={focus:prefs.priority,deadline,wallet:fresh("money")&&Number.isSafeInteger(wallet)&&wallet>=0?wallet:null,trainingReserve:training.budget,energyRoomMs:room,canTravel:home&&!hospital&&!training.activity.blocked&&!race&&raceKnown&&!war?.stale&&war?.phase!=="active"&&war?.phase!=="stacking"&&fresh("profile")&&fresh("travel")&&["okay","ok"].includes(String(profile?.status?.state??"").toLowerCase())&&Number(state.identity?.level??profile?.level)>=15&&interests.includes("Travel")};
+    const externalBlocking=tornActivityScheduler.externalEvents(now).filter(x=>x.blocking&&x.end>now),eventDeadline=Math.min(deadline,...externalBlocking.map(x=>Math.max(now,x.start)));
+    const eventContext={focus:prefs.priority,deadline:eventDeadline,wallet:fresh("money")&&Number.isSafeInteger(wallet)&&wallet>=0?wallet:null,trainingReserve:training.budget,energyRoomMs:room,canTravel:home&&!hospital&&!training.activity.blocked&&!race&&raceKnown&&!war?.stale&&war?.phase!=="active"&&war?.phase!=="stacking"&&fresh("profile")&&fresh("travel")&&["okay","ok"].includes(String(profile?.status?.state??"").toLowerCase())&&Number(state.identity?.level??profile?.level)>=15&&interests.includes("Travel")&&training.settings.travel!=="business"};
     // Never propose departure on an overdue training step or without a verified deadline.
     if(training.scheduled.some(e=>e.start<=now)||training.session&&!training.scheduled.length)eventContext.canTravel=false;
-    return {...actionSelection({focus:prefs.priority,training,travel,war,hospital,items:candidates,interests,home:home&&!hospital,held:training.recoveryHeld}),war,travel,hospital,now,eventContext,eventRoutes:tornActivityScheduler.travelOpportunities(now,deadline,training.settings)};
+    return {...actionSelection({focus:prefs.priority,training,travel,war,hospital,items:candidates,interests,home:home&&!hospital,held:training.recoveryHeld}),war,travel,hospital,now,eventContext,eventRoutes:tornActivityScheduler.travelOpportunities(now,eventDeadline,training.settings)};
   }
   function actionPrimary(model,training){
     const p=training.plan,fmt=v=>v==null?"Unavailable":number(Math.round(v)),names={xanax:"Xanax",ecstasy:"Ecstasy",candy:"Candy",dvd:"Erotic DVD",refill:"Points refill"};
