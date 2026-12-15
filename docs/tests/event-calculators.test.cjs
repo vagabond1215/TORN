@@ -20,3 +20,19 @@ a.deepEqual(M.consumable("beer",1,10,60,180),{uses:3,normal:3,event:15,extra:12,
 a.equal(M.consumable("caffeine",20,5,0,120),null);
 a.equal(M.consumable("diabetes",100,1,30,0).event,0);
 console.log("Seasonal calculators: basket progression, upgrade ownership, missing set data, trip profit and consumable limits passed.");
+
+const at=Date.parse("2026-12-14T12:00Z"),snap={at,coverage:"page-end"},rows=[{name:"Dahlia",amount:7},{name:"Dahlia",amount:3},{name:"Orchid",amount:2},{name:"Other Flower",amount:90}];
+a.equal(M.observedSet("flower",rows,snap,at).Dahlia,10);
+a.equal(M.observedSet("flower",rows,snap,at).Orchid,2);
+a.equal(M.observedSet("flower",rows,snap,at).Peony,0);
+a.equal(M.observedSet("flower",rows,{...snap,coverage:"partial"},at),null);
+a.equal(M.observedSet("flower",rows,{...snap,at:at-900001},at),null);
+a.equal(M.observedSet("flower",rows,{...snap,error:"failed"},at),null);
+a.equal(M.observedSet("flower",[{name:"Dahlia",amount:-1}],snap,at),null);
+a.equal(M.observedSet("unknown",rows,snap,at),null);
+a.deepEqual(M.energyBudget(24,150,10,100,750,100,25),{potential:720,natural:720,total:1620,available:1520,actions:60,remaining:20,reserveShortfall:0});
+a.deepEqual(M.energyBudget(24,100,15,50,0,500,25),{potential:480,natural:240,total:340,available:0,actions:0,remaining:0,reserveShortfall:160});
+a.equal(M.energyBudget(1,0,10,101,0,0,25),null);
+a.equal(M.energyBudget(1,0,12,100,0,0,25),null);
+a.equal(M.energyBudget(1,0,10,100,0,0,0),null);
+console.log("Observed Museum imports and energy budget checks passed.");
