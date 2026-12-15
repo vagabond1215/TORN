@@ -107,3 +107,35 @@ Arrays indexed horizons 1..6:
 | Flower mean |141.3,230.3,311.4,390.4,461.8,541.8|-4.2,-11.8,-15.7,-21.1,-26,-29.7|206,297.4,404.6,500.2,595.3,690.9|4.5,3.4,0,0,1.1,0|
 | Flower trend |172.1,309.6,456.9,613.5,774.4,999.3|-2.9,-8.9,-10.5,-11.4,-8.7,-1|242.4,396.8,586.1,790.6,1021.1,1289.6|7.9,0,3.4,1.1,2.2,1.1|
 Median lowest MAE across all horizons; mean lower bias but greater dispersion. Missing events and censoring may inflate errors; don't correct median bias blindly. Next compare separately modeled in-stock duration and sellout-to-restock delay, fixed flight-horizon availability, and rolling re-issuance after observed events. Evaluate uncertainty, not exact cycle count alone. 
+
+
+## Component replay, executed in Python (2026-12-15)
+Runnable source: [research/travel-cycle-replay.py](research/travel-cycle-replay.py). Run locally with Python 3: `python docs/research/travel-cycle-replay.py path/to/xanax-30d.json path/to/blossom-30d.json`. Uses only standard library. Inputs are the original 064844 and 065420 exports; no network. Source groups distinct quantities at exact timestamp; positive groups treated as in stock, mixed zero/positive unknown, gaps >5m break continuity; qualifying restock follows >=5m observed zero. This experiment uses state only, so averaging positive values is immaterial. Component samples are admitted only after their terminating observation is known. Forecast issued at first positive observation, score against future transition midpoint. Same origins per training window for all four models; window 5 also requires eight historical component samples as warmup. No independent final holdout; overlapping origins and censored/missed cycles. No anomaly adjudication or purchasing-success interpretation.
+Xanax: 218 reconstructed restocks, 146 bounded in-stock durations, 120 bounded replenishment delays. Flower: 103, 58, 64. Eight-sample windows: 196 and 84 eligible origins.
+Eight-sample MAE / signed bias / population SD arrays, minutes horizons 1–6:
+| Market/model | MAE | Bias | SD |
+|---|---|---|---|
+| Xanax whole median |70.7,134.5,191.5,241.6,296.3,352.3|-43.3,-87.6,-132.5,-177.3,-225.8,-274.8|148.2,223.5,275,316.3,373.3,431.8|
+| Xanax whole mean |92,164.2,218.5,265.9,320.6,381.2|2,3,3.5,3.9,.8,-3|153.6,237.6,303.4,361.8,437.5,520.4|
+| Xanax split median |64.7,125,184.7,244.3,306.8,369.1|-56.8,-114.6,-173,-231.4,-293.3,-355.9|144.2,211.9,258.6,296.5,347.6,398.5|
+| Xanax split mean |66.6,126,180.7,233.2,287.9,341.6|-50.7,-102.5,-154.9,-207.1,-263.1,-319.6|142.9,208.6,252,286.1,334.5,382.8|
+| Flower whole median |127.9,219.1,308.4,376.2,429.2,488.7|-32.8,-65.4,-99.8,-134.7,-165.9,-196.4|195.7,283.1,378.7,458.4,534.9,607.4|
+| Flower whole mean |137.7,233.7,320.9,402.7,473.5,555.2|-2.3,-4.3,-8.2,-12.5,-13.2,-13.1|202,301,413.3,511,607.3,705.8|
+| Flower split median |126.2,220.7,309.8,385.2,448.3,511.2|-66.4,-132.4,-200.4,-268.8,-333.5,-397.5|192.5,273.8,355.2,419.2,474.6,527.8|
+| Flower split mean |127.1,223.5,311.8,384.3,440.4,509.2|-66.1,-131.9,-199.7,-267.8,-332.3,-396.1|195.4,282,368.9,438.7,501.7,566|
+
+Window sensitivity (sixth-horizon MAE; same origins within each row, NOT across windows):
+| Market/window | origins | whole median | whole mean | split median | split mean |
+|---|---:|---:|---:|---:|---:|
+| Xanax 5 |196|362.7|372.3|371.3|344.9|
+| Xanax 8 |196|352.3|381.2|369.1|341.6|
+| Xanax 10 |193|351.6|363|372.7|344.3|
+| Xanax 20 |178|365.8|322|386.9|360.4|
+| Xanax 40 |145|420.5|370.2|452.9|420.2|
+| Flower 5 |84|525.5|572.5|538.1|554.9|
+| Flower 8 |84|488.7|555.2|511.2|509.2|
+| Flower 10 |80|471.5|556.1|509.8|518|
+| Flower 20 |65|438.5|511.1|438.9|466.4|
+| Flower 40 |32|442.3|416.9|472.4|486.8|
+
+Split models offer modest next-restock improvement and lower dispersion, but more early bias, likely partly selection/censoring: bounded components omit missing cycles and long uncertain intervals, whereas observed inter-event intervals include them. Do not infer causality or blindly bias-correct. Next compare models at fixed flight horizons, re-anchor to observed sellout, and test candidate windows on common chronological origins with separate final holdout. Report unknowns/coverage. Script prints all horizon results for all windows; per-prediction machine-readable output remains TODO. Prior research reports retained for continuity, not release evidence. No production runtime changes.
