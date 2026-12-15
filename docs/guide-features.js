@@ -125,7 +125,7 @@ const tornGuideApi=(()=>{
     stocks:["stocks","stockCatalog","itemCatalog"],
     education:["education","educationCatalog","merits","meritCatalog","stocks","stockCatalog","perks"],
     inventory:["itemCatalog"],
-    events:[], eventPlanner:["calendarCatalog","calendar","cooldowns"], log:[], racing:["skills"], raceHistory:[], faction:[], "faction-management":[], attacking:["bars","battlestats","perks","equipment"], attackHistory:[], war:["factionRankedWars","factionWars"], tools:[]
+    events:[], eventPlanner:["calendarCatalog","calendar","cooldowns"], eventResources:["bars","cooldowns","refills","factionWars"], log:[], racing:["skills"], raceHistory:[], faction:[], "faction-management":[], attacking:["bars","battlestats","perks","equipment"], attackHistory:[], war:["factionRankedWars","factionWars"], tools:[]
   };
   const state={identity:null,data:{},inventory:{},errors:{},inventoryErrors:{},
     fetchedAt:{},failedAt:{},cachedSources:{},sourceMeta:{},updated:null,loading:false,cached:false,
