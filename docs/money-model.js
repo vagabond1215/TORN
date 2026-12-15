@@ -175,6 +175,39 @@ const tornMoneyModel=(()=>{
   const hhi=total?weighted.reduce((n,r)=>n+(r.weight/100)**2,0):null;
   return {total,positions:weighted,largest:weighted[0]?.weight??null,topThree:total?weighted.slice(0,3).reduce((n,r)=>n+r.weight,0):null,hhi,effective:hhi?1/hhi:null};
  }
- return {balances,networth,plan,planKeys,sample,merge,change,bankQuote,deployable,funding,stockOpportunity,horizonPlan,historyWindow,historySeries,allocation,reinvest,passiveSavings,stockSamples,mergeStockPrices,stockRisk,concentration};
+ // Decision review: no spend approval from a cache, default budget, or forecast.
+ function evidence(info,now,maxAge){
+  if(!Number.isSafeInteger(now)||!Number.isFinite(maxAge)||maxAge<=0||!Number.isSafeInteger(info?.at)||info.at<=0||info.at>now)return "unknown";
+  if(info.error||info.failure)return "failed";
+  if(info.cached)return "cached";
+  if(info.coverage==="partial"||info.coverage==="bounded")return "partial";
+  return now-info.at>=maxAge?"stale":"recent";
+ }
+ function fundingReview(b,inputs,confirmed,walletEvidence,now){
+  const complete=confirmed===true&&planKeys.every(k=>money(inputs?.[k])!==null);
+  const p=complete?plan(b?.wallet,inputs):null,capacity=complete?deployable(b?.wallet,inputs):null;
+  const immediate=complete&&money(b?.wallet)!==null&&p?.expenses!==null?signed(Math.max(0,inputs.reserve+p.expenses-b.wallet)):null;
+  const actions=[];
+  if(walletEvidence!=="recent")actions.push("refresh");
+  if(!complete)actions.push("budget");
+  if(immediate>0)actions.push("protect");
+  if(p?.net<0)actions.push("deficit");
+  if(b?.bankActive===true)actions.push(Number.isFinite(b.until)&&b.until<=now?"bank-collect":"bank-locked");
+  else if(b?.bankActive!==false)actions.push("bank-unknown");
+  if(!actions.length)actions.push("compare");
+  return {complete,capacity,immediate,weeklyNet:p?.net??null,actions,available:walletEvidence==="recent"&&complete?capacity:null};
+ }
+ function rankStockReview(rows,{mode="yield",stress=10,capacity=null,priceRecent=false,holdingsRecent=false,itemRecent=false}={}){
+  const candidates=[];
+  for(const row of rows??[]){
+   const o=stockOpportunity(row,stress,capacity);
+   if(o.nextRoi===null||o.nextRoi<=0||mode==="cash"&&o.kind!=="cash"||mode==="stress"&&(o.down===null||o.down<=0))continue;
+   const ready=priceRecent&&holdingsRecent&&row.shares!=null&&(o.kind!=="item"||itemRecent);
+   const fundingState=!ready||capacity===null||o.shortfall===null?"unverified":o.shortfall>0?"gap":"fits";
+   candidates.push({ticker:row.ticker,name:row.name,kind:o.kind,yield:o.nextRoi,down:o.down,additional:o.additional,shortfall:fundingState==="unverified"?null:o.shortfall,fundingState,proxy:row.shares==null,inputsRecent:ready});
+  }
+  return candidates.sort((a,b)=>b.yield-a.yield||String(a.ticker).localeCompare(String(b.ticker)));
+ }
+ return {balances,networth,plan,planKeys,sample,merge,change,bankQuote,deployable,funding,stockOpportunity,horizonPlan,historyWindow,historySeries,allocation,reinvest,passiveSavings,stockSamples,mergeStockPrices,stockRisk,concentration,evidence,fundingReview,rankStockReview};
 })();
 if(typeof module!=="undefined")module.exports=tornMoneyModel;

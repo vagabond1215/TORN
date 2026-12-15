@@ -49,3 +49,7 @@ Capital allocation and protected funding totals, break-even and bank-comparison 
 
 ### Stock risk evidence and concentration (15DEC2026 TCT)
 Implemented bounded stock-specific archive using existing catalog refresh, sample-based risk with coverage/minimum count, and complete-portfolio concentration. 114 adapted assertions passed. Native storage, authenticated and visual acceptance pending; actual historical results depend on future successful observations, not retrospective backfill. No actual income attribution inferred.
+
+
+### Finance decision review (15DEC2026 TCT)
+Implemented review prompts and ranked investment comparison modes, explicit budget confirmation, freshness-gated funding fit, bank state and reserve shortfall. 139 adapted assertions passed; native acceptance pending. Actual income and expenses deferred by documented Log evidence gates, not silently treated as zero. Next Faction/War.

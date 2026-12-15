@@ -3414,3 +3414,6 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
 
 /* Stock concentration: observed market-value weights */
 .money-concentration{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:.55rem 1rem;margin:.6rem 0}.money-weight-track{height:.48rem;border-radius:4px;background:var(--raised);overflow:hidden}.money-weight-track span{display:block;height:100%;background:var(--accent-strong);border-radius:4px}.money-concentration strong{color:var(--text)}
+
+/* Financial decisions: concise evidence and manual review prompts */
+.money-review-actions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:.5rem;margin:.65rem 0}.money-review-actions>div{min-width:0;padding:.55rem;border:1px solid var(--border);border-radius:4px;background:var(--raised)}.money-review-actions strong{font-size:.85rem;color:var(--accent-strong)}.money-review-actions p{font-size:.79rem;margin:.35rem 0}.money-review-actions button{max-width:100%;white-space:normal}
