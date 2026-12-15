@@ -61,3 +61,7 @@ Implemented Overview, readiness evidence counts, combined roster filters, curren
 
 ### War efficiency and profitability (15DEC2026 TCT)
 Observed faction efficiency and draft per-hit/usage/margin review implemented; 226 adapted assertions passed. Actual realized profit and milestone attribution remain unverified. Native acceptance pending. Dedicated main-site thread handoff created.
+
+
+### War milestone evidence and selected historical review (15DEC2026 TCT)
+Implemented provisional milestone-counter and chain-window association, conflict and coverage labels, and selected completed report versus observed member contributions. 257 adapted assertions passed; official chain bonus attribution and actual realized profit remain gated. Native acceptance pending.

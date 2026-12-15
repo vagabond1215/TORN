@@ -80,3 +80,7 @@ User requests one cache MV and move non-financial aggregate metrics to War. Payo
 
 ### Active-war contributions checkpoint (2026-12-03)
 See development-handoff.md latest checkpoint. Live own-faction attack endpoint in both directions, observed per-side and per-member totals and outcome breakdown; shared budget, bounded window splits, provisional coverage, no payout effects. Native validation remains open; completed-war report remains authoritative.
+
+
+### 15DEC2026 — Milestone evidence and selected completed member reconciliation
+Baseline 670400d2bc0f152f144cd7063f699978b6198a1d. Reuse retained successful own-faction attack counters and completed chain list windows only; stable attack ID duplicate suppression, conflict quarantine, exact milestone ladder, unique overlapping chain window and no competing candidate for chain/milestone. Match is provisional, never an official bonus attribution; no bonus-respect sum. Unresolved evidence and collected window coverage labeled. Active wars lack completed chain list by design. Selected completed official report compared to separately retained observed hits/attempts/assists/respect, no present roster; hit difference only with collected attack windows and no review issues. 257 adapted model assertions passed. No new chain report endpoint or request; official bonus report schema/authorized evidence and live acceptance remain gated.
