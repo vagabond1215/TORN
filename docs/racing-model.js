@@ -74,7 +74,55 @@ const tornRacingModel=(()=>{
   const rows=r?.rows??[],finished=rows.filter(x=>x.status==="finished"),known=finished.filter(x=>x.result?.position!=null),wins=known.filter(x=>x.result.position===1&&x.result.crashed!==true),crash=finished.filter(x=>x.result?.crashed===true),skill=finished.filter(x=>x.skillGain!==null);
   return {total:rows.length,finished:finished.length,positions:known.length,wins:wins.length,podium:known.filter(x=>x.result.position>=1&&x.result.position<=3&&x.result.crashed!==true).length,crashes:crash.length,skillGain:skill.length?skill.reduce((n,x)=>n+x.skillGain,0):null,skillKnown:skill.length};
  }
+ // Compare exact normalized catalog labels, never nickname guesses or ratings.
+ const normalize=v=>typeof v==="string"?v.normalize("NFKC").toLowerCase().replace(/tyres/g,"tires").replace(/[^a-z0-9]/g,""):"";
+ function setupRequirements(tune){
+  if(!/^[TD][LS][23]$/.test(tune))return [];
+  const road=tune[0]==="T",ratio=tune[1]==="L"?"Long":"Short",stage=tune[2]==="2"?"Two":"Three";
+  return [
+   {label:road?"Track tyres":"Rally tyres",aliases:[road?"Track Tires":"Rally Tires"]},
+   {label:(road?"Paddle shift":"Rally")+" gearbox ("+ratio.toLowerCase()+" ratio)",aliases:[(road?"Paddle Shift Gearbox":"Rally Gearbox")+" ("+ratio+" Ratio)"]},
+   {label:road?"Adjustable coil-over suspension":"Group N rally suspension",aliases:[road?"Adjustable Coilover Suspension":"Group N Rally Suspension"]},
+   {label:"Stage "+stage+" turbo",aliases:["Stage "+stage+" Turbo Kit","Stage "+stage+" Turbo"]},
+   {label:"Stage three remap",aliases:["Stage Three ECU Remap","Stage Three Remap"]}
+  ];
+ }
+ function setupCandidates(record,model,tune){
+  const requirements=setupRequirements(tune),garage=record?.garage;
+  if(!garage||!requirements.length)return {observed:false,catalog:false,requirements,cars:[]};
+  const catalog=record?.upgrades,parts=new Map((catalog?.rows??[]).map(x=>[x.id,normalize(x.name)]));
+  const cars=garage.rows.filter(x=>!x.removed&&normalize(x.name)===normalize(model)).map(x=>{
+   const installed=(x.parts??[]).map(k=>parts.get(k)),unknown=installed.filter(v=>!v).length;
+   const checks=requirements.map(q=>{
+    const names=q.aliases.map(normalize),matched=installed.some(n=>n&&names.includes(n)),recognized=[...parts.values()].some(n=>names.includes(n));
+    return {label:q.label,state:matched?"confirmed":catalog&&recognized&&!unknown?"not-listed":"unverified"};
+   });
+   return {id:x.id,name:x.name,nickname:x.nickname,confirmed:checks.filter(q=>q.state==="confirmed").length,checks,unknown};
+  }).sort((a,b)=>b.confirmed-a.confirmed||a.id-b.id);
+  return {observed:true,catalog:!!catalog,requirements,cars};
+ }
+ // Filtered retained finishes, not lifetime win rates. Unknown outcomes remain visible.
+ function performance(rows){
+  const groups=new Map();
+  for(const x of rows??[]){
+   if(x.status!=="finished")continue;
+   const k=JSON.stringify([x.track,x.result?.car??null]),g=groups.get(k)??{track:x.track,car:x.result?.car??null,finishes:0,known:0,wins:0,podiums:0,crashes:0,skill:null,skillKnown:0,bestLap:null};
+   g.finishes++;
+   const z=x.result,placed=Number.isSafeInteger(z?.position)&&z.position>0&&z.crashed===false;
+   if(z?.crashed===true){g.known++;g.crashes++;}
+   else if(placed){g.known++;if(z.position===1)g.wins++;if(z.position<=3)g.podiums++;}
+   if(typeof x.skillGain==="number"&&Number.isFinite(x.skillGain)&&x.skillGain>=0){g.skill=(g.skill??0)+x.skillGain;g.skillKnown++;}
+   if(z?.crashed===false&&typeof z.bestLap==="number"&&Number.isFinite(z.bestLap)&&z.bestLap>0)g.bestLap=g.bestLap===null?z.bestLap:Math.min(g.bestLap,z.bestLap);
+   groups.set(k,g);
+  }
+  return [...groups.values()].sort((a,b)=>b.finishes-a.finishes||a.track-b.track||String(a.car).localeCompare(String(b.car)));
+ }
+ function pointScenario(earned,available,target=266){
+  if(!Number.isSafeInteger(earned)||earned<0||!Number.isSafeInteger(available)||available<0)return null;
+  const milestones=[["E",0],["D",25],["C",100],["B",250],["A",475]],current=milestones.filter(x=>earned>=x[1]).at(-1),next=milestones.find(x=>earned<x[1]);
+  return {classFromEntered:current[0],next:next?.[0]??null,toNext:next?next[1]-earned:0,buildShortfall:Math.max(0,target-available),available};
+ }
  function skill(p){const rows=p?.skills;return Array.isArray(rows)?num(rows.find(x=>x?.slug==="racing")?.level):null;}
- return {empty,restore,decode,combine,apply,boundary,canOlder,summary,skill,statKeys};
+ return {empty,restore,decode,combine,apply,boundary,canOlder,summary,skill,statKeys,setupRequirements,setupCandidates,performance,pointScenario};
 })();
 if(typeof module!=="undefined")module.exports=tornRacingModel;

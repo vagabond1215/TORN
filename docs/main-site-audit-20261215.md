@@ -29,3 +29,7 @@ Use the current model selection available in the new thread (GPT-6.2 High thinki
 - Added defensive route focus fallback for missing headings. Route-by-route keyboard testing remains outstanding.
 - Connected read-only Racing Garage text confirmed active/removed vehicles, duplicate names and numerous installed parts. Compact summaries, grouped parts, optional removed vehicles, comparison and existing-tab action links implemented. Artwork and live driver class/points remain unverified; no unsupported data added.
 - Adapted date, Money and Racing fixtures passed 83 assertions; syntax compilation passed. Native checkout unavailable (DNS), full suite, native visual/interaction and post-deploy verification remain open. Other routes not yet comprehensively audited. Do not conflate fixture coverage with authenticated acceptance.
+
+
+### Racing content and UI follow-up (15DEC2026 TCT)
+Detailed plan: [main-site-content-ui-plan-20261215.md](main-site-content-ui-plan-20261215.md). Progression now separates manual current point scenario from lifetime planning; class advice collapsible. Tracks cross-references active owned models and catalog-confirmed critical parts, existing scoped refresh reused. History adds filtered track/model performance groups with unknown-outcome exclusions, raw lap units and partial skill. 72 adapted assertions passed; native visual, keyboard, full regression and actual live data acceptance remain open. Artwork and live driver class/points not guessed. Next Attacking, then remaining plan priorities.
