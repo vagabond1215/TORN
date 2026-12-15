@@ -67,6 +67,32 @@ const tornAttackModel=(()=>{
   const a=from?Date.parse(from+"T00:00:00Z")/1000:null,b=to?Date.parse(to+"T00:00:00Z")/1000+86400:null,q=query.toLowerCase().trim();
   return rows.filter(r=>(direction==="all"||r.direction===direction)&&(scope==="all"||type(r)===scope)&&(result==="all"||r.result===result)&&(!Number.isFinite(a)||r.ended>=a)&&(!Number.isFinite(b)||r.ended<b)&&(!q||[r.id,r.attacker?.id,r.attacker?.name,r.defender?.id,r.defender?.name,r.result,type(r)].join(" ").toLowerCase().includes(q)));
  }
- return {dirs,empty,decode,restore,combine,apply,boundary,canOlder,type,summary,filter};
+ const targetCategories=["General","War","Mission","Merit","Other"],targetPriorities=["Normal","High","Low"],targetStatuses=["To review","Reviewed","Hold"];
+ function targetView(x){
+  if(!id(x?.id)||typeof x.note!=="string")return null;
+  return {id:x.id,note:x.note.slice(0,500),label:typeof x.label==="string"?x.label.slice(0,80):"",category:targetCategories.includes(x.category)?x.category:"General",priority:targetPriorities.includes(x.priority)?x.priority:"Normal",status:targetStatuses.includes(x.status)?x.status:"To review"};
+ }
+ function targetFilter(targets,{query="",category="all",priority="all",status="all"}={}){
+  const q=String(query).trim().toLowerCase();
+  return targets.map(targetView).filter(x=>x&&(category==="all"||x.category===category)&&(priority==="all"||x.priority===priority)&&(status==="all"||x.status===status)&&(!q||[x.id,x.label,x.note,x.category].join(" ").toLowerCase().includes(q))).sort((a,b)=>["High","Normal","Low"].indexOf(a.priority)-["High","Normal","Low"].indexOf(b.priority)||a.id-b.id);
+ }
+ function opponents(rows){
+  const groups=new Map();
+  for(const r of rows){
+   const x=r.direction==="outgoing"?r.defender:r.attacker,k=id(x?.id)?x.id:null,g=groups.get(k)??{id:k,name:null,nameAt:0,outgoing:0,incoming:0,wins:0,losses:0,last:null};
+   if(x?.name&&r.ended>=g.nameAt){g.name=x.name;g.nameAt=r.ended;}
+   if(r.direction==="outgoing"){g.outgoing++;if(wins.has(r.result)&&r.interrupted===false)g.wins++;if(r.result==="Lost")g.losses++;}
+   else if(r.direction==="incoming")g.incoming++;
+   if(!g.last||r.ended>g.last.ended||r.ended===g.last.ended&&r.id>g.last.id)g.last={id:r.id,ended:r.ended,result:r.result,direction:r.direction};
+   groups.set(k,g);
+  }
+  return [...groups.values()].sort((a,b)=>b.outgoing+b.incoming-a.outgoing-a.incoming||((b.last?.ended??0)-(a.last?.ended??0)));
+ }
+ function equipmentRows(payload){
+  if(!Array.isArray(payload?.equipment))return null;
+  const stat=v=>typeof v==="number"&&Number.isFinite(v)&&v>=0?v:null;
+  return payload.equipment.filter(x=>x&&typeof x==="object").map(x=>({name:text(x.name),type:text(x.type),damage:stat(x.stats?.damage),accuracy:stat(x.stats?.accuracy),armor:stat(x.stats?.armor),quality:stat(x.stats?.quality),mods:Array.isArray(x.mods)?x.mods.map(m=>text(m?.name)).filter(Boolean):null,ammo:text(x.ammo?.type)}));
+ }
+ return {dirs,empty,decode,restore,combine,apply,boundary,canOlder,type,summary,filter,targetView,targetFilter,targetCategories,targetPriorities,targetStatuses,opponents,equipmentRows};
 })();
 if(typeof module!=="undefined")module.exports=tornAttackModel;
