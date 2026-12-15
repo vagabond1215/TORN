@@ -33,3 +33,7 @@ Use the current model selection available in the new thread (GPT-6.2 High thinki
 
 ### Racing content and UI follow-up (15DEC2026 TCT)
 Detailed plan: [main-site-content-ui-plan-20261215.md](main-site-content-ui-plan-20261215.md). Progression now separates manual current point scenario from lifetime planning; class advice collapsible. Tracks cross-references active owned models and catalog-confirmed critical parts, existing scoped refresh reused. History adds filtered track/model performance groups with unknown-outcome exclusions, raw lap units and partial skill. 72 adapted assertions passed; native visual, keyboard, full regression and actual live data acceptance remain open. Artwork and live driver class/points not guessed. Next Attacking, then remaining plan priorities.
+
+
+### Attacking content/UI segment (15DEC2026 TCT)
+Implemented searchable account-local target review directory, exact-ID retained encounter links, source-aware readiness guidance, reported equipment ratings and filtered opponent comparisons. Existing data/access paths preserved. 55 adapted assertions passed. Authenticated gear fields, interactive layout, storage concurrency and provider integrations remain outstanding; no third-party requests or game automation. Next Finances (Money, Banking, Cash Flow, History, Stocks).

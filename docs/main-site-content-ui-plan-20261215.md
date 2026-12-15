@@ -24,3 +24,14 @@ Home/Checklist/Calendar/Log/Tools/Events: daily actionable priorities and protec
 
 ## Validation gates
 Fixtures for known/unknown/zero, guest/account isolation, stale/permission errors, removed vehicles, catalog gaps, filters and preservation of raw timestamps/units. Native browser verify all tabs, keyboard controls, light/dark and narrow width; run full Node suite where available. Focused PR, cache versions, merge reviewed changes, check Pages and document exact results.
+
+
+## Attacking detailed segment — 15DEC2026 TCT
+| Tab | Implemented content / UI | Outstanding acceptance |
+|---|---|---|
+| Overview | Source-aware bars/stats, contextual energy/life review and Calendar, Stats, equipment, targets and history links | Native stale/permission and keyboard acceptance |
+| Targets | Local v1 notes retained; manual label, category, priority and review state; search/filter, paging, edit/cancel and removal; latest retained encounter by exact player ID | Native edit/reload and cross-tab acceptance; no live scouting |
+| Equipment | Numeric reported damage, accuracy, armor and quality if available, mods/ammo and source status; inventory link | Authenticated payload, artwork and actual inventory alternatives |
+| Analytics | Filtered opponent group counts, explicit non-interrupted wins, hidden opponent group, latest observation | Native narrow layouts; no battle-stat prediction |
+| Attack Log | Existing bounded history, date/search filters and paging retained | Native interaction and archive coverage |
+Provider links manual only. FFScouter, Torn Intel and Torn Stats adapters deferred until contracts, consent and transport tested. No gameplay automation, provider fetch or API demand change. 55 adapted assertions passed; native browser tab not open and browser read-only; full native suite not run.
