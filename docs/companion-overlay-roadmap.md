@@ -1,0 +1,18 @@
+# Companion userscript consolidation
+## Goal
+Replace redundant CAT Script / TornTools overlays incrementally with optional in-game modules, while keeping the companion's current passive bridge working. The website remains the planning and history surface; in-game annotations are compact and contextual.
+
+## Rules and boundaries
+- Torn scripting rules: https://www.torn.com/forums.php?p=threads&t=16534470. Use official APIs and explicitly authorized third-party endpoints; DOM access only on foreground, visible, actively interacted-with pages. No hidden-page polling, non-API Torn requests, auto attacks, auto crimes, automated selection or alerts from unfocused pages.
+- Preserve existing bridge and keep provider credentials separate; never forward the companion's saved Torn API key automatically. Opt in to each provider with an independently supplied key if required. No credentials in logs, URLs exposed in UI, backups or repo. Existing overlays stay enabled until replacement modules are tested.
+- No inferred hidden stats or invented success percentages. Use source, time, uncertainty, and sample size in compact tooltips.
+
+## Implementation stages
+1. Player intelligence: normalize own total stats and provider results. FFScouter (https://ffscouter.com/), Torn Intel (https://torn-intel.com/developers), Torn Stats (https://www.tornstats.com/api). Distinguish spy observation from estimate; do not average conflicting estimates; show latest valid observed spy or range/estimate, source and age. Compare to own stats only when both are known. Test provider auth and rate limits individually. FFScouter requires explicit key registration and data-use consent. Torn Stats spy endpoint requires its own authorized key. Do not assume Torn Intel public stats includes private spy access.
+2. War rosters: visible own/enemy faction roster + permitted Torn API. Display total/range, relative stat ratio, FF estimate, status, hospital timer and last action where supplied. Sort/filter by status, relative strength, confidence, last action and level; filters must never initiate attacks. Unknown rows retained as unknown, no hidden fetch or auto targeting.
+3. Crimes 2.0: first Pickpocketing, then other crime pages. Match visible target names, body types and statuses; risk tiers based on documented category, player skill and validated evidence, not fabricated success rates. Source https://wiki.torn.com/wiki/Pickpocketing. Reuse existing crime-guide's target reference. Inspect actual visible DOM on Pickpocketing with only our overlay active before committing selectors; add fixture tests for rerenders and duplicate overlays.
+4. Profitability: ingest permitted player crime logs (including failures/critical failures), dedupe by log ID, group by action/target and relevant state. Cash per nerve = total actual cash rewards / total nerve spent. Economic value per nerve = (cash + item quantities × contemporaneous prices − direct costs) / total nerve spent, shown separately. Include sample size, date range, price freshness and missing-item-value coverage; no zero substitution for unknown payouts or prices. Multi-stage crimes aggregate costs and rewards only with reliable linkage. Personal estimates first; community data only when a documented source allows it.
+5. Per-module toggles, dark/light styling, compact badges, accessibility, SPA route transitions, tests and live inspection. Gradual replacement, not a single all-or-nothing switch.
+
+## Acceptance
+A player can disable duplicate CAT/TornTools modules once equivalent overlays are verified in their real Torn pages. Until then no removal or claim of parity. Current userscript stays unchanged during event UI refactor.

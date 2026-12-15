@@ -107,7 +107,7 @@ const tornGuideApi=(()=>{
     trainingProgress:["bars","cooldowns","battlestats","refills"],
     energy:["bars","cooldowns","refills","battlestats","gym","perks","icons","money","factionWars","profile","travel","itemCatalog","pointsCatalog","gymCatalog","education"],
     calendar:["bars","cooldowns","refills","battlestats","gym","perks","icons","money","factionWars","profile","travel","education","organizedcrime","virus","rehabStats","factionChain","races","calendarCatalog","calendar","itemCatalog","pointsCatalog","gymCatalog"],
-    actions:["bars","cooldowns","refills","battlestats","gym","perks","icons","money","factionWars","profile","travel","education","job","virus","organizedcrime","rehabStats","factionChain","races","itemCatalog","pointsCatalog","gymCatalog"],
+    actions:["bars","cooldowns","refills","battlestats","gym","perks","icons","money","factionWars","profile","travel","education","job","virus","organizedcrime","rehabStats","factionChain","races","itemCatalog","pointsCatalog","gymCatalog","calendarCatalog","calendar"],
     warProgress:["factionWars","factionChain","warAttacks","bars","cooldowns","icons"],
     warPreparation:["bars","cooldowns","icons","factionWars"],
     rehabProgress:["profile","icons","rehabStats","travel"],
