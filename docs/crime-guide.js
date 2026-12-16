@@ -698,7 +698,7 @@ const tornCrimeGuide = (() => {
   function activityEventsForTraining(session,program,now=Date.now(),inputs=null,notBefore=now){
     const valueItems=tornTrainSequence.calendarValuation(inputs);
     const labels={xanax:"Xanax",ecstasy:"Ecstasy",train:"Gym training",candy:"Candy",dvd:"Erotic DVD",refill:"Energy refill",externalHappy:"Coordinated happiness boost"};
-    const rows=session?sessionSchedule(session,now,notBefore).filter(x=>!x.done).map(x=>({step:x.step,at:x.due,source:"Active training cycle",cycle:{key:"active-"+session.started,label:session.label==="Maximum Energy"?"Max E":session.label}})):
+    const rows=session?sessionSchedule(session,now,notBefore).filter(x=>!x.done).map(x=>({step:x.step,at:x.due,source:"Active training cycle",cycle:trainingExecutionMode(session)==="structured"?{key:"active-"+session.started,label:session.label==="Maximum Energy"?"Max E":session.label}:null})):
       (program?.execution??[]).map((step,i)=>({step,at:program.generatedAt+step.at*1000,source:"Optimal Budget forecast",candy:program.calendarCandy?.[i],cycle:program.calendarCycles?.[i]})).filter(x=>actionable(x.step));
     return rows.filter(x=>Number.isFinite(x.at)&&labels[x.step.type]).map(({step,at,source,candy,cycle},i)=>{
       // Match sessionSchedule for locked sessions; the simulator's post-action
@@ -1009,9 +1009,11 @@ const tornCrimeGuide = (() => {
     if(program.source==="optimal-budget"||program.source==="natural"){
       if(blockDrugs&&program.drugRisk)return {ready:false,label:"Drug restriction active",due:null};
       if(!first)return {ready:false,label:"No trainable cycle available",due:null};
-      if(trainingExecutionMode(program)!=="structured"&&generated+first.at*1000>inputs.now){
+      if(trainingExecutionMode(program)!=="structured"&&first.at>0){
         const due=generated+first.at*1000,waitKind=first.type==="train"?"energy":first.type==="xanax"?"drug":"opportunity";
-        return {ready:false,label:"Wait for the projected opportunity; verify readiness",due,waitKind};
+        // A forecast reaching its time is not fresh evidence. Recompute
+        // before allowing Start, avoiding a second copy of the initial wait.
+        return {ready:false,label:due>inputs.now?"Wait for the projected opportunity; verify readiness":"Refresh to verify training readiness",due,waitKind};
       }
       return {ready:true,label:"Ready to follow "+program.label,due:null};
     }
@@ -1366,7 +1368,7 @@ const tornCrimeGuide = (() => {
         // No session or spend reservation is needed for a free gym action.
         controls=prep.ready?'<a class="button secondary" href="https://www.torn.com/gym.php" target="_blank" rel="noopener noreferrer">Open Gym</a>':'';
       }else{
-        if(mode==="batch")heading=(program?.label??"Training")+" · Immediate";
+        if(mode==="batch")heading=(program?.label??"Training")+" · Next opportunity";
         controls='<button type="button" data-growth-session="start" '+(!prep.ready?"disabled":"")+'>'+(mode==="batch"?"Track action":"Start")+'</button>';
       }
     }
@@ -1538,7 +1540,7 @@ const tornCrimeGuide = (() => {
     return '<div class="growth-build-content"><div class="growth-row"><strong>'+esc(p.build)+'</strong></div>'+stats+'<small>'+fmt(p.remaining)+' remaining to build target · '+perc(p.modifier)+' modeled gain modifier</small></div>';
   }
   function pausedTrainingDetails(training,session){
-    if(!session)return growthDetails([["summary","Summary",'<p class="fine-print">Training plan remains paused until readiness is verified.</p>'],["steps","Steps",'<p class="fine-print">No retained cycle.</p>'],["build","Build",growthBuildContent(training.plan)]]);
+    if(!session)return growthDetails([["summary","Summary",'<p class="fine-print">Training plan remains paused until readiness is verified.</p>'],["build","Build",growthBuildContent(training.plan)]]);
     const fmt=v=>v==null?"Unavailable":number(Math.round(v)),names={xanax:"Xanax",ecstasy:"Ecstasy",candy:"Candy",dvd:"Erotic DVD",refill:"Points refill"};
     const resume=training.returnWindow?.at??Date.now();
     return growthDetails([["summary","Summary",growthPlanSequence(session)+replayPanel(session,fmt,resume)+growthPeriodSummary(session.periods,fmt,session.actions.slice(0,session.index))],["steps","Steps",'<small>Conditional timing; verify readiness before acting.</small><div class="growth-execution"><ol>'+sessionSteps(session,names,fmt,resume)+'</ol></div>'],["build","Build",growthBuildContent(training.plan)]]);
@@ -1758,7 +1760,14 @@ const tornCrimeGuide = (() => {
       if(trainingExecutionMode(trainingDraft.plan?.program)!=="structured"){
         // Re-evaluate from the live provider; do not turn an expired forecast
         // into a ready button or add a new polling loop.
-        if(view&&!recoveryBusy)refreshRecommendations(view);
+        // If the provider still returns the same expired wait, avoid
+        // rebuilding the entire Home workspace every second.
+        if(view&&!recoveryBusy&&el.dataset.opportunityRechecked!=="1"){
+          const expired=el.dataset.growthDue;el.dataset.opportunityRechecked="1";
+          refreshRecommendations(view);
+          const next=view.querySelector("[data-growth-due]");
+          if(next?.dataset.growthDue===expired)next.dataset.opportunityRechecked="1";
+        }
         return;
       }
       // Countdown expiry does not prove readiness: recheck the Start control.
@@ -2414,7 +2423,7 @@ const tornCrimeGuide = (() => {
       view.querySelector('[data-energy-war="'+key+'"]')?.focus();
     });
     function selectGrowthTab(id,focus=false,toggle=false){
-      if(!growthTabIds.includes(id))return;
+      if(!growthTabIds.includes(id)||!view.querySelector('[data-growth-tab="'+id+'"]'))return;
       growthTab=nextGrowthTab(growthTab,id,toggle);try{writeAccountValue("torn-city-guide:growth-tab:"+recOwner,growthTab);}catch{}
       for(const el of view.querySelectorAll("[data-growth-tab]")){
         const selected=el.dataset.growthTab===growthTab,focused=el.dataset.growthTab===id;
@@ -2422,7 +2431,7 @@ const tornCrimeGuide = (() => {
       }
       for(const el of view.querySelectorAll(".growth-tab-panel"))el.hidden=el.id!=="growth-panel-"+growthTab;
     }
-    view.addEventListener("keydown",e=>{const btn=e.target.closest("[data-growth-tab]");if(!btn)return;const ids=["summary","steps","build"],i=ids.indexOf(btn.dataset.growthTab);let next;if(e.key==="ArrowRight")next=ids[(i+1)%3];else if(e.key==="ArrowLeft")next=ids[(i+2)%3];else if(e.key==="Home")next=ids[0];else if(e.key==="End")next=ids[2];else return;e.preventDefault();selectGrowthTab(next,true);});
+    view.addEventListener("keydown",e=>{const btn=e.target.closest("[data-growth-tab]");if(!btn)return;const ids=[...btn.closest(".growth-tabs").querySelectorAll("[data-growth-tab]")].map(el=>el.dataset.growthTab),i=ids.indexOf(btn.dataset.growthTab);let next;if(e.key==="ArrowRight")next=ids[(i+1)%ids.length];else if(e.key==="ArrowLeft")next=ids[(i+ids.length-1)%ids.length];else if(e.key==="Home")next=ids[0];else if(e.key==="End")next=ids.at(-1);else return;e.preventDefault();selectGrowthTab(next,true);});
     view.addEventListener("click",e=>{
       const eventLink=e.target.closest("[data-home-event]");if(eventLink){tornEventsGuide.openEvent(eventLink.dataset.homeEvent,eventLink.dataset.homeEventPage);return;}
 

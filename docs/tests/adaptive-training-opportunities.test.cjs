@@ -18,3 +18,34 @@ assert.equal(mode({id:"jump",cycleExecution:[a("xanax"),a("dvd"),a("ecstasy"),a(
 assert.ok(read("training-recovery.js").includes('candytrain:"Candy Training"'));
 assert.ok(crime.includes('trainingExecutionMode(trainingDraft.plan?.program)!=="continuous"'));
 console.log("Adaptive opportunity template, execution mode, legacy plan and recovery wiring assertions passed.");
+
+ // Run real live optimization with verified synthetic inventory and prices.
+const helper=require("./helpers/training-book-source.cjs"),books=helper(read);
+const now=Date.UTC(2026,11,16,12,1),state={identity:{id:1},
+ data:{profile:{profile:{status:{state:"Okay"},donator_status:"Donator"}},battlestats:{battlestats:{strength:3000000}},gym:{gym:{id:1}},perks:{perks:{book:[]}},
+ bars:{bars:{energy:{current:150,maximum:150},happy:{current:5000,maximum:5000}}},cooldowns:{cooldowns:{drug:3600,booster:86400}},refills:{refills:{energy_refill_used:true}},
+ money:{money:{points:0,wallet:1000000}},itemCatalog:{items:[{id:1,name:"Xanax",market_value:900000},{id:2,name:"Birthday Cupcake",market_value:1000}]},pointsCatalog:{pointsmarket:[{cost:40000}]}},
+ inventory:{Drug:[{id:1,name:"Xanax",amount:3}],Candy:[],Booster:[]},
+ fetchedAt:Object.fromEntries(["profile","battlestats","gym","perks","bars","cooldowns","refills","money","itemCatalog","pointsCatalog","inventory:Drug","inventory:Candy","inventory:Booster"].map(k=>[k,now])),errors:{},inventoryErrors:{}};
+const optimizer=new Function("tornGuideApi","localStorage","payload",books+"\n"+src+"\nreturn tornTrainSequence;")({state},{getItem:()=>null,setItem:()=>{}},(name,field)=>state.data[name]?.[field]??state.data[name]);
+const project=(key,bar,at,time)=>({current:bar.current,maximum:bar.maximum,observedAt:at,at:time,interval:600,step:5,nextTick:600});
+const ctx={state:{statValues:{strength:3000000},compareStat:"strength",currentEnergy:150,maxEnergy:150,happy:5000,maxHappy:5000},gym:{energy:10,strength:10},effectsFor:()=>({multiplier:1}),trainBlock:(stat,happy,energy)=>({stat:stat+Math.floor(energy/10)*(10+happy/1000),happy,used:Math.floor(energy/10)*10})};
+function plan({energy,drug,refill,blockDrugs=false,candy=[]}){
+ state.data.cooldowns.cooldowns.drug=drug;state.data.cooldowns.cooldowns.booster=candy.length?0:86400;
+ state.data.bars.bars.energy.current=energy;state.data.refills.refills.energy_refill_used=refill;state.data.money.money.points=refill?0:30;
+ state.inventory.Candy=candy;ctx.state.currentEnergy=energy;
+ const live=optimizer.liveInputs(state,now,project);
+ return optimizer.weeklyPrograms(ctx,0,"medium",{liveInputs:live,deadline:now+4*3600000,blockDrugs})[0];
+}
+const ready=x=>x.cycleExecution.filter(a=>["train","xanax","refill","candy"].includes(a.type)&&(a.type!=="train"||a.energy>0));
+let p=plan({energy:150,drug:3600,refill:true});
+assert.equal(p.id,"natural");assert.equal(ready(p)[0].at,0);assert.equal(ready(p)[0].energy,150);
+assert.ok(p.calendarCycles.every(x=>x===null));
+p=plan({energy:0,drug:0,refill:true});
+assert.equal(p.id,"prewarxanax");assert.deepEqual(ready(p).map(a=>[a.type,a.at]),[["xanax",0],["train",0]]);
+p=plan({energy:0,drug:3600,refill:false,blockDrugs:true});
+assert.equal(p.id,"prewarrefill");assert.deepEqual(ready(p).map(a=>[a.type,a.at]),[["refill",0],["train",0]]);
+p=plan({energy:150,drug:3600,refill:true,blockDrugs:true,candy:[{id:2,name:"Birthday Cupcake",amount:10}]});
+assert.equal(p.id,"candytrain");assert.deepEqual(ready(p).map(a=>[a.type,a.at]),[["candy",0],["train",0]]);
+assert.ok(crime.includes('btn.closest(".growth-tabs").querySelectorAll("[data-growth-tab]")'));
+console.log("Live capped Energy, immediate Xanax/refill/candy batches, calendar grouping and dynamic tab keyboard checks passed.");

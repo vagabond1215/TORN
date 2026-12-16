@@ -43,7 +43,7 @@ const tornTrainSequence=(()=>{
       delay=Math.max(delay,v.booster-p.boosterCapH*3600);
       if(!tornHappinessBook().active)delay+=happyResetWait(v.time+delay,Math.max(1,Math.round(p.resetAfterSec)));
     }
-    if(delay>0&&delay>engine.fullEnergyDelay())return null;
+    if(delay>0&&delay>=engine.energyLossDelay())return null;
     if(!engine.waitFor(delay,candy?"Candy training readiness":refill?"Daily points refill":"Drug cooldown",false))return null;
     if(drug&&v.energy>750||!drug&&!refill&&v.energy<engine.gymCost)return null;
     return actions;
@@ -379,6 +379,9 @@ const tornTrainSequence=(()=>{
       const ticks=Math.max(0,Math.ceil((eCap-v.energy)/regenStep));
       return ticks?nextEnergyTick()+(ticks-1)*regenTime-v.time:0;
     }
+    // A full bar does not lose another increment until the next actual tick.
+    // Allow a short reset wait in that window, not an arbitrary full-bar wait.
+    function energyLossDelay(){return v.energy>=eCap?nextEnergyTick()-v.time:fullEnergyDelay()+regenTime;}
     v.peakHappy=v.happy;
     const point=()=>{v.peakHappy=Math.max(v.peakHappy,v.happy);const last=v.series[v.series.length-1],h=v.time/3600;if(Math.abs(last.h-h)<1e-8)last.s=v.stat;else v.series.push({h,s:v.stat});};
     function train(maxEnergy=Infinity){
@@ -598,7 +601,7 @@ const tornTrainSequence=(()=>{
       candyGain=saved.candyGain;rowIndex=saved.rowIndex;cutoff=saved.cutoff;rowCandy=null;rowUsed=null;
       midnightRefillDays.clear();for(const day of saved.midnightDays)midnightRefillDays.add(day);
     }
-    return {state:v,limit,gymCost,canTrain,fullEnergyDelay,advance,waitFor,execute,run,finish,snapshot,restore,tornDay,untilMidnight,get cutoff(){return cutoff;}};
+    return {state:v,limit,gymCost,canTrain,fullEnergyDelay,energyLossDelay,advance,waitFor,execute,run,finish,snapshot,restore,tornDay,untilMidnight,get cutoff(){return cutoff;}};
   }
   function trainingPurchases(pointsHeld=0,{excludeOwned=true,reserveXanax=0}={}){
     const items=itemList();
@@ -710,6 +713,7 @@ const tornTrainSequence=(()=>{
         if(!options.blockDrugs)ids.push("prewarxanax");
         ids.push("prewarrefill");
         if(candyStock().rows.length)ids.push("candytrain");
+        else if(ids.includes("maxenergy"))ids.splice(ids.indexOf("maxenergy"),1);
       }
       if(requireDrugClear&&!options.naturalOnly){
         if(!options.blockDrugs&&!ids.includes("prewarxanax"))ids.push("prewarxanax");
@@ -732,7 +736,7 @@ const tornTrainSequence=(()=>{
       const selected={id,label,source:options.naturalOnly?"natural":"optimal-budget",sequence,gain:data.gain,money:data.money,cashCost:cashCost(data),excludeOwned,used:data.used,costs:data.costs,cycles:data.segments.length,drugRisk:firstData.costs.xanax+firstData.costs.ecstasy>0,startEnergy:"current",generatedAt:now.getTime(),horizonSeconds:end,forecastSeconds:data.elapsed,deadline:bounded?deadline:null,execution,cycleExecution,cycleSpend:cashCost(firstData),timing:{xanaxCD:Math.round(p.xanaxCDMin*60),ecstasyCD:Math.round(p.ecstasyCDMin*60),boosterCap:p.boosterCapH*3600,candyCD:Math.round(1800*p.candyCDMultiplier),dvdCD:Math.round(21600*p.dvdCDMultiplier)}};
       // Transient calendar metadata, outside the persisted action schema.
       selected.calendarCandy=data.log.filter(x=>x.type!=="happyReset").map(x=>x.calendarCandy??null);
-      selected.calendarCycles=calendarCycleMetadata(data.log,data.segments,null,liveOpportunities);
+      selected.calendarCycles=calendarCycleMetadata(data.log,data.segments,null,!!live);
       const forecastDays=options.restockForecastDays;
       const horizons=[...new Set([1,7,28,...(Number.isInteger(forecastDays)&&forecastDays>=1&&forecastDays<=28?[forecastDays]:[])])];
       const periodFor=days=>{
@@ -1702,5 +1706,5 @@ const tornTrainSequence=(()=>{
       rebuild(el===document.activeElement?focusTarget:null);
     });
   }
-  return {render,wire,simulate,liveOpportunityActions,weeklyPrograms,liveInputs,liveSourceState,liveAccountStatus,calendarValuation,periodPurchases,replayRemaining,waitTitle,happyResetWait,energyRefillUsedToday,steps,settings:p,loadLive,templateButtons};
+  return {render,wire,simulate,weeklyPrograms,liveInputs,liveSourceState,liveAccountStatus,calendarValuation,periodPurchases,replayRemaining,waitTitle,happyResetWait,energyRefillUsedToday,steps,settings:p,loadLive,templateButtons,liveOpportunityActions};
 })();
