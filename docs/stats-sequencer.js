@@ -686,6 +686,24 @@ const tornTrainSequence=(()=>{
       return name?[{name,quantity:qty*(type==="refill"?30:1),price:prices[type]??null}]:[];
     };
   }
+  // Estimated impact of one recommendation, not evidence of a purchase.
+  function rollingActionEstimate(program,step,live,reserveXanax=0){
+    if(!["xanax","candy","refill"].includes(step?.type)||!live?.sources)return null;
+    const quantity=Number(step.quantity??1);
+    if(!Number.isSafeInteger(quantity)||quantity<1)return null;
+    const old={...p},previous=ctx;
+    try{
+      ctx={...ctx,liveSources:live.sources,livePoints:live.points,liveReserve:reserveXanax};
+      marketInputs();
+      if(program.excludeOwned!==false){
+        if(step.type==="candy")return live.sources["inventory:Candy"]?.ready===true?0:null;
+        return trainingPurchases(live.points??0,{reserveXanax})({[step.type]:quantity}).cost;
+      }
+      const index=(program.execution??[]).findIndex(x=>x.type===step.type&&x.at===step.at);
+      const items=calendarValuation(live)(step,index>=0?program.calendarCandy?.[index]:null);
+      return items.length&&items.every(x=>Number.isFinite(x.price))?items.reduce((sum,x)=>sum+x.quantity*x.price,0):null;
+    }finally{ctx=previous;Object.assign(p,old);}
+  }
   function periodPurchases(periods,confirmed=[],{liveInputs:live,reserveXanax=0}={}){
     const old={...p},previous=ctx;
     try{
@@ -1793,5 +1811,5 @@ const tornTrainSequence=(()=>{
       rebuild(el===document.activeElement?focusTarget:null);
     });
   }
-  return {render,wire,simulate,weeklyPrograms,liveInputs,liveSourceState,liveAccountStatus,calendarValuation,periodPurchases,replayRemaining,waitTitle,happyResetWait,energyRefillUsedToday,steps,settings:p,loadLive,templateButtons,liveOpportunityActions,candyExecutionSeconds,candyResetWait,immediateCandyBatch};
+  return {render,wire,simulate,weeklyPrograms,liveInputs,liveSourceState,liveAccountStatus,calendarValuation,periodPurchases,replayRemaining,waitTitle,happyResetWait,energyRefillUsedToday,steps,settings:p,loadLive,templateButtons,liveOpportunityActions,candyExecutionSeconds,candyResetWait,immediateCandyBatch,rollingActionEstimate};
 })();

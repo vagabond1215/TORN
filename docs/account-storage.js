@@ -49,9 +49,10 @@ const tornAccountStorage=(()=>{
     for(const e of values)if(e.kind==="rehab"&&e.rehabBaseline&&!own(e,"completedAt")){e.recoveryReview=true;held=true;}
     return held?JSON.stringify(values):row.value;
   }
-  // Preserve the current ledger's exact semantics. Training-spend entries are
-  // legacy estimated cycle deductions, NOT verified purchase transactions.
-  const trainingSpend=v=>list(v,e=>shape(e,["started","at","cost"])&&observedDate(e.started)&&observedDate(e.at)&&e.at>=e.started&&num(e.cost),2000)&&new Set(v.map(e=>e.started)).size===v.length;
+  // Legacy cycle deductions and rolling action estimates are NOT verified
+  // purchase transactions. Accept the old shape without migration.
+  const trainingSpend=v=>list(v,e=>shape(e,["started","at","cost","action","source"])&&observedDate(e.started)&&observedDate(e.at)&&e.at>=e.started&&num(e.cost)&&
+    (!own(e,"action")&&!own(e,"source")||one(e.action,["xanax","candy","refill"])&&one(e.source,["Observed action estimate","Manual action estimate"])),2000)&&new Set(v.map(e=>e.started)).size===v.length;
   const activitySpend=v=>list(v,e=>shape(e,["id","kind","at","cost","source"])&&safeKey(e.id)&&one(e.kind,["war","rehab"])&&observedDate(e.at)&&num(e.cost)&&((e.source==="Manual confirmation"&&e.id.startsWith("manual-"))||(e.source==="API counter delta"&&e.kind==="rehab"&&e.id.startsWith("rehab-"))),500)&&new Set(v.map(e=>e.id)).size===v.length;
   const fields=["preferred","recommended","restrict","prewar","travel","rehabMinutes","rehabSessions","sharedBudget","warReserve","rehabReserve","view"];
   const settings=v=>shape(v,fields)&&["preferred","recommended","restrict","prewar"].every(k=>opt(v[k],x=>num(x,0,9)))&&opt(v.travel,x=>one(x,["standard","airstrip","wlt","business"]))&&opt(v.rehabMinutes,x=>num(x,15,180))&&opt(v.rehabSessions,x=>int(x,1,100))&&opt(v.sharedBudget,bool)&&["warReserve","rehabReserve"].every(k=>opt(v[k],x=>num(x,0,1e12)))&&opt(v.view,x=>one(x,["agenda","timeline","week","month"]));
