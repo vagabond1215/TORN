@@ -332,11 +332,11 @@ const tornToolsGuide=(()=>{
  }
  function render(){
   let out='<header class="panel topic-header"><h1 id="topic-title" tabindex="-1">Tools by device</h1><p>Find useful extensions, mobile apps, calculators and specialized Torn services for your setup.</p></header>';
+  out+='<nav class="tools-device-controls tools-page-selector" aria-label="Tool devices">'+devices.map(x=>'<button type="button" data-tools-device="'+x+'" aria-pressed="'+(x===device)+'" class="tools-device '+(x===device?"is-selected":"")+'">'+x+'</button>').join("")+'</nav>';
   out+='<section class="panel"><div class="panel-heading"><h2>Quick Access favorites</h2></div><div class="panel-content">'+
    '<p class="fine-print">All launchable sites appear as icons by default, once per site. Use Visible / Hidden to customize the bar. Turn on Contextual Quick Access in the top-right settings to show only tools relevant to your current page.</p>'+
    '<button type="button" class="text-button" data-tool-reset>Show all launchable sites</button></div></section>';
   out+='<section class="panel"><div class="panel-heading"><h2>Choose your device</h2></div><div class="panel-content">'+
-    '<div class="tools-device-controls">'+devices.map(x=>'<button type="button" data-tools-device="'+x+'" class="tools-device '+(x===device?"is-selected":"")+'">'+x+'</button>').join("")+'</div>'+
     '<label class="tools-search">Search tools or use cases<input type="search" id="tools-search" value="'+esc(query)+'" placeholder="travel, market, war, mobile..."></label>'+
     '<div id="tools-cards">'+cards()+'</div></div></section>';
   out+='<section class="panel"><div class="panel-heading"><h2>Setup guidance</h2></div><div class="panel-content"><p><strong>Desktop:</strong> start with TornTools from the official browser extension listing. Add only the other tools that support your activity. Avoid installing conflicting scripts before checking permissions.</p>'+
@@ -361,7 +361,7 @@ const tornToolsGuide=(()=>{
    }
    const button=e.target.closest("[data-tools-device]");
    if(!button)return;device=button.dataset.toolsDevice;
-   view.querySelectorAll("[data-tools-device]").forEach(el=>el.classList.toggle("is-selected",el.dataset.toolsDevice===device));
+   view.querySelectorAll("[data-tools-device]").forEach(el=>{const selected=el.dataset.toolsDevice===device;el.classList.toggle("is-selected",selected);el.setAttribute("aria-pressed",String(selected));});
    const cardsEl=view.querySelector("#tools-cards");if(cardsEl)cardsEl.innerHTML=cards();
   });
   view.addEventListener("input",e=>{
