@@ -55,3 +55,12 @@ assert.throws(()=>storage.validRecords(record({activityPriority:"bad"}),"1"));
 assert.throws(()=>storage.validRecords(record({xanaxDelayMinutes:16}),"1"));
 assert.ok(c.includes("travelCandidates=[]"));assert.ok(c.includes("merchandiseOpportunities(now,Math.min(eventDeadline"));
 console.log("Shared activity arbitration, chance and value thresholds, hard deadlines, race and recovery protection, travel timing and settings backup validation passed.");
+
+assert.equal(run({owner:null}).mode,"hold");
+assert.equal(run({interests:["Travel","Training"],travelCandidates:[],minimumTripDuration:180*m}).mode,"none");
+assert.equal(run({interests:["Travel","Training"],travelCandidates:[],minimumTripDuration:Infinity}).mode,"none");
+assert.equal(run({travelCandidates:[{...trip,departureAt:now+30000,validThrough:now+10000}]}).mode,"race-review");
+assert.ok(c.includes('const reviewBlocked=["hold","training","race-active","rehab-review"].includes(opportunity.mode)'));
+assert.ok(c.includes('minimumTripDuration:tornActivityScheduler.merchandiseOpportunities'));
+assert.ok(c.includes('Alternative to the proposed trip'));
+console.log("Shared secondary review guards, minimum route timing and candidate validity checked.");

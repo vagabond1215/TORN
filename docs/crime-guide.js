@@ -2083,12 +2083,12 @@ const tornCrimeGuide = (() => {
   // can lose its fare. Current stock or reference-price savings are not
   // calibrated arrival probabilities.
   function opportunityDecision({now,owner,focus,risk,interests=[],settings={},home=false,blocked=false,war=null,held=false,session=false,reviewPending=false,
-    raceKnown=false,race=null,travelReady=false,trainingKnown=false,scheduled=[],hardDeadline=null,energy=null,rehab=null,travelCandidates=[]}){
+    raceKnown=false,race=null,travelReady=false,minimumTripDuration=0,trainingKnown=false,scheduled=[],hardDeadline=null,energy=null,rehab=null,travelCandidates=[]}){
     const selected=new Set(interests),protect=focus==="growth"||selected.has("Training"),minute=60000;
     const chanceFloor=Math.max({low:90,medium:75,high:55}[risk]??90,Number.isFinite(settings.minimumTripChance)?Math.max(0,Math.min(100,settings.minimumTripChance)):0);
     const minimum=Number.isFinite(settings.minimumTripValue)?Math.max(0,settings.minimumTripValue):0;
     const result=(mode,reason,extra={})=>({mode,reason,chanceFloor,minimum,...extra});
-    if(!home||blocked||held||war?.stale||["stacking","active"].includes(war?.phase)||war?.active)return result("hold","Protected activity or account status.");
+    if(!home||owner==null||blocked||held||war?.stale||["stacking","active"].includes(war?.phase)||war?.active)return result("hold","Protected activity or account status.");
     if(reviewPending||session)return result("training","Finish or review the current training commitment.");
     const times=scheduled.filter(x=>Number.isFinite(x.start)).sort((a,b)=>a.start-b.start);
     if(times.some(x=>x.start<=now))return result("training","Training action is due; reassess after completion.");
@@ -2120,7 +2120,7 @@ const tornCrimeGuide = (() => {
     if(selected.has("Travel")&&travelReady&&tripDeadline>now&&Array.isArray(travelCandidates))for(const x of travelCandidates){
       if(!x||String(x.owner)!==String(owner)||x.calibrated!==true||typeof x.destination!=="string"||!x.destination.trim()||
         ![x.observedAt,x.validThrough,x.departureAt,x.returnBy,x.fullLoadChance,x.successNet,x.failureNet].every(Number.isFinite)||
-        x.observedAt>now||now-x.observedAt>300000||x.validThrough<now||x.departureAt<now||x.departureAt>now+minute||
+        x.observedAt>now||now-x.observedAt>300000||x.validThrough<x.departureAt||x.departureAt<now||x.departureAt>now+minute||
         x.returnBy<=x.departureAt||x.returnBy>tripDeadline||x.fullLoadChance<chanceFloor/100||x.fullLoadChance>1||x.successNet<=0||x.failureNet>0)continue;
       const expected=x.fullLoadChance*x.successNet+(1-x.fullLoadChance)*x.failureNet;
       if(!Number.isFinite(expected)||expected<=0||expected<minimum)continue;
@@ -2128,7 +2128,7 @@ const tornCrimeGuide = (() => {
     }
     eligible.sort((a,b)=>b.perHour-a.perHour||b.expected-a.expected||a.returnBy-b.returnBy);
     const raceReview=selected.has("Racing")&&deadline>now;
-    const travelReview=selected.has("Travel")&&travelReady&&tripDeadline>now;
+    const travelReview=selected.has("Travel")&&travelReady&&Number.isFinite(minimumTripDuration)&&minimumTripDuration>=0&&tripDeadline>now&&now+minimumTripDuration<=tripDeadline;
     const common={deadline,tripDeadline,energyRoom};
     if(settings.activityPriority==="racing"&&raceReview)return result("race-review","Explicit racing preference; verify eligibility and finish before joining.",common);
     if(eligible.length)return result("trip-review","Estimated full-load value and timing meet the policy; verify stock and funding before departure.",{...common,candidate:eligible[0]});
@@ -2207,21 +2207,6 @@ const tornCrimeGuide = (() => {
     const gap=Number.isFinite(deadline)?Math.max(0,deadline-now):null;
     const window=gap===null?"No verified next commitment":Math.floor(gap/60000)+" min before next commitment";
     const candidates=[...items,...(home?backgroundActions(state,now,educationModel(),training.health,training.protectedEducation):[])];
-    if(home&&raceKnown&&interests.includes("Racing")){
-      if(race)candidates.push({id:"race-status",category:"racing",title:race.status==="open"?"Review scheduled race":"Race in progress",detail:"Check reported race timing and any travel conflict.",link:"#racing",status:"review",requiresHome:true});
-      else if(war?.phase!=="active"&&(gap===null||gap>0))candidates.push({id:"race-review",category:"racing",title:"Review a race",detail:window+" · verify eligibility and finish time before joining.",link:"#racing",status:"review",requiresHome:true});
-    }
-    if(home&&!race&&!war?.stale&&war?.phase!=="active"&&fresh("travel")&&Number(state.identity?.level??payload("profile","profile")?.level)>=15){
-      const fit=raceKnown&&gap!==null&&gap>=tornActivityScheduler.rehabDuration(training.settings);
-      if(training.health.fresh&&training.health.penalty>=3&&(training.rehab||fit))
-        candidates.push({id:"rehab-window",category:"travel",title:"Review Switzerland rehab",detail:(training.rehab?"Proposed window "+tornActivityScheduler.time(training.rehab.start):"Estimated round trip fits next commitment")+" · verify race status, cash and return margin.",link:"#calendar",status:"review",requiresHome:true});
-      if(interests.includes("Travel")&&(gap===null||gap>0)){
-        const xanax=count("Xanax","Drug"),needed=war?.active&&Number.isFinite(xanax)&&Number.isFinite(war.remaining)?Math.max(0,war.remaining-xanax):null;
-        const fits=tornActivityScheduler.merchandiseOpportunities(now,deadline,training.settings);
-        const routeText=fits.length?"Timing fit: "+fits.map(x=>x.destination+" ("+Math.ceil(x.duration/60000)+" min)").join(", "):gap===null?"No verified deadline; compare manually":"No modeled round trip fits";
-        if(fits.length||gap===null)candidates.push({id:"travel-review",category:"travel",title:needed>0?"Compare Xanax restock trip":"Compare merchandise travel routes",detail:window+" · "+routeText+" · "+training.settings.travel+" estimate incl. scheduling margin; verify stock, cash, race status, capacity and profit. Not a recommendation for a specific item.",link:"https://www.torn.com/travelagency.php",status:"review",requiresHome:true,interest:"Travel"});
-      }
-    }
     if(home&&fresh("bars")&&!training.activity.statusBlocked&&!training.recoveryHeld&&crimeFocus(prefs,interests).interested&&Number(payload("bars","bars")?.nerve?.current)>0)
       candidates.push({id:"crime-review",category:"crime",title:"Review available crimes",detail:"Use available Nerve independently of reserved Energy; "+(war?.active||war?.phase==="active"?"protect war availability; review jail risk.":gap!==null?"review the "+Math.floor(gap/60000)+" min commitment window and jail risk.":"verify timing and jail risk.")+" No automatic action.",link:"#crime",status:"review",requiresHome:true});
     const hospital=hospitalAdvice(state,now);
@@ -2238,13 +2223,27 @@ const tornCrimeGuide = (() => {
       ["okay","ok"].includes(String(profile?.status?.state??"").toLowerCase())&&Number(state.identity?.level??profile?.level)>=15&&training.settings.travel!=="business";
     const opportunity=opportunityDecision({now,owner:state.identity?.id,focus:prefs.priority,risk:prefs.risk,interests,settings:training.settings,home:home&&!hospital,
       blocked:training.activity.blocked,war,held:training.recoveryHeld,session:!!training.session,reviewPending:!!(rollingCandidate?.issue||rollingCandidate?.pending),
-      raceKnown,race,travelReady,trainingKnown:!!training.plan?.program,scheduled:training.scheduled,hardDeadline,energy:training.inputs?.energy,
+      raceKnown,race,travelReady,minimumTripDuration:tornActivityScheduler.merchandiseOpportunities(now,Infinity,training.settings)[0]?.duration??Infinity,
+      trainingKnown:!!training.plan?.program,scheduled:training.scheduled,hardDeadline,energy:training.inputs?.energy,
       rehab:training.rehab?{...training.rehab,urgent:training.health?.blockDrugs||training.educationRisk}:null,travelCandidates});
     // Keep event shopping reviews conditional and inside the shared window;
     // race preference cannot be overridden by an unverified stock idea.
     if(["hold","training","race-active","rehab-review"].includes(opportunity.mode)||opportunity.mode==="race-review"&&training.settings.activityPriority==="racing")eventContext.canTravel=false;
     const secondaryRoutes=tornActivityScheduler.merchandiseOpportunities(now,Math.min(eventDeadline,opportunity.tripDeadline??Infinity),training.settings);
     if(!secondaryRoutes.length)eventContext.canTravel=false;
+    // Primary and secondary cards consume the same timing/hold policy.
+    const reviewBlocked=["hold","training","race-active","rehab-review"].includes(opportunity.mode);
+    if(home&&race&&interests.includes("Racing"))candidates.push({id:"race-status",category:"racing",title:race.status==="open"?"Review scheduled race":"Race in progress",detail:"Existing race commitment; verify reported timing. Do not depart while entered.",link:"#racing",status:"review",requiresHome:true});
+    if(!reviewBlocked&&raceKnown&&!race&&interests.includes("Racing")&&opportunity.deadline>now)
+      candidates.push({id:"race-review",category:"racing",title:"Review a race",detail:(opportunity.mode==="trip-review"?"Alternative to the proposed trip · ":"")+(Number.isFinite(opportunity.deadline)?"Finish by "+tornActivityScheduler.time(opportunity.deadline):"No verified next commitment")+" · verify race eligibility and duration before joining.",link:"#racing",status:"review",requiresHome:true});
+    if(!reviewBlocked&&travelReady&&interests.includes("Travel")&&secondaryRoutes.length&&!(opportunity.mode==="race-review"&&training.settings.activityPriority==="racing")){
+      const routeText=secondaryRoutes.map(x=>x.destination+" ("+Math.ceil(x.duration/60000)+" min)").join(", ");
+      candidates.push({id:"travel-review",category:"travel",title:"Compare merchandise travel routes",detail:"Timing only: "+routeText+" · verify eligibility, fare, stock at arrival, capacity, funding and net profit; not a specific purchase recommendation.",link:"https://www.torn.com/travelagency.php",status:"review",requiresHome:true,interest:"Travel"});
+    }
+    // A future rehab proposal remains visible as a calendar review, not an
+    // instruction to fly now; do not suppress planned health work.
+    if(home&&training.rehab&&training.health?.fresh&&training.health.penalty>=3&&!training.activity.blocked&&!war?.stale&&war?.phase!=="active"&&war?.phase!=="stacking")
+      candidates.push({id:"rehab-window",category:"travel",title:"Review Switzerland rehab",detail:"Proposed window "+tornActivityScheduler.time(training.rehab.start)+" · verify race status, cash and return margin.",link:"#calendar",status:"review",requiresHome:true});
     return {...actionSelection({focus:prefs.priority,training,travel,war,hospital,items:candidates,interests,home:home&&!hospital,held:training.recoveryHeld,opportunity}),war,travel,hospital,now,eventContext,eventRoutes:secondaryRoutes,opportunity};
   }
   function actionPrimary(model,training){
@@ -2260,7 +2259,7 @@ const tornCrimeGuide = (() => {
       const link=kind==="race-review"?"#racing":kind==="rehab-review"?"#calendar":"https://www.torn.com/travelagency.php";
       const deadline=kind==="race-review"?o.deadline:o.tripDeadline;
       const limit=Number.isFinite(deadline)?'Return / finish by '+tornActivityScheduler.time(deadline):"No verified next commitment; check duration.";
-      const details=trip?"Estimated expected profit $"+fmt(trip.expected)+" · "+Math.round(trip.fullLoadChance*100)+"% full-load chance · Return "+tornActivityScheduler.time(trip.returnBy):"";
+      const details=trip?"Estimated expected profit $"+fmt(trip.expected)+" · "+Math.round(trip.fullLoadChance*100)+"% full-load chance · Return "+tornActivityScheduler.time(trip.returnBy):kind==="travel-check"?"Minimum expected net $"+fmt(o.minimum)+" · Minimum full-load chance "+o.chanceFloor+"%":"";
       return '<div class="growth-next-step"><small>Activity opportunity · Review only</small><strong class="growth-stage">'+esc(title)+'</strong><span>'+esc(o.reason)+'</span><small>'+esc(limit)+'</small>'+(details?'<small>'+esc(details)+'</small>':"")+'<a href="'+link+'">'+(kind==="race-review"?"Open Racing":kind==="rehab-review"?"View Calendar":"Open Travel Agency")+'</a></div>';
     }
     if(model.mode==="travel"){
