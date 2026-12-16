@@ -663,10 +663,71 @@ const tornCrimeGuide = (() => {
     const preview=tornTrainingRecovery.validatePreview(review,result,{now:Date.now(),deadline:options.deadline,requireDrugClear:options.requireDrugClear,warXanaxSeconds:options.warXanaxSeconds});
     return {...preview,inventoryChecked:[...categories],note:"Read-only timing and Energy preview. Supply affordability and actual expenditures are not verified; no actions are activated."};
   }
+  // Cache only the expensive live training forecast. Rebuild scheduling,
+  // rehab, restock and presentation from the current context on every render.
+  let trainingForecastCache=null,lastForecastCheckAt=0;
+  function trainingForecastKey(context,state,readPreference=()=>null){
+    const {inputs,options,activity,session,prefs,health}=context;
+    const {liveInputs,...policy}=options;
+    const keys=["bars","cooldowns","refills","money","battlestats","gym","gymCatalog","perks","icons","profile","travel","education","factionWars","itemCatalog","pointsCatalog","inventory:Drug","inventory:Booster","inventory:Candy"];
+    const revisions=keys.map(k=>[k,state.fetchedAt?.[k]??null,!!state.cachedSources?.[k],!!(k.startsWith("inventory:")?state.inventoryErrors?.[k.slice(10)]:state.errors?.[k]),inputs.sources?.[k]?.status??null]);
+    const owner=String(inputs.owner??state.identity?.id??"guest");
+    const bridge=state.bridge?.fields?.some(k=>k==="energy"||k==="happy")?[state.bridge.playerId,state.bridge.timestamp,state.bridge.fields.filter(k=>k==="energy"||k==="happy").sort()]:null;
+    const bar=b=>b?[b.current,b.maximum,b.observedAt,b.source]:null;
+    const readiness=v=>v===null||v===undefined?null:v<=0;
+    const rawCooldowns=state.data?.cooldowns?.cooldowns??state.data?.cooldowns;
+    const preferenceKeys=["build","plan-view"].map(k=>readPreference("torn-city-guide:"+k+":"+owner));
+    // Blocked limits can expose a moving 'now' deadline; the identity of
+    // the restriction matters, not its current countdown value.
+    return JSON.stringify([owner,revisions,bridge,bar(inputs.energy),bar(inputs.happy),
+      readiness(inputs.drug),readiness(inputs.booster),inputs.booster==null?null:Math.floor(inputs.booster/1800),
+      inputs.refillUsed,inputs.points,inputs.wallet,inputs.criticalIssues,
+      context.budget,prefs.priority,prefs.risk,prefs.odRisk,prefs.weeklyBudget,health.penalty,
+      {...policy,deadline:activity.blocked?null:policy.deadline},
+      activity.blocked,activity.statusBlocked,activity.reason,activity.war?.phase,activity.war?.stale,
+      context.recoveryHeld,session?[session.started,session.index,session.lastConfirmed??null]:null,
+      preferenceKeys,rawCooldowns?.booster_max??rawCooldowns?.max_booster??null]);
+  }
+  function forecastKey(context){
+    return trainingForecastKey(context,tornGuideApi.state,key=>{try{return localStorage.getItem(key);}catch{return null;}});
+  }
+  function forecastExpiry(plan,now){
+    const program=plan?.program;
+    const first=(program?.cycleExecution??program?.execution??[]).find(actionable);
+    // A readiness boundary is absolute in the original forecast, not a
+    // fresh relative countdown starting at each render.
+    const boundary=first?.at>0&&Number.isFinite(program?.generatedAt)?program.generatedAt+first.at*1000:null;
+    return Math.min(now+120000,boundary!==null&&boundary>now?boundary:Infinity);
+  }
+  function forecastReusable(cache,key,now){
+    return !!cache&&cache.key===key&&now>=cache.at&&now<cache.expires;
+  }
+  function liveForecast(context,{reviewOnly=false}={}){
+    const {budget,prefs,options,now}=context;
+    if(reviewOnly)return tornStatPlanner.homeTrainingAdvice(budget,prefs.risk,options);
+    const key=forecastKey(context);
+    if(forecastReusable(trainingForecastCache,key,now))return trainingForecastCache.plan;
+    const plan=tornStatPlanner.homeTrainingAdvice(budget,prefs.risk,options);
+    trainingForecastCache={key,at:now,expires:forecastExpiry(plan,now),plan};
+    return plan;
+  }
+  function checkForecastReassessment(view,route,now=Date.now()){
+    if(!view?.isConnected||view.hidden||document.visibilityState==="hidden"||
+      !["home","calendar"].includes(route)||recoveryBusy||tornGuideApi.state.loading||
+      now-lastForecastCheckAt<5000||!trainingForecastCache)return false;
+    lastForecastCheckAt=now;
+    // Do not replace a form while a user is editing it. Existing explicit
+    // change handlers and the next eligible tick will apply the update.
+    if(view.contains(document.activeElement)&&document.activeElement?.matches?.("input,textarea,select,[contenteditable=true]"))return false;
+    const context=liveOptimizationContext(tornRoadmap.preferences(),now,{reviewOnly:true});
+    if(context.session)return false; // locked sessions use their own watcher
+    if(forecastReusable(trainingForecastCache,forecastKey(context),now))return false;
+    refreshActivityView(view);return true;
+  }
   function trainingRecommendationContext(prefs=tornRoadmap.preferences(),now=Date.now(),{reviewOnly=false,context:provided=null}={}){
     const context=provided??liveOptimizationContext(prefs,now,{reviewOnly});
     const {settings,session,activity,health,iconFresh,addictionDebuff,highAddiction,enrolled,protectedEducation,educationRisk,blockDrugs,budget,reserves,options}=context;
-    const plan=tornStatPlanner.homeTrainingAdvice(budget,prefs.risk,options);
+    const plan=liveForecast(context,{reviewOnly});
     // Keep live actions paused. Only the shared Calendar/Timeline receives
     // a conditional forecast after an identifiable return to Torn.
     const returnWindow=!context.recoveryHeld&&activity.statusBlocked?
@@ -1783,6 +1844,7 @@ const tornCrimeGuide = (() => {
       lastActivityState=stableKey;
       if(!activity.statusBlocked&&!activity.war?.stale&&sessionDeadlineConflict(session,activity)&&!recoveryBusy&&Date.now()>=deadlineRetryAt){void replanActivityConflict(view,session);return;}
     }else lastActivityState=null;
+    checkForecastReassessment(view,route);
     // Re-evaluate the small medical plan on minute boundaries and when
     // account evidence changes; render countdown locally each second.
     for(const el of document.querySelectorAll("[data-hospital-counter]")){
@@ -1883,8 +1945,9 @@ const tornCrimeGuide = (() => {
         // into a ready button or add a new polling loop.
         // If the provider still returns the same expired wait, avoid
         // rebuilding the entire Home workspace every second.
-        if(view&&!recoveryBusy&&el.dataset.opportunityRechecked!=="1"){
+        if(view&&!recoveryBusy&&el.dataset.opportunityRechecked!=="1"&&!tornGuideApi.state.loading&&document.visibilityState!=="hidden"){
           const expired=el.dataset.growthDue;el.dataset.opportunityRechecked="1";
+          trainingForecastCache=null;
           refreshRecommendations(view);
           const next=view.querySelector("[data-growth-due]");
           if(next?.dataset.growthDue===expired)next.dataset.opportunityRechecked="1";
