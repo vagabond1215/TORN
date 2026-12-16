@@ -14,8 +14,17 @@ let {sc,event}=fixture();
 assert.equal(sc.limits({now}).deadline,event.start);
 const done=sc.reconcileRehab(now);assert.equal(done.cost,250000);assert.equal(done.event.start,now-1000);assert.equal(done.event.completedAt,now);assert.equal(done.event.blocking,false);
 assert.equal(sc.limits({now}).deadline,null);assert.equal(sc.weeklySpend(now),250000);assert.equal(sc.reconcileRehab(now),null);
-for(const opts of [{status:"Traveling"},{status:"Abroad"},{cached:true},{count:10},{profileAt:now-2000},{other:true},{held:true},{cost:2000000},{baselineAt:now}]){
+for(const opts of [{status:"Traveling"},{status:"Abroad"},{cached:true},{count:10},{profileAt:now-120000},{other:true},{held:true},{cost:2000000},{baselineAt:now}]){
  const {sc,event}=fixture(opts);assert.equal(sc.reconcileRehab(now),null);assert.equal(sc.limits({now}).deadline,event.start);assert.equal(sc.weeklySpend(now),0);
 }
 ({sc}=fixture({started:true}));assert.equal(sc.reconcileRehab(now).cost,250000);assert.equal(sc.limits({now}).blocked,false);
 console.log("Early rehab return, obsolete reservation release, accounting idempotence and evidence guards passed.");
+
+// Separate API selections may arrive seconds apart in a single refresh.
+({sc}=fixture({profileAt:now-2000}));assert.equal(sc.reconcileRehab(now).cost,250000);
+const traveling=fixture({profileAt:now-2000});
+traveling.state.data.travel={travel:{destination:"Torn",time_left:3600}};
+traveling.state.fetchedAt.travel=now-500;
+assert.equal(traveling.sc.reconcileRehab(now),null);
+assert.equal(traveling.sc.limits({now}).deadline,traveling.event.start);
+assert.equal(traveling.sc.weeklySpend(now),0);

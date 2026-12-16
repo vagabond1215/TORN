@@ -797,6 +797,7 @@ const tornCrimeGuide = (() => {
   }
   function reusableRailForecast(snapshot,owner,key,now,returnWindow=null){
     return !!snapshot&&snapshot.owner===owner&&snapshot.key===key&&Number.isFinite(snapshot.at)&&snapshot.at<=now&&now-snapshot.at<=300000&&Array.isArray(snapshot.rows)&&
+      (snapshot.returnWindow?.at??null)===(returnWindow?.at??null)&&(snapshot.returnWindow?.owner??null)===(returnWindow?.owner??null)&&(snapshot.returnWindow?.deadline??null)===(returnWindow?.deadline??null)&&
       snapshot.rows.filter(e=>e.kind==="training").every(e=>e.start>=now&&
         (returnWindow?e.returnForecast?.at===returnWindow.at&&e.returnForecast?.owner===returnWindow.owner&&
           (returnWindow.deadline===null||e.start<returnWindow.deadline):!e.returnForecast));
@@ -825,7 +826,7 @@ const tornCrimeGuide = (() => {
     }
     const rows=calendarEvents({...context,avoidWarDrugs:options.blockDrugs,scheduled,returnWindow,rehab},now);
     const combined=rows.sort((a,b)=>a.start-b.start);
-    if(!reuse)nextSnapshot={owner,key,at:now,rows:combined};
+    if(!reuse)nextSnapshot={owner,key,at:now,returnWindow,rows:combined};
     return {rows:combined,war:activity.war,forecast:normal||!!returnWindow||!!retainedReady||!!activity.war&&!activity.war.stale,snapshot:nextSnapshot};
   }
   function rehabPanel(training){

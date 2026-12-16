@@ -229,11 +229,11 @@ const tornActivityScheduler=(()=>{
     const eligible=list.filter(e=>e.kind==="rehab"&&!e.completedAt&&!e.recoveryReview&&e.rehabBaseline&&
       cur.at>e.rehabBaseline.at&&cur.count>e.rehabBaseline.count&&
       (e.start<=now&&cur.at>=e.start&&profileAt>=e.start||
-       cur.at<e.start&&profileAt>=cur.at&&profileAt>e.rehabBaseline.at&&now<e.end));
+       cur.at<e.start&&profileAt>=cur.at-60000&&profileAt>e.rehabBaseline.at&&now<e.end));
     if(eligible.length!==1)return null;
     const e=eligible[0],base=e.rehabBaseline,early=cur.at<e.start;
     // Reject overlapping counter intervals, including held recovery rows.
-    if(early&&(list.some(x=>x!==e&&x.kind==="rehab"&&x.rehabBaseline&&x.rehabBaseline.at<cur.at&&
+    if(early&&(railLiveTravel(st,now)?.rows.length||list.some(x=>x!==e&&x.kind==="rehab"&&x.rehabBaseline&&x.rehabBaseline.at<cur.at&&
       (x.completedAt?x.completedAt>=base.at:x.rehabBaseline.count<cur.count))||
       !Number.isSafeInteger(base.at)||base.at<=0||base.at>now||!Number.isSafeInteger(base.count)||!Number.isSafeInteger(cur.count)||
       base.cost!=null&&cur.cost!=null&&cur.cost<base.cost))return null;

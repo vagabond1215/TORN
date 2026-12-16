@@ -26,7 +26,7 @@ console.log("Cold-route war forecast, account/key/age invalidation, current war 
 // Overdue projected actions and old post-return anchors must not remain cached.
 assert.equal(reusableRailForecast(snap,"1","A",now+1001),false);
 const ret={owner:"1",at:now+1000,deadline:null};
-const returning={...snap,rows:[{...training,returnForecast:{owner:"1",at:ret.at}}]};
+const returning={...snap,returnWindow:ret,rows:[{...training,returnForecast:{owner:"1",at:ret.at}}]};
 assert.equal(reusableRailForecast(returning,"1","A",now,ret),true);
 assert.equal(reusableRailForecast(returning,"1","A",now,null),false);
 assert.equal(reusableRailForecast(returning,"1","A",now,{...ret,at:ret.at+1}),false);
@@ -34,3 +34,12 @@ assert.equal(reusableRailForecast(returning,"1","A",now,{...ret,deadline:ret.at}
 assert.equal(reusableRailForecast(snap,"1","A",now,ret),false);
 assert.ok(crime.includes("rehab=currentRehabProposal(context,scheduled,now)"));
 assert.ok(!crime.includes('rehabRows=snapshot.rows.filter'));
+
+// An empty forecast still has an identity and may become viable at a changed ETA.
+const empty={...returning,rows:[]};
+assert.equal(reusableRailForecast(empty,"1","A",now,ret),true);
+assert.equal(reusableRailForecast(empty,"1","A",now,null),false);
+assert.equal(reusableRailForecast(empty,"1","A",now,{...ret,at:ret.at+1000}),false);
+assert.equal(reusableRailForecast(empty,"1","A",now,{...ret,deadline:ret.at+3600000}),false);
+assert.equal(reusableRailForecast({...snap,rows:[]},"1","A",now,ret),false);
+assert.equal(railSchedule(now,null).snapshot.returnWindow,null);
