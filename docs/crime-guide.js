@@ -1131,6 +1131,15 @@ const tornCrimeGuide = (() => {
     if(session||trainingRecoveryHeld()||candidate.owner!==String(tornGuideApi.state.identity?.id??"")){rollingCandidate=null;return false;}
     if(!autoTrainingWatch()||activity.blocked||activity.war?.stale||activity.war?.active)return false;
     const after=trainingWatchSnapshot(candidate,now),result=rollingEvidence(candidate,after);
+    if(result==="pending"){
+      // A split API update must not erase the old pre-action baseline.
+      const stamps=tornGuideApi.state.fetchedAt??{};
+      if(Number(stamps.bars)>candidate.sample.barAt||Number(stamps.cooldowns)>candidate.sample.cdAt){
+        const changed=!candidate.pending;candidate.pending=true;return changed;
+      }
+      return false;
+    }
+    delete candidate.pending;
     if(result==="confirmed")return settleRollingAction(candidate,after);
     if(result==="review"){
       if(candidate.issue)return false;
@@ -1142,7 +1151,7 @@ const tornCrimeGuide = (() => {
   }
   function prepareRollingAction(plan,training,prep){
     if(!autoTrainingWatch()||trainingRecoveryHeld()||training.activity.blocked||training.activity.war?.stale||training.activity.war?.active||!tornGuideApi.state.identity?.id||!tornGuideApi.isConnected())return null;
-    if(rollingCandidate?.issue)return rollingCandidate;
+    if(rollingCandidate?.issue||rollingCandidate?.pending)return rollingCandidate;
     const program=plan.program,step=(program?.cycleExecution??[]).find(actionable);
     if(!prep.ready||trainingExecutionMode(program)!=="batch"||!["xanax","candy","refill"].includes(step?.type)){rollingCandidate=null;return null;}
     const sample=trainingWatchSnapshot({statKey:plan.statKey});
@@ -1150,7 +1159,12 @@ const tornCrimeGuide = (() => {
     const cost=tornTrainSequence.rollingActionEstimate(program,step,training.inputs,training.options?.reserveXanax??0);
     if(cost===null||!Number.isFinite(cost))return null;
     const owner=String(tornGuideApi.state.identity.id);
-    if(rollingCandidate?.owner===owner&&rollingCandidate.step.type===step.type)return rollingCandidate;
+    if(rollingCandidate?.owner===owner&&rollingCandidate.step.type===step.type){
+      // A reconciled, unchanged sample may update the recommended quantity
+      // and estimate. Never replace an unresolved observation baseline.
+      if(rollingCandidate.sample.at===sample.at){rollingCandidate.step=step;rollingCandidate.cost=cost;rollingCandidate.timing=program.timing??{};}
+      return rollingCandidate;
+    }
     rollingCandidate={owner,step,sample,cost,statKey:plan.statKey,timing:program.timing??{},gymCost:plan.gym?.energy??10};
     return rollingCandidate;
   }
@@ -1328,7 +1342,7 @@ const tornCrimeGuide = (() => {
   }
   function growthWatchStatus(session,training,war=null,now=Date.now()){
     if(!session&&!war&&rollingCandidate&&autoTrainingWatch()&&tornGuideApi.isConnected()){
-      const issue=rollingCandidate.issue||training?.activity?.blocked||now<watchRetryAt;
+      const issue=rollingCandidate.issue||rollingCandidate.pending||training?.activity?.blocked||now<watchRetryAt;
       return {state:issue?"action":"active",label:issue?"Rolling action estimate requires review or fresh account data.":"Watching the recommended action; no training session is locked."};
     }
     return classifyWatch({enabled:autoTrainingWatch(),connected:!!tornGuideApi.state.identity&&tornGuideApi.isConnected(),session,war,
@@ -1456,29 +1470,32 @@ const tornCrimeGuide = (() => {
       else {const next=sessionSchedule(session)[session.index],candy=candyActionDisplay(session,next);due=candy?candy.due:next?.due??Date.now();boosterWait=Boolean(next?.boosterWait)&&!candy?.review;status=candy?.status??energySessionStatus(session,next);label=candy?.label??energyAction(step,session.stat,fmt);controls='<button type="button" data-growth-session="done" '+(recoveryBusy?'disabled':'')+'>Mark done</button>';}
     }else{
       const display=energyPrepStatus(prep,program,plan.stat,fmt);status=display.status;label=display.next;due=prep.due;
-      if(mode==="continuous"){
-        if(!rollingCandidate?.issue)rollingCandidate=null;
-        heading="Natural Energy · Continuous";
+      const first=(program?.cycleExecution??[]).find(actionable);
+      if(mode==="continuous"||mode==="batch"&&first?.type==="train"){
+        if(!rollingCandidate?.issue&&!rollingCandidate?.pending)rollingCandidate=null;
+        heading=mode==="continuous"?"Natural Energy · Continuous":program.label+" · Next opportunity";
         // No session or spend reservation is needed for a free gym action.
         controls=prep.ready?'<a class="button secondary" href="https://www.torn.com/gym.php" target="_blank" rel="noopener noreferrer">Open Gym</a>':'';
       }else{
         if(mode==="batch")heading=(program?.label??"Training")+" · Next opportunity";
         const rolling=prepareRollingAction(plan,training,prep);
-        if(rolling&&!rolling.issue){
+        if(rolling&&!rolling.issue&&!rolling.pending){
           const href=rolling.step.type==="refill"?"https://www.torn.com/page.php?sid=points":"https://www.torn.com/item.php";
           controls='<a class="button secondary" href="'+href+'" target="_blank" rel="noopener noreferrer">'+(rolling.step.type==="refill"?"Open Points":"Open Items")+'</a><button type="button" data-growth-session="rolling-review">Review consumption</button>';
         }else controls='<button type="button" data-growth-session="start" '+(!prep.ready?"disabled":"")+'>'+(mode==="batch"?"Track action":"Start")+'</button>';
       }
     }
     if(!session&&rollingCandidate?.issue){
-      heading="Consumption review";status="Verify Training Action";label=rollingCandidate.issue;due=null;
+      heading="Consumption review";status="Verify Training Action";label=energyAction(rollingCandidate.step,plan.stat,fmt)+" · Estimated budget impact $"+fmt(rollingCandidate.cost)+". "+rollingCandidate.issue;due=null;
       controls='<button type="button" data-growth-session="rolling-confirm" '+(recoveryBusy?"disabled":"")+'>Confirm estimate</button><button type="button" data-growth-session="rolling-dismiss">Not performed</button>';
+    }else if(!session&&rollingCandidate?.pending){
+      heading="Consumption check";status="Verifying account data";label="Waiting for matching Energy and cooldown observations.";due=null;controls="";
     }
     const refreshLabel=recoveryBusy?"Refreshing…":session?"Continue / Refresh":"Refresh training readiness";
     const cornerControls='<div class="growth-counter-actions">'+growthWatchIndicator(growthWatchStatus(session,training))+
       '<button type="button" data-growth-session="refresh" aria-label="'+refreshLabel+'" title="'+refreshLabel+'" '+(recoveryBusy?"disabled":"")+'><span aria-hidden="true">↻</span></button>'+
       '<button type="button" data-growth-session="stop" aria-label="Cancel training program" title="Cancel training program and return to Start" '+(!session||session.index>=session.actions.length?"disabled":"")+'><span aria-hidden="true">×</span></button></div>';
-    return '<div class="growth-next-step" '+(session?.actions[session.index]?.type==="candy"?'data-growth-candy ':'')+(due!=null?'data-growth-due="'+due+'"':"")+' data-ready="'+(session?due!=null&&due<=Date.now():prep.ready)+'">'+'<div class="growth-counter-header"><small class="growth-counter-title">'+esc(heading)+'</small>'+cornerControls+'</div><strong class="growth-next-clock growth-stage" data-growth-stage>'+esc(status)+'</strong><strong class="growth-next-clock" data-growth-clock '+(due==null?"hidden":"")+'>'+esc(due==null?"":due<=Date.now()?"Ready":tornTctClock.formatDuration((due-Date.now())/1000))+'</strong><span data-growth-step>Next: '+esc(label)+'</span>'+'<div class="growth-session-controls">'+controls+barWarning("happy")+barWarning("energy")+'</div>'+
+    return '<div class="growth-next-step" '+(session?.actions[session.index]?.type==="candy"?'data-growth-candy ':'')+(due!=null?'data-growth-due="'+due+'"':"")+' data-ready="'+(session?due!=null&&due<=Date.now():prep.ready&&!rollingCandidate?.issue&&!rollingCandidate?.pending)+'">'+'<div class="growth-counter-header"><small class="growth-counter-title">'+esc(heading)+'</small>'+cornerControls+'</div><strong class="growth-next-clock growth-stage" data-growth-stage>'+esc(status)+'</strong><strong class="growth-next-clock" data-growth-clock '+(due==null?"hidden":"")+'>'+esc(due==null?"":due<=Date.now()?"Ready":tornTctClock.formatDuration((due-Date.now())/1000))+'</strong><span data-growth-step>Next: '+esc(label)+'</span>'+'<div class="growth-session-controls">'+controls+barWarning("happy")+barWarning("energy")+'</div>'+
       (boosterWait?'<small>Already trained? Refresh to check for completed steps.</small>':"")+
       recoveryPanel()+'</div>';
   }
@@ -2592,7 +2609,7 @@ const tornCrimeGuide = (() => {
           if(current.index>=current.actions.length){recoveryBusy=false;await reviewNextCycle(view,current);}
         }else {recoveryMessage="Readiness updated.";readinessExpires=Date.now()+3500;}
       }catch(error){recoveryMessage="Refresh failed: "+String(error.message??error);}finally{recoveryBusy=false;if(view.isConnected)refreshRecommendations(view);}})();return;}
-      if(action==="start"&&!session&&trainingDraft?.owner===sessionOwner&&trainingExecutionMode(trainingDraft.plan?.program)!=="continuous"&&prepState(trainingDraft.plan,trainingDraft.training.blockDrugs).ready){const p=trainingDraft.plan,prog=p.program;recoveryMessage="";rollingCandidate=null;trainingSession={version:1,label:prog.label,source:prog.source,sequence:prog.sequence,deadline:prog.deadline,stat:p.stat,statKey:p.statKey,budget:tornRoadmap.preferences().weeklyBudget,excludeOwned:excludeOwned(),confirmedSpend:0,periods:prog.periods,drugRisk:prog.drugRisk,started:Date.now(),index:0,actions:sessionActions(prog.cycleExecution??prog.execution),cycleSpend:prog.cycleSpend,notBefore:0,completed:{},timing:prog.timing??{},gym:p.gym,maxEnergy:payload("bars","bars")?.energy?.maximum};trainingSession.watch={index:0,sample:trainingWatchSnapshot(trainingSession)};saveTrainingSession();}else if(action==="done"&&session&&session.actions[session.index]&&!sessionButton.disabled&&!sessionDeadlineConflict(session,activityLimits())){const old=session.actions[session.index],next=session.actions[session.index+1],now=Date.now(),timing=session.timing??{};session.completed??={};session.completed[session.index]=now;session.lastConfirmed=now;recoveryMessage="";if(old.type==="xanax"||old.type==="ecstasy")session.drugUntil=now+(old.type==="xanax"?timing.xanaxCD??25200:timing.ecstasyCD??12900)*1000;if(old.type==="candy")confirmMaxCandy(session,old,trainingWatchSnapshot(session,now),now);else if(old.type==="dvd")session.boosterUntil=Math.max(now,session.boosterUntil||0)+(old.quantity??1)*(timing.dvdCD??21600)*1000;if(old.type==="refill")session.refillDay=Math.floor(now/86400000);session.index++;session.notBefore=next&&!next.midnightRefill?now+Math.max(0,next.at-old.at)*1000:0;delete session.watch;saveTrainingSession();if(session.index>=session.actions.length){void reviewNextCycle(view,session);return;}}else if(action==="stop"){trainingSession=null;recoveryMessage="";saveTrainingSession();}refreshRecommendations(view);return;}
+      if(action==="start"&&!session&&trainingDraft?.owner===sessionOwner&&trainingExecutionMode(trainingDraft.plan?.program)!=="continuous"&&!(trainingExecutionMode(trainingDraft.plan?.program)==="batch"&&(trainingDraft.plan?.program?.cycleExecution??[]).find(actionable)?.type==="train")&&!rollingCandidate?.issue&&!rollingCandidate?.pending&&prepState(trainingDraft.plan,trainingDraft.training.blockDrugs).ready){const p=trainingDraft.plan,prog=p.program;recoveryMessage="";rollingCandidate=null;trainingSession={version:1,label:prog.label,source:prog.source,sequence:prog.sequence,deadline:prog.deadline,stat:p.stat,statKey:p.statKey,budget:tornRoadmap.preferences().weeklyBudget,excludeOwned:excludeOwned(),confirmedSpend:0,periods:prog.periods,drugRisk:prog.drugRisk,started:Date.now(),index:0,actions:sessionActions(prog.cycleExecution??prog.execution),cycleSpend:prog.cycleSpend,notBefore:0,completed:{},timing:prog.timing??{},gym:p.gym,maxEnergy:payload("bars","bars")?.energy?.maximum};trainingSession.watch={index:0,sample:trainingWatchSnapshot(trainingSession)};saveTrainingSession();}else if(action==="done"&&session&&session.actions[session.index]&&!sessionButton.disabled&&!sessionDeadlineConflict(session,activityLimits())){const old=session.actions[session.index],next=session.actions[session.index+1],now=Date.now(),timing=session.timing??{};session.completed??={};session.completed[session.index]=now;session.lastConfirmed=now;recoveryMessage="";if(old.type==="xanax"||old.type==="ecstasy")session.drugUntil=now+(old.type==="xanax"?timing.xanaxCD??25200:timing.ecstasyCD??12900)*1000;if(old.type==="candy")confirmMaxCandy(session,old,trainingWatchSnapshot(session,now),now);else if(old.type==="dvd")session.boosterUntil=Math.max(now,session.boosterUntil||0)+(old.quantity??1)*(timing.dvdCD??21600)*1000;if(old.type==="refill")session.refillDay=Math.floor(now/86400000);session.index++;session.notBefore=next&&!next.midnightRefill?now+Math.max(0,next.at-old.at)*1000:0;delete session.watch;saveTrainingSession();if(session.index>=session.actions.length){void reviewNextCycle(view,session);return;}}else if(action==="stop"){trainingSession=null;recoveryMessage="";saveTrainingSession();}refreshRecommendations(view);return;}
       const btn=e.target.closest("[data-rec-type],[data-rec-incomplete],[data-rec-uniques],[data-rec-history],[data-rec-crime-load]");
       if(!btn||!btn.closest("[data-home-recommendations]"))return;
       if(btn.hasAttribute("data-rec-crime-load")){
