@@ -17,6 +17,7 @@ const metrics=f.growthPeriodSummary([],fmt);
 assert.ok(metrics.includes("$9.36M")&&metrics.includes("$27.2M")&&metrics.includes("191.574")===false);
 assert.ok(metrics.includes("Purchase cost $9,356,507")&&metrics.includes("Consumed value $27,231,471")&&metrics.includes("Stat gain 191,574")&&metrics.includes("Energy 10,950"));
 assert.ok(metrics.includes("7 × Xanax")&&metrics.includes(">28d</strong>")&&metrics.includes(">—</span>"));
+assert.ok(metrics.includes('aria-label="28 day conditional forecast"')&&metrics.includes("future purchases are estimates"));
 assert.ok(css.includes(".growth-period>*{min-width:0;white-space:nowrap}"));
 assert.ok(!css.includes(".growth-optimal-plan ol{margin:0;padding-inline-start:1.65rem;max-height:12rem;overflow:auto"));
 console.log("Compact Training Summary: ordered grouping, partial exclusion, single progress line, exact metric tooltips and no nested program scroll passed.");

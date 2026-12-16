@@ -50,6 +50,8 @@ async function load(context, viewport) {
       { ...point("chain-active", "Chain next-hit deadline", "chain", now + 2 * hour), railAgendaOnly: true },
       point("visit", "Synthetic account one", "personal", now + 7 * hour + min)
     ];
+    // Supply synthetic events at the current schedule provider boundary.
+    tornCrimeGuide.railSchedule=(_now,snapshot)=>({rows:snapshot?.rows??[],war:null,forecast:false});
     window.railScenario = (owner, concurrent = false) => {
       state.identity = { id: owner, name: "Synthetic " + owner };
       state.data.cooldowns = { booster: owner === 1 ? 28 * 3600 : 0, medical: owner === 1 ? 4 * 3600 : 0,
@@ -119,7 +121,7 @@ async function geometry(page, label) {
   assert.ok(result.hasStart && result.hasEnd && result.clipped && result.thresholdFits);
   assert.ok(result.gradient && result.fill > 0 && result.fill < 100 && result.labelVertical);
   assert.ok(result.pointFlag && result.cycleBelowGuide);
-  assert.deepEqual(result.midnightDates, ["12-01", "12-01"]);
+  assert.deepEqual(result.midnightDates, ["01DEC2026", "01DEC2026"]);
   return result;
 }
 

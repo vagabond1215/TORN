@@ -18,7 +18,7 @@ const tornTrainingRecovery=(()=>{
   const seconds=x=>num(x,0,maxSeconds);
   const stat=x=>num(x,0,1e24);
   const amount=x=>num(x,0,Number.MAX_SAFE_INTEGER);
-  const templates={natural:"Natural training",maxenergy:"Maximum Energy",mini:"Mini jump",low:"Low-stat jump",jump:"Happy jump",maxhappy:"99k Happy jump",custom:"Custom",prewarxanax:"Xanax Training",prewarrefill:"Refill Training"};
+  const templates={natural:"Natural training",maxenergy:"Maximum Energy",mini:"Mini jump",low:"Low-stat jump",jump:"Happy jump",maxhappy:"99k Happy jump",custom:"Custom",prewarxanax:"Xanax Training",prewarrefill:"Refill Training",candytrain:"Candy Training"};
   const names={strength:"Strength",defense:"Defense",speed:"Speed",dexterity:"Dexterity"};
   const actionTypes=["xanax","ecstasy","candy","dvd","train","refill","externalHappy"],costTypes=actionTypes.filter(x=>x!=="train");
   const costs=x=>shape(x,costTypes)&&Object.values(x).every(n=>int(n,0,1e7));
@@ -70,7 +70,7 @@ const tornTrainingRecovery=(()=>{
     return true;
   }
   function validHistory(x,now=Date.now()){
-    return Array.isArray(x)&&x.length<=30&&new Set(x.map(e=>e?.started)).size===x.length&&x.every(e=>shape(e,["started","ended","reason","label","confirmed","completed","reservedSpend"])&&observed(e.started,now)&&observed(e.ended,now)&&e.ended>=e.started&&e.reason==="activity deadline"&&Object.values(templates).includes(e.label)&&rows(e.confirmed)&&mapOf(e.completed,e.confirmed.length,t=>t===null||date(t)&&t>=e.started&&t<=e.ended,true)&&nullable(e.reservedSpend,amount));
+    return Array.isArray(x)&&x.length<=30&&new Set(x.map(e=>e?.started)).size===x.length&&x.every(e=>shape(e,["started","ended","reason","label","confirmed","completed","reservedSpend",...(e?.reason==="Energy review"?["confirmedSpend"]:[])])&&observed(e.started,now)&&observed(e.ended,now)&&e.ended>=e.started&&(e.reason==="activity deadline"||e.reason==="Energy review"&&amount(e.confirmedSpend))&&Object.values(templates).includes(e.label)&&rows(e.confirmed)&&mapOf(e.completed,e.confirmed.length,t=>t===null||date(t)&&t>=e.started&&t<=e.ended,true)&&nullable(e.reservedSpend,amount));
   }
   // The review namespace cannot be consumed by loadTrainingSession. A
   // verified account guard must be supplied by the caller before staging.

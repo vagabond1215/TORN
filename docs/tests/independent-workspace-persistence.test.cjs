@@ -8,7 +8,7 @@ const jobs=id=>"torn-guide:jobs-view:v1:"+id,attack=id=>"torn-guide:attacking-vi
 function instance(route,id=1){
  const handlers={},view={dataset:{},innerHTML:"",addEventListener:(type,fn)=>{handlers[type]=fn;},querySelector:()=>null};
  const api={state:{identity:{id},data:{},loading:false},isConnected:()=>route==="attacking"};
- const context=vm.createContext({localStorage,tornGuideApi:api,location:{hash:"#"+route},activeProfile:null,read:()=>null,tornCompanyCatalog:[],tornAttackModel:{},tornToolsGuide:{contextLinks:()=>""},FormData:class{constructor(form){this.form=form;}get(k){return this.form[k];}}});
+ const context=vm.createContext({localStorage,tornGuideApi:api,location:{hash:"#"+route},activeProfile:null,read:()=>null,tornCompanyCatalog:[],tornAttackModel:require("../attack-model.js"),tornToolsGuide:{contextLinks:()=>""},FormData:class{constructor(form){this.form=form;}get(k){return this.form[k];}}});
  vm.runInContext(read("activity-workspace.js"),context);
  const guide=vm.runInContext(read(route==="jobs"?"job-guide.js":"attacking-guide.js")+"\n;"+(route==="jobs"?"tornJobsGuide":"tornAttackingGuide")+";",context);
  guide.currentTab();guide.wire(view);
@@ -35,9 +35,9 @@ const a=instance("attacking"),b=instance("attacking");
 a.fire("input",field("direction","incoming"));b.fire("input",field("query","player"));
 assert.deepEqual(saved(attack(1)),{tab:"targets",filters:{direction:"incoming",query:"player"}});
 a.fire("submit",form(101,"first"));b.fire("submit",form(202,"second"));
-assert.deepEqual(saved(targets(1)),[{id:101,note:"first"},{id:202,note:"second"}]);
-a.fire("submit",form(101,"updated"));assert.deepEqual(saved(targets(1)),[{id:202,note:"second"},{id:101,note:"updated"}]);
-b.fire("click",button({attackRemove:"202"}));assert.deepEqual(saved(targets(1)),[{id:101,note:"updated"}]);
+assert.deepEqual(saved(targets(1)),[{id:101,category:"General",label:"",priority:"Normal",status:"To review",note:"first"},{id:202,category:"General",label:"",priority:"Normal",status:"To review",note:"second"}]);
+a.fire("click",button({attackEdit:"101"}));a.fire("submit",form(101,"updated"));assert.deepEqual(saved(targets(1)),[{id:202,category:"General",label:"",priority:"Normal",status:"To review",note:"second"},{id:101,category:"General",label:"",priority:"Normal",status:"To review",note:"updated"}]);
+b.fire("click",button({attackRemove:"202"}));assert.deepEqual(saved(targets(1)),[{id:101,category:"General",label:"",priority:"Normal",status:"To review",note:"updated"}]);
 failWrite=true;a.fire("submit",form(303,"unsaved"));failWrite=false;assert.match(a.view.innerHTML,/change not saved/);assert.equal(saved(targets(1)).length,1);
 failRead=true;a.fire("submit",form(303,"unsaved"));failRead=false;assert.match(a.view.innerHTML,/change not saved/);assert.equal(saved(targets(1)).length,1);
 a.api.state.identity={id:2};a.fire("submit",form(404,"stale"));assert.equal(store.has(targets(2)),false);
