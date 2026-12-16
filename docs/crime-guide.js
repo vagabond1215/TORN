@@ -761,17 +761,21 @@ const tornCrimeGuide = (() => {
     const rehab=currentRehabProposal(context,scheduled,now);
     return {...context,plan,avoidWarDrugs:blockDrugs||prefs.odRisk==="low",rehab,scheduled,returnWindow};
   }
+  function retainedTimingText(review,fmt=tornActivityScheduler.time){
+    if(!review)return "";
+    return "Observed cooldown and availability window "+fmt(review.readyAt)+"; retained dose "+fmt(review.due)+" ("+Math.ceil(review.delay/60000)+" min later). "+(review.refillFirst?"A retained refill precedes this dose. ":"Retained action order or timing constraints remain. ")+"Review the plan in Energy; earlier consumption is not verified.";
+  }
   function activityEventsForTraining(session,program,now=Date.now(),inputs=null,notBefore=now){
     const valueItems=tornTrainSequence.calendarValuation(inputs);
     const labels={xanax:"Xanax",ecstasy:"Ecstasy",train:"Gym training",candy:"Candy",dvd:"Erotic DVD",refill:"Energy refill",externalHappy:"Coordinated happiness boost"};
-    const rows=session?sessionSchedule(session,now,notBefore).filter(x=>!x.done).map(x=>({step:x.step,at:x.due,source:"Active training cycle",cycle:trainingExecutionMode(session)==="structured"?{key:"active-"+session.started,label:session.label==="Maximum Energy"?"Max E":session.label}:null})):
+    const rows=session?sessionSchedule(session,now,notBefore).filter(x=>!x.done).map(x=>({step:x.step,at:x.due,source:"Active training cycle",timingReview:x.timingReview,cycle:trainingExecutionMode(session)==="structured"?{key:"active-"+session.started,label:session.label==="Maximum Energy"?"Max E":session.label}:null})):
       (program?.execution??[]).map((step,i)=>({step,at:program.generatedAt+step.at*1000,source:"Optimal Budget forecast",candy:program.calendarCandy?.[i],cycle:program.calendarCycles?.[i]})).filter(x=>actionable(x.step));
-    return rows.filter(x=>Number.isFinite(x.at)&&labels[x.step.type]).map(({step,at,source,candy,cycle},i)=>{
+    return rows.filter(x=>Number.isFinite(x.at)&&labels[x.step.type]).map(({step,at,source,candy,cycle,timingReview},i)=>{
       // Match sessionSchedule for locked sessions; the simulator's post-action
       // drug balance is the duration for a new forecast. No extra gameplay logic.
       const drugCooldownSeconds=step.type==="xanax"||step.type==="ecstasy"?
         session?(step.type==="xanax"?session.timing?.xanaxCD??25200:session.timing?.ecstasyCD??12900):step.after?.drug:null;
-      return {id:"training-"+i,kind:"training",sequence:i,cycleKey:cycle?.key,programLabel:cycle?.label,action:step.type,quantity:step.quantity,energy:step.energy,trainCount:step.trainCount,title:labels[step.type]+(step.type==="train"?" · "+number(step.energy)+" E":["candy","dvd"].includes(step.type)?" × "+number(step.quantity):""),start:at,end:at,source,drugCooldownSeconds,items:valueItems(step,candy)};
+      return {id:"training-"+i,kind:"training",sequence:i,cycleKey:cycle?.key,programLabel:cycle?.label,action:step.type,quantity:step.quantity,energy:step.energy,trainCount:step.trainCount,title:labels[step.type]+(step.type==="train"?" · "+number(step.energy)+" E":["candy","dvd"].includes(step.type)?" × "+number(step.quantity):""),start:at,end:at,source,drugCooldownSeconds,items:valueItems(step,candy),...(timingReview?{detail:retainedTimingText(timingReview)}:{})};
     });
   }
   function calendarEvents(training,now=Date.now()){
@@ -997,30 +1001,39 @@ const tornCrimeGuide = (() => {
     // Only remove the explicitly identified automatic cooldown portion of
     // a saved interval. Preserve unknown/manual waits, ordering, and any
     // independent not-before restriction. Never mutate persisted actions.
-    function spacing(step,prior){
-      const original=Math.max(0,step.at-prior);
-      if(!drugClockKnown||!["xanax","ecstasy"].includes(step.type)||!Array.isArray(step.waitsBefore))return {original,remaining:original};
-      const ranges=step.waitsBefore.filter(w=>["Drug cooldown","Drug cooldown before Xanax"].includes(w.reason)&&
-        Number.isFinite(w.duration)&&w.duration>0&&Number.isFinite(w.end)&&w.end<=step.at&&w.end-w.duration>=prior)
+    function spacing(step,prior,index){
+      const original=Math.max(0,step.at-prior),next=actions[index+1],
+        nextKey=actions.slice(index+1).find(x=>["xanax","ecstasy","train","refill"].includes(x.type));
+      const reasons=["xanax","ecstasy"].includes(step.type)?["Drug cooldown","Drug cooldown before Xanax"]:
+        step.type==="train"&&next?.type==="xanax"?["Drug cooldown before Xanax"]:
+        ["candy","dvd"].includes(step.type)&&nextKey?.type==="ecstasy"?["Drug cooldown before happiness boost"]:[];
+      if(!drugClockKnown||!reasons.length||!Array.isArray(step.waitsBefore))return {original,remaining:original,gate:false};
+      const valid=w=>Number.isFinite(w.duration)&&w.duration>0&&Number.isFinite(w.end)&&w.end<=step.at&&w.end-w.duration>=prior;
+      // Overlapping unclassified or malformed waits cannot be safely removed.
+      if(step.waitsBefore.some(w=>!valid(w)))return {original,remaining:original,gate:false};
+      const ranges=step.waitsBefore.filter(w=>reasons.includes(w.reason)&&!step.waitsBefore.some(other=>!reasons.includes(other.reason)&&
+        w.end-w.duration<other.end&&other.end-other.duration<w.end))
         .map(w=>[w.end-w.duration,w.end]).sort((a,b)=>a[0]-b[0]);
       let covered=0,until=prior;
       for(const [start,end] of ranges){covered+=Math.max(0,end-Math.max(start,until));until=Math.max(until,end);}
-      return {original,remaining:Math.max(0,original-covered)};
+      return {original,remaining:Math.max(0,original-covered),gate:covered>0};
     }
     let drugEnd=liveDrug?cdAt+Number(drugSeconds)*1000:Math.max(cdEnd("drug"),session.drugUntil||0),boosterEnd=observedBooster?.end??Math.max(cdEnd("booster"),session.boosterUntil||0),energy=e?.current??null,energyAt=now;
     const cap=e?.maximum??session.maxEnergy??150,cost=session.gym?.energy??10;
     let refillDay=tornTrainSequence.energyRefillUsedToday(now)?Math.floor(now/86400000):session.refillDay??null,previousAt=session.index>0?actions[session.index-1].at:0,previousDue=last;
     const rows=[];
+    let pendingDoseSeen=false;
     for(let i=0;i<actions.length;i++){
       const x=actions[i];if(i<session.index){rows.push({step:x,done:true,due:done[i]??null});continue;}
-      const gap=spacing(x,previousAt);
+      const gap=spacing(x,previousAt,i);
       let savedFloor=i===session.index?session.notBefore||0:0;
       // Legacy confirmation stored the original relative gap as an
       // absolute floor. Drop only that exact derived value when rebasing.
       if(gap.remaining<gap.original&&savedFloor===last+gap.original*1000)savedFloor=last+gap.remaining*1000;
       let due=Math.max(now,notBefore,previousDue+(x.midnightRefill?0:gap.remaining*1000),savedFloor);
-      let drugWait=["xanax","ecstasy"].includes(x.type)&&drugEnd>now,energyWait=false,refillWait=false;
-      if(["xanax","ecstasy"].includes(x.type))due=Math.max(due,drugEnd);
+      const isDrug=["xanax","ecstasy"].includes(x.type),gate=isDrug||gap.gate;
+      let drugWait=gate&&drugEnd>due,energyWait=false,refillWait=false;
+      if(gate)due=Math.max(due,drugEnd);
       const isCandy=x.type==="candy",isBooster=isCandy||x.type==="dvd",unit=isCandy?timing.candyCD??1800:timing.dvdCD??21600;
       let qty=x.quantity??1;
       let happyWait=false,boosterWait=false,boosterPending=false;
@@ -1058,7 +1071,9 @@ const tornCrimeGuide = (() => {
         if(x.type==="refill")energy=Math.max(energy,cap);
       }
       const executionSeconds=isCandy&&tornTrainSequence.immediateCandyBatch?.(session)?tornTrainSequence.candyExecutionSeconds(qty):null;
-      rows.push({step:isCandy?{...x,quantity:qty}:x,done:false,due,happyWait,boosterWait,boosterPending,drugWait,energyWait,refillWait,...(executionSeconds!==null?{executionSeconds}:{})});
+      const readyAt=Math.max(now,notBefore,drugEnd),timingReview=isDrug&&!pendingDoseSeen&&liveDrug&&due-readyAt>=60000?{readyAt,due,delay:due-readyAt,refillFirst:rows.some(r=>!r.done&&r.step.type==="refill"&&r.due>=readyAt&&r.due<=due)}:null;
+      rows.push({step:isCandy?{...x,quantity:qty}:x,done:false,due,happyWait,boosterWait,boosterPending,drugWait,energyWait,refillWait,...(executionSeconds!==null?{executionSeconds}:{}),...(timingReview?{timingReview}:{})});
+      if(isDrug)pendingDoseSeen=true;
       if(x.type==="xanax"||x.type==="ecstasy"){drugEnd=due+(x.type==="xanax"?timing.xanaxCD??25200:timing.ecstasyCD??12900)*1000;drugClockKnown=true;}
       if(isBooster)boosterEnd=Math.max(due,boosterEnd)+qty*unit*1000;
       if(x.type==="refill")refillDay=Math.floor(due/86400000);
@@ -1601,10 +1616,12 @@ const tornCrimeGuide = (() => {
   function replayPanel(session,fmt,notBefore=Date.now()){
     if(!session)return "";
     const rows=sessionSchedule(session,Date.now(),notBefore),pending=rows.filter(x=>!x.done).map(x=>x.step),costs={};
+    const timingReview=rows.find(x=>x.timingReview)?.timingReview;
     for(const x of pending)if(["xanax","ecstasy","candy","dvd","refill"].includes(x.type))costs[x.type]=(costs[x.type]||0)+(x.quantity??1);
     const hasSequence=session.source==="optimal-budget"&&Array.isArray(session.sequence)&&session.sequence.some(cycle=>!cycle.partial);
     return '<div class="growth-replay">'+(hasSequence?"":'<strong class="growth-accent">'+esc(session.label.startsWith("LOW#")?"Low-stat Jump":session.label)+'</strong>')+
       '<div class="growth-replay-line"><small>'+session.index+'/'+session.actions.length+' confirmed</small><small>ETA: <span data-growth-finish>'+esc(sessionTime(rows.at(-1)?.due))+'</span></small></div>'+
+      (timingReview?'<small class="fine-print">'+esc(retainedTimingText(timingReview))+'</small>':"")+
       (Object.keys(costs).length?'<small class="growth-remaining-items" title="Remaining consumables">'+Object.entries(costs).map(([name,q])=>esc(name==="candy"?"Max candy":q+" "+name)).join(" · ")+'</small>':"")+'</div>';
   }
   function growthPlanSequence(program){

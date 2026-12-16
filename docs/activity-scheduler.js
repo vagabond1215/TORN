@@ -977,7 +977,7 @@ const tornActivityScheduler=(()=>{
   function railPopup(events){
     if(events.length===1&&Array.isArray(events[0].railSteps)){
       const e=events[0];
-      const steps=e.railSteps.map(step=>'<div class="rail-popup-action activity-training"><time>'+shortTime(step.railAt)+'</time><span>'+esc(railAction(step))+'</span></div>').join("");
+      const steps=e.railSteps.map(step=>'<div class="rail-popup-action activity-training"><time>'+shortTime(step.railAt)+'</time><span>'+esc(railAction(step))+'</span></div>'+(step.detail?'<small>'+esc(step.detail)+'</small>':"")).join("");
       return '<div class="rail-popup-heading">Training Cycle</div><strong class="rail-cycle-program">'+esc(e.programLabel)+'</strong><div class="rail-popup-date">'+esc(dateLabel(e.railAt))+' · TCT</div>'+steps+(e.source==="Active training cycle"?"":'<small>Forecast · not confirmed</small>');
     }
     if(events.length===1){const e=events[0];
