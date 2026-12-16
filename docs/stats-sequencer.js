@@ -35,16 +35,18 @@ const tornTrainSequence=(()=>{
     const v=engine.state,drug=id==="maxenergy"||id==="prewarxanax",
       candy=id==="maxenergy"||id==="candytrain",refill=id==="prewarrefill";
     if(drug&&v.energy>750)return null;
-    let delay=drug?v.drug:0;
-    if(refill&&v.days.has(engine.tornDay()))delay=Math.max(delay,engine.untilMidnight());
+    let delay=drug?v.drug:0,reason="Drug cooldown",resetDelay=0;
+    if(refill&&v.days.has(engine.tornDay())){delay=Math.max(delay,engine.untilMidnight());reason="Daily points refill";}
     if(candy){
-      delay=Math.max(delay,v.booster-p.boosterCapH*3600);
+      const boosterDelay=Math.max(0,v.booster-p.boosterCapH*3600);
+      if(boosterDelay>delay){delay=boosterDelay;reason="Booster cooldown";}
       let quantity=engine.candyQuantityAt(delay);
       if(!quantity)return null;
       if(!tornHappinessBook().active){
         const resetWait=candyResetWait(v.time+delay,Math.max(1,Math.round(p.resetAfterSec)),quantity);
         if(resetWait===null)return null;
-        delay+=resetWait;
+        resetDelay=resetWait;
+        delay+=resetDelay;
         quantity=engine.candyQuantityAt(delay);
         // The extra cooldown slot after waiting may increase the batch.
         if(!quantity||candyResetWait(v.time+delay,Math.max(1,Math.round(p.resetAfterSec)),quantity)!==0)return null;
@@ -52,7 +54,7 @@ const tornTrainSequence=(()=>{
       if(v.time+delay+candyExecutionSeconds(quantity)>engine.limit)return null;
     }
     if(delay>0&&delay>=engine.energyLossDelay())return null;
-    if(!engine.waitFor(delay,candy?"Candy training readiness":refill?"Daily points refill":"Drug cooldown",false))return null;
+    if(!engine.waitFor(delay-resetDelay,reason,false)||!engine.waitFor(resetDelay,"Happiness reset",false))return null;
     if(drug&&v.energy>750||!drug&&!refill&&v.energy<engine.gymCost)return null;
     return actions;
   }

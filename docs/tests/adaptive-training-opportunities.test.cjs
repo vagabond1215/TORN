@@ -85,3 +85,25 @@ assert.equal(p.id,"natural");assert.equal(ready(p)[0].at,0);
 p=nearReset(49,90,600,150);
 assert.equal(p.id,"natural");assert.equal(ready(p)[0].at,0);
 console.log("Quantity-based candy reset window, real optimizer readiness, regeneration and deadline fallback passed.");
+
+const waitState=new Function("actionable",crime.slice(crime.indexOf("  function opportunityWaitState("),crime.indexOf("  function energyPrepStatus("))+"\nreturn opportunityWaitState;")(x=>["train","xanax","refill","candy"].includes(x.type));
+const future={generatedAt:1000,cycleExecution:[{type:"autoWait",at:0,end:30,reason:"Drug cooldown"},{type:"autoWait",at:30,end:60,reason:"Happiness reset"},a("xanax",60),a("candy",60),a("train",60)]};
+assert.deepEqual(waitState(future,1000),{due:31000,waitKind:"drug"});
+assert.deepEqual(waitState(future,31000),{due:61000,waitKind:"happy"});
+p=nearReset(49,90);
+assert.equal(p.cycleExecution[0].reason,"Happiness reset");
+assert.deepEqual(waitState(p,p.generatedAt),{due:p.generatedAt+91000,waitKind:"happy"});
+// Verify the tracked session uses exactly the same candy timing guard.
+const sessionAt=Date.UTC(2026,11,16,12,13,30);
+const sessionState={fetchedAt:{bars:sessionAt,cooldowns:sessionAt},data:{cooldowns:{cooldowns:{drug:0,booster:0}}},errors:{}};
+const schedule=new Function("tornGuideApi","payload","tornBarProjection","tornTrainSequence","tornHappinessBook",
+ crime.slice(crime.indexOf("  function observedSessionBooster("),crime.indexOf("  const sessionTime="))+"\nreturn sessionSchedule;")(
+ {state:sessionState},k=>k==="cooldowns"?{drug:0,booster:0}:{energy:{current:150,maximum:150}},
+ ()=>({current:150,maximum:150,until:600,interval:600,step:5}),{...seq,energyRefillUsedToday:()=>false},()=>({active:false}));
+const batchSession=quantity=>({started:sessionAt,index:0,completed:{},sequence:[{id:"candytrain"}],actions:[{...a("candy"),quantity},a("train")],timing:{boosterCap:86400,candyCD:1800},maxEnergy:150,gym:{energy:10}});
+assert.equal(schedule(batchSession(10),sessionAt)[0].due,sessionAt);
+assert.equal(schedule(batchSession(10),sessionAt)[0].executionSeconds,45);
+assert.equal(schedule(batchSession(49),sessionAt)[0].due,sessionAt+91000);
+assert.equal(schedule(batchSession(49),sessionAt)[0].happyWait,true);
+assert.equal(schedule({...batchSession(10),sequence:[{id:"jump"}]},sessionAt)[0].due,sessionAt+91000);
+console.log("Forecast wait reason, distinct cooldown/reset countdowns, and tracked session reset policy passed.");

@@ -1016,7 +1016,7 @@ const tornCrimeGuide = (() => {
       if(blockDrugs&&program.drugRisk)return {ready:false,label:"Drug restriction active",due:null};
       if(!first)return {ready:false,label:"No trainable cycle available",due:null};
       if(trainingExecutionMode(program)!=="structured"&&first.at>0){
-        const due=generated+first.at*1000,waitKind=first.type==="train"?"energy":first.type==="xanax"?"drug":"opportunity";
+        const {due,waitKind}=opportunityWaitState(program,inputs.now);
         // A forecast reaching its time is not fresh evidence. Recompute
         // before allowing Start, avoiding a second copy of the initial wait.
         return {ready:false,label:due>inputs.now?"Wait for the projected opportunity; verify readiness":"Refresh to verify training readiness",due,waitKind};
@@ -1318,13 +1318,24 @@ const tornCrimeGuide = (() => {
       rows.at(-1).end-rows[0].at>300)return "structured";
     return "batch";
   }
+  function opportunityWaitState(program,now){
+    const execution=program.cycleExecution??program.execution??[],first=execution.find(actionable);
+    if(!first)return {due:null,waitKind:"opportunity"};
+    const generated=program.generatedAt;
+    const wait=execution.find(x=>["wait","autoWait"].includes(x.type)&&x.end<=first.at&&generated+x.end*1000>now);
+    const reason=wait?.reason??"";
+    const waitKind=reason==="Happiness reset"?"happy":reason.startsWith("Booster cooldown")?"booster":
+      reason.startsWith("Drug cooldown")?"drug":reason==="Daily points refill"?"refill":
+      reason==="Full Energy"||first.type==="train"?"energy":first.type==="xanax"?"drug":"opportunity";
+    return {due:generated+(wait?.end??first.at)*1000,waitKind};
+  }
   function energyPrepStatus(prep,program,stat,fmt){
     if(!program)return {status:"Training Plan Unavailable",next:prep.label};
     const first=(program.cycleExecution??program.execution??[]).find(actionable);
     if(prep.ready&&trainingExecutionMode(program)!=="structured")return {status:first?.type==="train"?"Ready to Train":"Training opportunity",next:energyAction(first,stat,fmt)};
     if(prep.ready)return {status:"Ready to Start",next:"Start "+program.label+(first?" · "+energyAction(first,stat,fmt):"")};
     if(prep.due!=null){
-      const status=prep.waitKind==="energy"?"Waiting for Energy":prep.waitKind==="drug"?"Waiting for Drug Cooldown":"Waiting for Scheduled Step";
+      const status=({energy:"Waiting for Energy",drug:"Waiting for Drug Cooldown",booster:"Waiting for Booster Cooldown",happy:"Waiting for Happiness Reset",refill:"Waiting for Daily Refill"})[prep.waitKind]??"Waiting for Training Opportunity";
       return {status,next:prep.nextAction??energyAction(first,stat,fmt)};
     }
     return {status:"Preparation Required",next:prep.label};
@@ -1338,8 +1349,7 @@ const tornCrimeGuide = (() => {
     const advice=candyBatchAdvice(session,tornGuideApi.state,now);
     if(!advice)return null;
     if(advice.unknown)return {status:"Verify Booster Cooldown",label:"Use Max Candy",due:null,review:true};
-    const duration=tornTrainSequence.immediateCandyBatch?.(session)&&advice.quantity>0?tornTrainSequence.candyExecutionSeconds(advice.quantity):null;
-    return {status:energySessionStatus(session,row,now),label:"Use Max Candy",due:row.due,review:false,...(duration!==null?{duration}:{})};
+    return {status:energySessionStatus(session,row,now),label:"Use Max Candy",due:row.due,review:false};
   }
   // Mark done is a manual attestation, not evidence of an exact candy count.
   // Keep the original estimated quantity for the legacy record format; do
