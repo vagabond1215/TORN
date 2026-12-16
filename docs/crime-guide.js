@@ -983,13 +983,42 @@ const tornCrimeGuide = (() => {
     const cd=payload("cooldowns","cooldowns"),cdAt=Number(st.fetchedAt?.cooldowns||0);
     const cdEnd=key=>{const v=cd?.[key],n=Number(typeof v==="object"?v?.remaining??v?.time_left:v);return cdAt>=last&&v!=null&&Number.isFinite(n)&&n>=0?cdAt+n*1000:0;};
     const observedBooster=observedSessionBooster(session,st,now);
-    let drugEnd=Math.max(cdEnd("drug"),session.drugUntil||0),boosterEnd=observedBooster?.end??Math.max(cdEnd("booster"),session.boosterUntil||0),energy=e?.current??null,energyAt=now;
+    // A fresh noncached cooldown measured after the last confirmed dose
+    // replaces the old estimate, including when it ends earlier.
+    const drugRaw=cd?.drug,drugSeconds=typeof drugRaw==="object"?drugRaw?.remaining??drugRaw?.time_left:drugRaw;
+    let confirmedDose=null;
+    for(let i=session.index-1;i>=0;i--)if(["xanax","ecstasy"].includes(actions[i]?.type)){
+      confirmedDose=done[i]??last;break;
+    }
+    const liveDrug=cdAt>0&&cdAt>=last&&cdAt<=now&&now-cdAt<=300000&&!st.errors?.cooldowns&&!st.cachedSources?.cooldowns&&
+      drugSeconds!=null&&drugSeconds!==""&&Number.isFinite(Number(drugSeconds))&&Number(drugSeconds)>=0&&
+      (confirmedDose===null||cdAt>confirmedDose);
+    let drugClockKnown=liveDrug;
+    // Only remove the explicitly identified automatic cooldown portion of
+    // a saved interval. Preserve unknown/manual waits, ordering, and any
+    // independent not-before restriction. Never mutate persisted actions.
+    function spacing(step,prior){
+      const original=Math.max(0,step.at-prior);
+      if(!drugClockKnown||!["xanax","ecstasy"].includes(step.type)||!Array.isArray(step.waitsBefore))return {original,remaining:original};
+      const ranges=step.waitsBefore.filter(w=>["Drug cooldown","Drug cooldown before Xanax"].includes(w.reason)&&
+        Number.isFinite(w.duration)&&w.duration>0&&Number.isFinite(w.end)&&w.end<=step.at&&w.end-w.duration>=prior)
+        .map(w=>[w.end-w.duration,w.end]).sort((a,b)=>a[0]-b[0]);
+      let covered=0,until=prior;
+      for(const [start,end] of ranges){covered+=Math.max(0,end-Math.max(start,until));until=Math.max(until,end);}
+      return {original,remaining:Math.max(0,original-covered)};
+    }
+    let drugEnd=liveDrug?cdAt+Number(drugSeconds)*1000:Math.max(cdEnd("drug"),session.drugUntil||0),boosterEnd=observedBooster?.end??Math.max(cdEnd("booster"),session.boosterUntil||0),energy=e?.current??null,energyAt=now;
     const cap=e?.maximum??session.maxEnergy??150,cost=session.gym?.energy??10;
     let refillDay=tornTrainSequence.energyRefillUsedToday(now)?Math.floor(now/86400000):session.refillDay??null,previousAt=session.index>0?actions[session.index-1].at:0,previousDue=last;
     const rows=[];
     for(let i=0;i<actions.length;i++){
       const x=actions[i];if(i<session.index){rows.push({step:x,done:true,due:done[i]??null});continue;}
-      let due=Math.max(now,notBefore,previousDue+(x.midnightRefill?0:Math.max(0,x.at-previousAt)*1000),i===session.index?session.notBefore||0:0);
+      const gap=spacing(x,previousAt);
+      let savedFloor=i===session.index?session.notBefore||0:0;
+      // Legacy confirmation stored the original relative gap as an
+      // absolute floor. Drop only that exact derived value when rebasing.
+      if(gap.remaining<gap.original&&savedFloor===last+gap.original*1000)savedFloor=last+gap.remaining*1000;
+      let due=Math.max(now,notBefore,previousDue+(x.midnightRefill?0:gap.remaining*1000),savedFloor);
       let drugWait=["xanax","ecstasy"].includes(x.type)&&drugEnd>now,energyWait=false,refillWait=false;
       if(["xanax","ecstasy"].includes(x.type))due=Math.max(due,drugEnd);
       const isCandy=x.type==="candy",isBooster=isCandy||x.type==="dvd",unit=isCandy?timing.candyCD??1800:timing.dvdCD??21600;
@@ -1030,7 +1059,7 @@ const tornCrimeGuide = (() => {
       }
       const executionSeconds=isCandy&&tornTrainSequence.immediateCandyBatch?.(session)?tornTrainSequence.candyExecutionSeconds(qty):null;
       rows.push({step:isCandy?{...x,quantity:qty}:x,done:false,due,happyWait,boosterWait,boosterPending,drugWait,energyWait,refillWait,...(executionSeconds!==null?{executionSeconds}:{})});
-      if(x.type==="xanax"||x.type==="ecstasy")drugEnd=due+(x.type==="xanax"?timing.xanaxCD??25200:timing.ecstasyCD??12900)*1000;
+      if(x.type==="xanax"||x.type==="ecstasy"){drugEnd=due+(x.type==="xanax"?timing.xanaxCD??25200:timing.ecstasyCD??12900)*1000;drugClockKnown=true;}
       if(isBooster)boosterEnd=Math.max(due,boosterEnd)+qty*unit*1000;
       if(x.type==="refill")refillDay=Math.floor(due/86400000);
       previousAt=x.at;previousDue=due;
