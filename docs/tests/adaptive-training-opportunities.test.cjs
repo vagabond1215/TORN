@@ -152,3 +152,57 @@ hybridFixture(12,{warStart:now+3600000});
 const repeat=hybridFixture(4);
 assert.deepEqual(repeat.next,hybrid.next);
 console.log("Hybrid optimizer beats the pairwise fixture, preserves baseline gain, deterministic output, budget, stock, drug clearance and war refill reservations.");
+
+ // Long forecast carries the actual engine state, not a new week-one
+ // inventory or a repeated strategy template. Inspect the production replay
+ // via a test-only capture of its result, prefix and budget check.
+let longCapture=null;
+const captureSource=src.replace("const peak=priceOfLong(result);","const peak=priceOfLong(result); captureLong(result,data,peak,cash);");
+assert.notEqual(captureSource,src);
+const longOptimizer=new Function("tornGuideApi","localStorage","payload","captureLong",books+"\n"+captureSource+"\nreturn tornTrainSequence;")({state},{getItem:()=>null,setItem:()=>{}},(name,field)=>state.data[name]?.[field]??state.data[name],(result,prefix,peak,budget)=>{longCapture={result,prefix,peak,budget};});
+function longFixture({budget=0,drug=10,candy=20,points=30,deadlineDays=null,blockDrugs=false,reserveXanax=0,requireDrugClear=false}={}){
+ for(const k of Object.keys(state.fetchedAt))state.fetchedAt[k]=now;
+ state.data.cooldowns.cooldowns.drug=3600;state.data.cooldowns.cooldowns.booster=0;
+ state.data.bars.bars.energy.current=150;ctx.state.currentEnergy=150;
+ state.data.refills.refills.energy_refill_used=false;state.data.money.money.points=points;
+ state.inventory.Candy=[{id:2,name:"Birthday Cupcake",amount:candy}];
+ state.inventory.Drug=drug?[{id:1,name:"Xanax",amount:drug}]:[];
+ longCapture=null;
+ const live=longOptimizer.liveInputs(state,now,project);
+ const opts={liveInputs:live,restockForecastDays:14,blockDrugs,reserveXanax,requireDrugClear,...(deadlineDays!==null?{deadline:now+deadlineDays*86400000}:{})};
+ const p=longOptimizer.weeklyPrograms(ctx,budget,"medium",opts)[0];
+ assert.ok(p);
+ const one=p.periods.find(x=>x.days===1),seven=p.periods.find(x=>x.days===7),long=p.periods.find(x=>x.days===28);
+ if(deadlineDays!==null&&deadlineDays<=14){assert.equal(long.gain,null);assert.equal(p.restockCosts,null);assert.equal(longCapture,null);return p;}
+ assert.ok(longCapture);
+ const {result,prefix,peak}=longCapture;
+ assert.equal(result.errors.length,0);
+ assert.ok(peak<=budget);assert.ok(peak>=0);
+ assert.deepEqual(result.log.slice(0,prefix.log.length),prefix.log);
+ assert.deepEqual(result.segments.slice(0,prefix.segments.length),prefix.segments);
+ assert.ok(result.segments.slice(prefix.segments.length).every(x=>x.start>=604800));
+ assert.ok(result.segments.slice(prefix.segments.length).some(x=>x.id==="natural"));
+ assert.equal(seven.gain,prefix.gain);assert.equal(seven.energy,prefix.used);assert.deepEqual(seven.costs,prefix.costs);
+ assert.ok(long.gain>seven.gain&&seven.gain>=one.gain);
+ assert.ok(long.energy>seven.energy&&seven.energy>=one.energy);
+ assert.equal(long.gain,result.gain);assert.equal(long.energy,result.used);assert.deepEqual(long.costs,result.costs);
+ assert.ok(long.costs.candy<=candy);
+ assert.ok(result.elapsed<=28*86400&&result.elapsed>27*86400);
+ for(const key of Object.keys(long.costs)){assert.ok(p.restockCosts[key]>=seven.costs[key]);assert.ok(p.restockCosts[key]<=long.costs[key]);}
+ if(!budget){assert.ok(long.costs.xanax<=Math.max(0,drug-reserveXanax));assert.ok(long.costs.refill<=Math.floor(points/30));}
+ if(blockDrugs)assert.equal(long.costs.xanax+long.costs.ecstasy,0);
+ const refillDays=result.log.filter(x=>x.type==="refill").map(x=>Math.floor((now+x.start.time*1000)/86400000));
+ assert.equal(refillDays.length,new Set(refillDays).size);
+ if(requireDrugClear)assert.ok(result.log.every(x=>!["xanax","ecstasy"].includes(x.type)||x.start.time+(x.type==="xanax"?Math.max(28800,p.timing.xanaxCD):Math.max(14400,p.timing.ecstasyCD))<=28*86400));
+ return p;
+}
+const ownedLong=longFixture();
+assert.equal(ownedLong.periods[2].costs.xanax,10);
+assert.equal(ownedLong.periods[2].costs.refill,1);
+assert.ok(ownedLong.periods[2].costs.candy>ownedLong.periods[1].costs.candy);
+longFixture({budget:3000000,drug:3});
+longFixture({drug:0,points:0,blockDrugs:true});
+longFixture({reserveXanax:4});
+longFixture({deadlineDays:10});
+longFixture({deadlineDays:29,requireDrugClear:true});
+console.log("Adaptive long-horizon prefix, finite owned stock, rolling spend, shared restock horizon, cooldown and future deadline checks passed.");

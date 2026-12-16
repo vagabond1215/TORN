@@ -795,11 +795,23 @@ const tornTrainSequence=(()=>{
       selected.calendarCycles=calendarCycleMetadata(data.log,data.segments,null,!!live);
       const forecastDays=options.restockForecastDays;
       const horizons=[...new Set([1,7,28,...(Number.isInteger(forecastDays)&&forecastDays>=1&&forecastDays<=28?[forecastDays]:[])])];
+      const allowedHorizon=deadline===null?Infinity:Math.floor((deadline-now.getTime())/1000)-60;
+      const longDays=Math.max(0,...horizons.filter(days=>days>7&&days*86400<=allowedHorizon));
+      const priceOfLong=weeklyPurchaseCost({excludeOwned,pointsHeld,reserveXanax});
+      let longResult=null;
+      if(liveOpportunities&&longDays){
+        const prefix=sequence.map(s=>s.id);
+        const result=mixedProjection(prefix,longDays*86400,{...projection,requireDrugClear:!!options.requireDrugClear,continuation:{prefix:data,ids,budget:cash,priceOf:priceOfLong}});
+        const peak=priceOfLong(result);
+        if(!result.errors.length&&peak!==null&&peak<=cash&&result.segments.length>=prefix.length)longResult=result;
+      }
       const periodFor=days=>{
-        if(bounded&&days*86400>end)return {days,gain:null,value:null,energy:null,costs:null};
+        if(days*86400>allowedHorizon||bounded&&days*86400>end)return {days,gain:null,value:null,energy:null,costs:null};
         if(days===7)return {days,gain:data.gain,value:data.money,energy:data.used,costs:data.costs};
-        if(days<7){
-          const events=data.log.filter(e=>e.end.time<=days*86400);
+        if(days<7||days>7&&liveOpportunities){
+          if(days>7&&!longResult)return {days,gain:null,value:null,energy:null,costs:null};
+          const source=days>7?longResult:data;
+          const events=source.log.filter(e=>e.end.time<=days*86400);
           const costs={xanax:0,ecstasy:0,dvd:0,candy:0,refill:0,externalHappy:0};let energy=0,value=0,known=true;
           for(const e of events){
             if(e.type==="train")energy+=Math.max(0,e.start.energy-e.end.energy);
@@ -810,7 +822,7 @@ const tornTrainSequence=(()=>{
               if(qty&&price==null)known=false;else value+=price??0;
             }
           }
-          return {days,gain:(events.at(-1)?.end.stat??data.initial.stat)-data.initial.stat,value:known?value:null,energy,costs};
+          return {days,gain:(events.at(-1)?.end.stat??source.initial.stat)-source.initial.stat,value:known?value:null,energy,costs};
         }
         // Conditional repeat forecast, with continuous inventory and cooldown
         // state; do not publish estimates that exceed the rolling budget.
@@ -1271,7 +1283,7 @@ const tornTrainSequence=(()=>{
     const data=engine.finish(list,{tail:false});
     return {...data,elapsed:v.time,offset,completed,segments,partialSegment,series:data.series.map(point=>({...point,h:point.h+offset/3600}))};
   }
-  function mixedProjection(sequence,end,{fill=false,actionsFor=id=>steps[id],respectOffset=true,allowPartialDvd=false,refillUsedToday=false,skipUsedRefill=false,matchTemplateStart=false,repeatLast=false,partialBudget=null,partialOptions={},fullCyclesOnly=false,requireDrugClear=false,warXanaxSeconds=28800,reserveRefillFromDay=null,prefixOnly=false,terminalFiller=false,terminalXanax=false,liveOpportunities=false}={}){
+  function mixedProjection(sequence,end,{fill=false,actionsFor=id=>steps[id],respectOffset=true,allowPartialDvd=false,refillUsedToday=false,skipUsedRefill=false,matchTemplateStart=false,repeatLast=false,partialBudget=null,partialOptions={},fullCyclesOnly=false,requireDrugClear=false,warXanaxSeconds=28800,reserveRefillFromDay=null,prefixOnly=false,terminalFiller=false,terminalXanax=false,liveOpportunities=false,continuation=null}={}){
     const first=sequence[0],offset=respectOffset?Math.min(end,startingTime[first]??0):0;
     const clockSeconds=Math.round(p.tornClockMin*60)+offset;
     const engine=createEngine({limitSeconds:end-offset,startEnergy:matchTemplateStart?startingEnergy[first]:ctx.comparisonPlanner&&!fullCyclesOnly?"full":"current",allowPartialDvd,skipUsedRefill,requireDrugClear,warXanaxSeconds,reserveRefillFromDay,
@@ -1319,6 +1331,10 @@ const tornTrainSequence=(()=>{
         }
       }
     }
+    if(continuation&&fullCyclesOnly&&segments.length===sequence.length&&!engine.state.errors.length){
+      const valid=extendLiveForecast(engine,segments,continuation,actionsFor,liveOpportunities);
+      if(!valid)engine.state.errors.push("Long forecast could not preserve its verified first-week prefix.");
+    }
     // Terminal comparison is a separate replay, never a search prefix.
     if(terminalFiller&&!fullCyclesOnly&&!prefixOnly&&!partialSegment&&segments.length===sequence.length&&!engine.state.errors.length&&engine.state.time<engine.limit){
       const checkpoint=cycleCheckpoint(engine.state,offset,"filler");
@@ -1336,6 +1352,51 @@ const tornTrainSequence=(()=>{
     const data=fill?engine.finish(sequence.flatMap(actionsFor),{tail:!engine.state.errors.length}):cycleState;
     return {...data,complete:data.complete&&segments.length>=sequence.length,
       elapsed:offset+data.time,offset,segments,partialSegment,firstCycle,series:data.series.map(point=>({...point,h:point.h+offset/3600}))};
+  }
+  // Reuse the same engine and its exact state (including the candy pool,
+  // daily refill ledger, cooldowns and stat progression). Try complete
+  // opportunities from each checkpoint; never replenish stock artificially.
+  function extendLiveForecast(engine,segments,{prefix,ids,budget,priceOf},actionsFor,liveOpportunities){
+    const v=engine.state,week=604800;
+    if(v.time!==prefix.elapsed||v.log.length!==prefix.log.length||
+      JSON.stringify(v.log)!==JSON.stringify(prefix.log))return false;
+    // The displayed seven-day plan is authoritative. Preserve its totals
+    // even if the original bounded search ended before day seven.
+    if(v.time<week&&!engine.waitFor(week-v.time,"Forecast week boundary",false))return false;
+    let rounds=0;
+    while(v.time<engine.limit&&rounds++<256){
+      const saved=engine.snapshot(),start=v.time,stat=v.stat,used=v.used,logStart=v.log.length,costs={...v.costs};
+      let best=null;
+      for(const id of ids){
+        engine.restore(saved);
+        const actions=actionsFor(id),opportunity=liveOpportunities&&liveOpportunityId(id);
+        if(!actions?.length)continue;
+        const prepared=opportunity?liveOpportunityStart(id,actions,engine):cycleStart(id,actions,engine,{livePolicy:true});
+        if(!prepared||!engine.run(prepared,{midnightJump:!opportunity&&midnightJumps.has(id)})||v.errors.length||v.used<=used||v.stat<=stat)continue;
+        if(id==="prewarrefill"&&v.costs.refill===costs.refill||id==="prewarxanax"&&v.costs.xanax===costs.xanax||
+          opportunity&&id==="maxenergy"&&(v.costs.xanax===costs.xanax||v.costs.candy===costs.candy)||opportunity&&id==="candytrain"&&v.costs.candy===costs.candy)continue;
+        const peak=priceOf(v);
+        if(peak===null||peak>budget)continue;
+        const gain=v.stat-stat,score=gain/Math.max(900,v.time-start);
+        if(!best||score>best.score+1e-9||Math.abs(score-best.score)<=1e-9&&gain>best.gain){
+          best={id,gain,score,snapshot:engine.snapshot()};
+        }
+      }
+      engine.restore(best?.snapshot??saved);
+      if(!best)break;
+      segments.push({id:best.id,start,at:v.time,logStart,gain:best.gain});
+    }
+    // A search cap is not a forecast of inactivity. Finish with complete,
+    // free natural training when the bound is reached.
+    if(rounds>256){
+      while(v.time<engine.limit){
+        const saved=engine.snapshot(),start=v.time,stat=v.stat,logStart=v.log.length,used=v.used;
+        const actions=actionsFor("natural"),prepared=cycleStart("natural",actions,engine,{livePolicy:true});
+        if(!prepared||!engine.run(prepared)||v.errors.length||v.used<=used||v.stat<=stat||v.time===start&&v.energy===saved.state.energy){engine.restore(saved);break;}
+        segments.push({id:"natural",start,at:v.time,logStart,gain:v.stat-stat});
+      }
+    }
+    return true;
   }
   function chartPurchases(){
     if(ctx?.liveSources)return trainingPurchases(ctx.livePoints??0,{reserveXanax:ctx.liveReserve??0});
