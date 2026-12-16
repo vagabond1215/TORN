@@ -2083,7 +2083,7 @@ const tornCrimeGuide = (() => {
   // can lose its fare. Current stock or reference-price savings are not
   // calibrated arrival probabilities.
   function opportunityDecision({now,owner,focus,risk,interests=[],settings={},home=false,blocked=false,war=null,held=false,session=false,reviewPending=false,
-    raceKnown=false,race=null,travelReady=false,minimumTripDuration=0,trainingKnown=false,scheduled=[],hardDeadline=null,energy=null,rehab=null,travelCandidates=[]}){
+    raceKnown=false,race=null,racingEvidence=null,travelReady=false,minimumTripDuration=0,trainingKnown=false,scheduled=[],hardDeadline=null,energy=null,rehab=null,travelCandidates=[]}){
     const selected=new Set(interests),protect=focus==="growth"||selected.has("Training"),minute=60000;
     const chanceFloor=Math.max({low:90,medium:75,high:55}[risk]??90,Number.isFinite(settings.minimumTripChance)?Math.max(0,Math.min(100,settings.minimumTripChance)):0);
     const minimum=Number.isFinite(settings.minimumTripValue)?Math.max(0,settings.minimumTripValue):0;
@@ -2127,13 +2127,15 @@ const tornCrimeGuide = (() => {
       eligible.push({...x,expected,perHour:expected*3600000/(x.returnBy-x.departureAt)});
     }
     eligible.sort((a,b)=>b.perHour-a.perHour||b.expected-a.expected||a.returnBy-b.returnBy);
-    const raceReview=selected.has("Racing")&&deadline>now;
+    const racingWindow=racingEvidence&&String(racingEvidence.owner)===String(owner)&&typeof tornRacingModel!=="undefined"?
+      tornRacingModel.raceWindow(racingEvidence,now,deadline):{status:"unknown",scenario:null,reason:"Verify race eligibility and duration before joining."};
+    const raceReview=selected.has("Racing")&&deadline>now&&racingWindow.status!=="no-cars";
     const travelReview=selected.has("Travel")&&travelReady&&Number.isFinite(minimumTripDuration)&&minimumTripDuration>=0&&tripDeadline>now&&now+minimumTripDuration<=tripDeadline;
-    const common={deadline,tripDeadline,energyRoom};
-    if(settings.activityPriority==="racing"&&raceReview)return result("race-review","Explicit racing preference; verify eligibility and finish before joining.",common);
+    const common={deadline,tripDeadline,energyRoom,raceReview,racingWindow};
+    if(settings.activityPriority==="racing"&&raceReview)return result("race-review","Explicit racing preference; "+racingWindow.reason,common);
     if(eligible.length)return result("trip-review","Estimated full-load value and timing meet the policy; verify stock and funding before departure.",{...common,candidate:eligible[0]});
     if(settings.activityPriority==="travel"&&travelReview)return result("travel-check","Travel review preferred; no qualifying arrival forecast is verified.",common);
-    if(raceReview)return result("race-review",travelReview?"No qualifying trip is verified; review racing without committing until the finish time is known.":"Review racing; verify eligibility and finish before joining.",common);
+    if(raceReview)return result("race-review",(travelReview?"No qualifying trip is verified. ":"")+racingWindow.reason,common);
     if(travelReview)return result("travel-check","Compare timing only; arrival stock probability and trip value are unverified.",common);
     return result("none","No compatible secondary activity verified.",common);
   }
@@ -2196,9 +2198,9 @@ const tornCrimeGuide = (() => {
     const now=training.now,state=tornGuideApi.state,war=energyWarAdvice(training,now),travel=tornActivityScheduler.railLiveTravel(state,now,training.settings);
     const home=tornGuideApi.isConnected()&&!training.activity.statusBlocked&&!training.recoveryHeld;
     const fresh=k=>tornActivityScheduler.activityFresh(k,now,5*60000);
-    const raw=payload("races","races"),raceFresh=fresh("races")&&!state.cachedSources?.races&&Array.isArray(raw);
-    const race=raceFresh?raw.find(x=>["open","in_progress"].includes(x?.status)):null;
-    const raceKnown=raceFresh&&(!!race||raw.length<100&&raw.every(x=>typeof x?.status==="string")&&!state.data?.races?._metadata?.links?.next);
+    const raceState=typeof tornRacingModel!=="undefined"?tornRacingModel.commitment(state.data?.races,{now,observedAt:state.fetchedAt?.races,cached:!!state.cachedSources?.races,error:!!state.errors?.races}):{known:false,race:null};
+    const race=raceState.race,raceKnown=raceState.known;
+    const racingEvidence=interests.includes("Racing")&&typeof tornRacingModel!=="undefined"?tornRacingModel.opportunityEvidence(tornGuideApi.racingView?.(),{owner:state.identity?.id,now}):null;
     const nextTraining=training.scheduled.find(e=>e.start>=now)?.start??Infinity;
     const nextWar=war?.active?war.doses?.find(d=>d.at>=now)?.at??war.start:Infinity;
     const manual=tornActivityScheduler.events().filter(e=>e.blocking&&e.end>now);
@@ -2227,7 +2229,7 @@ const tornCrimeGuide = (() => {
       {status:"unavailable",reason:"Arrival forecast adapter unavailable.",candidates:[]};
     const opportunity=opportunityDecision({now,owner:state.identity?.id,focus:prefs.priority,risk:prefs.risk,interests,settings:training.settings,home:home&&!hospital,
       blocked:training.activity.blocked,war,held:training.recoveryHeld,session:!!training.session,reviewPending:!!(rollingCandidate?.issue||rollingCandidate?.pending),
-      raceKnown,race,travelReady,minimumTripDuration:tornActivityScheduler.merchandiseOpportunities(now,Infinity,training.settings)[0]?.duration??Infinity,
+      raceKnown,race,racingEvidence,travelReady,minimumTripDuration:tornActivityScheduler.merchandiseOpportunities(now,Infinity,training.settings)[0]?.duration??Infinity,
       trainingKnown:!!training.plan?.program,scheduled:training.scheduled,hardDeadline,energy:training.inputs?.energy,
       rehab:training.rehab?{...training.rehab,urgent:training.health?.blockDrugs||training.educationRisk}:null,travelCandidates:forecast.candidates});
     // Keep event shopping reviews conditional and inside the shared window;
@@ -2237,9 +2239,9 @@ const tornCrimeGuide = (() => {
     if(!secondaryRoutes.length)eventContext.canTravel=false;
     // Primary and secondary cards consume the same timing/hold policy.
     const reviewBlocked=["hold","training","race-active","rehab-review"].includes(opportunity.mode);
-    if(home&&race&&interests.includes("Racing"))candidates.push({id:"race-status",category:"racing",title:race.status==="open"?"Review scheduled race":"Race in progress",detail:"Existing race commitment; verify reported timing. Do not depart while entered.",link:"#racing",status:"review",requiresHome:true});
-    if(!reviewBlocked&&raceKnown&&!race&&interests.includes("Racing")&&opportunity.deadline>now)
-      candidates.push({id:"race-review",category:"racing",title:"Review a race",detail:(opportunity.mode==="trip-review"?"Alternative to the proposed trip · ":"")+(Number.isFinite(opportunity.deadline)?"Finish by "+tornActivityScheduler.time(opportunity.deadline):"No verified next commitment")+" · verify race eligibility and duration before joining.",link:"#racing",status:"review",requiresHome:true});
+    if(home&&race&&interests.includes("Racing"))candidates.push({id:"race-status",category:"racing",title:race.status==="open"?"Review scheduled race":"Race in progress",detail:"Existing race commitment; "+(race.reportedEnd?"Reported end "+tornActivityScheduler.time(race.reportedEnd)+" (verify completion). ":"Finish unverified. ")+"Do not depart while entered.",link:"#racing",status:"review",requiresHome:true});
+    if(!reviewBlocked&&raceKnown&&!race&&opportunity.raceReview)
+      candidates.push({id:"race-review",category:"racing",title:"Review a race",detail:(opportunity.mode==="trip-review"?"Alternative to the proposed trip · ":"")+(Number.isFinite(opportunity.deadline)?"Finish by "+tornActivityScheduler.time(opportunity.deadline):"No verified next commitment")+" · "+opportunity.racingWindow.reason,link:"#racing",status:"review",requiresHome:true});
     if(!reviewBlocked&&travelReady&&interests.includes("Travel")&&secondaryRoutes.length&&!(opportunity.mode==="race-review"&&training.settings.activityPriority==="racing")){
       const routeText=secondaryRoutes.map(x=>x.destination+" ("+Math.ceil(x.duration/60000)+" min)").join(", ");
       candidates.push({id:"travel-review",category:"travel",title:"Compare merchandise travel routes",detail:"Timing only: "+routeText+" · "+forecast.reason+" · verify eligibility, fare, stock at arrival, capacity, funding and net profit; not a specific purchase recommendation.",link:"https://www.torn.com/travelagency.php",status:"review",requiresHome:true,interest:"Travel"});

@@ -123,6 +123,58 @@ const tornRacingModel=(()=>{
   return {classFromEntered:current[0],next:next?.[0]??null,toNext:next?next[1]-earned:0,buildShortfall:Math.max(0,target-available),available};
  }
  function skill(p){const rows=p?.skills;return Array.isArray(rows)?num(rows.find(x=>x?.slug==="racing")?.level):null;}
- return {empty,restore,decode,combine,apply,boundary,canOlder,summary,skill,statKeys,setupRequirements,setupCandidates,performance,pointScenario};
+ // A reported or elapsed end never clears an active entry.
+ function commitment(payload,{now,observedAt,cached=false,error=false}={}){
+  if(!id(now)||!id(observedAt)||observedAt>now||now-observedAt>300000||cached||error)return {known:false,race:null,reason:"Current race status is unverified."};
+  const raw=payload?.races;
+  if(!Array.isArray(raw)||raw.length>100)return {known:false,race:null,reason:"Race response unavailable or malformed."};
+  const active=raw.filter(x=>x&&["open","in_progress"].includes(x.status));
+  if(active.length){
+   const x=active[0],start=id(x.schedule?.start)&&id(x.schedule.start*1000)?x.schedule.start*1000:null,
+    end=id(x.schedule?.end)&&id(x.schedule.end*1000)?x.schedule.end*1000:null;
+   return {known:true,race:{id:id(x.id)?x.id:null,status:x.status,start,reportedEnd:active.length===1&&start!==null&&end>Math.max(now,start)?end:null},
+    reason:active.length===1?"Existing race commitment; verify finish in Torn.":"Multiple active race entries; verify in Torn."};
+  }
+  const ids=new Set();
+  const complete=raw.length<100&&!payload?._metadata?.links?.next&&raw.every(x=>id(x?.id)&&!ids.has(x.id)&&ids.add(x.id)&&x.status==="finished");
+  return {known:complete,race:null,reason:complete?"No active race in the fresh complete head.":"Race coverage or status unresolved."};
+ }
+ // History-only runtime estimates; no queue delay or join eligibility inferred.
+ // Exact observed car identity, track, laps and race type must match.
+ function opportunityEvidence(view,{owner,now}={}){
+  const r=view?.record,base={owner,observedAt:null,status:"unknown",cars:[],scenarios:[],reason:"Racing garage not verified; check license, class and car in Torn."};
+  if(!id(owner)||!id(now)||r?.owner!==owner||view.hydrated!==true||view.errors?.garage||!id(r.garage?.at)||r.garage.at>now||now-r.garage.at>900000||!Array.isArray(r.garage.rows)||r.garage.rows.length>256)return base;
+  const seen=new Set();
+  if(!r.garage.rows.every(x=>id(x?.id)&&!seen.has(x.id)&&seen.add(x.id)&&classes.includes(x.class)&&typeof x.name==="string"&&!!x.name.trim()&&typeof x.removed==="boolean"))return base;
+  const cars=r.garage.rows.filter(x=>!x.removed).map(x=>({id:x.id,name:x.name,class:x.class}));
+  const evidence={...base,observedAt:r.garage.at,cars,status:cars.length?"cars-observed":"no-cars",reason:cars.length?
+   cars.length+" enlisted car"+(cars.length===1?"":"s")+" observed; driver license, class and entry requirements remain unverified.":"No enlisted cars observed in the recent complete garage; review garage before racing."};
+  if(!cars.length||!Array.isArray(r.rows)||view.errors?.races)return evidence;
+  const byId=new Map(cars.map(x=>[x.id,x])),groups=new Map(),ids=new Set();
+  // Existing archive reducer orders newest first; cap scan work.
+  for(const x of r.rows.slice(0,256)){
+   if(!id(x?.id)||ids.has(x.id))continue;ids.add(x.id);
+   const z=x.result,car=byId.get(z?.carId);
+   if(x.status!=="finished"||z?.crashed!==false||!car||z.car!==car.name||z.carClass!==car.class||!id(x.track)||!id(x.laps)||x.laps>100||
+      typeof x.official!=="boolean"||!id(x.start)||!id(x.end)||!id(x.at)||x.at>now||!id(x.end*1000)||x.end*1000>x.at||x.start>=x.end||now-x.end*1000>30*86400000)continue;
+   const seconds=x.end-x.start;if(seconds>86400)continue;
+   const k=JSON.stringify([car.id,x.track,x.laps,x.official]),g=groups.get(k)??{carId:car.id,car:car.name,carClass:car.class,track:x.track,laps:x.laps,official:x.official,samples:[]};
+   if(g.samples.length<5)g.samples.push(seconds);groups.set(k,g);
+  }
+  evidence.scenarios=[...groups.values()].filter(g=>g.samples.length>=3).map(g=>{
+   const {samples,...rest}=g,s=samples.slice().sort((a,b)=>a-b),mid=Math.floor(s.length/2),median=s.length%2?s[mid]:(s[mid-1]+s[mid])/2,max=s.at(-1);
+   return {...rest,samples:samples.length,medianSeconds:median,maxSeconds:max,reviewSeconds:Math.ceil(max*1.25)+120};
+  }).sort((a,b)=>a.reviewSeconds-b.reviewSeconds||a.track-b.track||a.carId-b.carId).slice(0,12);
+  return evidence;
+ }
+ function raceWindow(evidence,now,deadline){
+  if(!evidence||!id(now)||!["unknown","cars-observed","no-cars"].includes(evidence.status))return {status:"unknown",reason:"Racing evidence unavailable; verify eligibility and duration.",scenario:null};
+  if(evidence.status==="no-cars")return {status:"no-cars",reason:evidence.reason,scenario:null};
+  const scenario=evidence.scenarios?.find(x=>now+x.reviewSeconds*1000<=deadline)??null;
+  return {status:scenario?"runtime-fit":"unknown",scenario,reason:evidence.reason+(scenario?
+   " Historical race runtime estimate "+Math.ceil(scenario.reviewSeconds/60)+" min ("+scenario.samples+" matching finishes); queue/start delay and actual finish unverified.":
+   evidence.scenarios?.length?" No matching historical runtime fits this window; shorter races may exist.":" Insufficient matching completed races for a runtime estimate.")};
+ }
+ return {empty,restore,decode,combine,apply,boundary,canOlder,summary,skill,statKeys,setupRequirements,setupCandidates,performance,pointScenario,commitment,opportunityEvidence,raceWindow};
 })();
 if(typeof module!=="undefined")module.exports=tornRacingModel;
