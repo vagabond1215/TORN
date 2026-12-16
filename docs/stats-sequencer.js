@@ -22,10 +22,10 @@ const tornTrainSequence=(()=>{
   // Live opportunities are atomic training batches, not comparison templates.
   // Do not mutate the editable Stats → Plan presets.
   function liveOpportunityActions(id){
-    if(id==="maxenergy")return [make("xanax"),maxCandyAction(),make("train")];
+    if(id==="maxenergy")return [make("xanax"),{...maxCandyAction(),liveCandy:true},make("train")];
     if(id==="prewarxanax")return [make("xanax"),make("train")];
     if(id==="prewarrefill")return [make("train"),make("refill"),make("train")];
-    if(id==="candytrain")return [maxCandyAction(),make("train")];
+    if(id==="candytrain")return [{...maxCandyAction(),liveCandy:true},make("train")];
     return null;
   }
   function liveOpportunityId(id){return !!liveOpportunityActions(id)&&!(id==="maxenergy"&&editedPlans.has(id));}
@@ -38,10 +38,18 @@ const tornTrainSequence=(()=>{
     let delay=drug?v.drug:0;
     if(refill&&v.days.has(engine.tornDay()))delay=Math.max(delay,engine.untilMidnight());
     if(candy){
-      const stock=candyStock();
-      if(!stock.loaded||stock.rows.reduce((n,x)=>n+x.qty,0)<=v.costs.candy)return null;
       delay=Math.max(delay,v.booster-p.boosterCapH*3600);
-      if(!tornHappinessBook().active)delay+=happyResetWait(v.time+delay,Math.max(1,Math.round(p.resetAfterSec)));
+      let quantity=engine.candyQuantityAt(delay);
+      if(!quantity)return null;
+      if(!tornHappinessBook().active){
+        const resetWait=candyResetWait(v.time+delay,Math.max(1,Math.round(p.resetAfterSec)),quantity);
+        if(resetWait===null)return null;
+        delay+=resetWait;
+        quantity=engine.candyQuantityAt(delay);
+        // The extra cooldown slot after waiting may increase the batch.
+        if(!quantity||candyResetWait(v.time+delay,Math.max(1,Math.round(p.resetAfterSec)),quantity)!==0)return null;
+      }
+      if(v.time+delay+candyExecutionSeconds(quantity)>engine.limit)return null;
     }
     if(delay>0&&delay>=engine.energyLossDelay())return null;
     if(!engine.waitFor(delay,candy?"Candy training readiness":refill?"Daily points refill":"Drug cooldown",false))return null;
@@ -56,6 +64,25 @@ const tornTrainSequence=(()=>{
   function happyResetWait(seconds,firstReset=900){
     const remaining=((firstReset-seconds)%900+900)%900;
     return remaining>0&&remaining<240?remaining+1:0;
+  }
+  // Estimated manual interaction time, not measured player speed: 2s per
+  // candy plus 15s for the gym action and 10s of safety margin. Structured
+  // jumps and comparison presets retain their existing conservative buffer.
+  function candyExecutionSeconds(quantity){
+    return Number.isSafeInteger(quantity)&&quantity>0?25+2*quantity:null;
+  }
+  function candyResetWait(seconds,firstReset=900,quantity){
+    const duration=candyExecutionSeconds(quantity);
+    if(duration===null||duration>=900||!Number.isFinite(seconds)||!Number.isFinite(firstReset))return null;
+    const remaining=((firstReset-seconds)%900+900)%900||900;
+    return remaining<=duration?Math.ceil(remaining)+1:0;
+  }
+  function immediateCandyBatch(session){
+    const id=session?.sequence?.[0]?.id??session?.id,rows=session?.actions??[];
+    if(!["maxenergy","candytrain"].includes(id)||!rows.length||!rows.some(x=>x.type==="candy")||
+      rows.some(x=>!["xanax","candy","train","refill"].includes(x.type)))return false;
+    return rows.filter(x=>x.type==="xanax").length<=1&&rows.filter(x=>x.type==="refill").length<=1&&
+      rows.at(-1).end-rows[0].at<=300;
   }
   function waitTitle(reason=""){
     if(reason==="Happiness reset")return "Wait for Happiness Reset";
@@ -382,6 +409,11 @@ const tornTrainSequence=(()=>{
     // A full bar does not lose another increment until the next actual tick.
     // Allow a short reset wait in that window, not an arbitrary full-bar wait.
     function energyLossDelay(){return v.energy>=eCap?nextEnergyTick()-v.time:fullEnergyDelay()+regenTime;}
+    function candyQuantityAt(delay=0){
+      if(!stock.loaded)return 0;
+      const remaining=Math.max(0,v.booster-Math.max(0,delay)),unit=Math.max(1,Math.round(1800*cfg.candyCDMultiplier));
+      return remaining>boosterLimit?0:Math.min(pool.reduce((sum,x)=>sum+x.qty,0),Math.floor((boosterLimit-remaining)/unit)+1);
+    }
     v.peakHappy=v.happy;
     const point=()=>{v.peakHappy=Math.max(v.peakHappy,v.happy);const last=v.series[v.series.length-1],h=v.time/3600;if(Math.abs(last.h-h)<1e-8)last.s=v.stat;else v.series.push({h,s:v.stat});};
     function train(maxEnergy=Infinity){
@@ -463,7 +495,9 @@ const tornTrainSequence=(()=>{
       const held=type==="candy"?(stock.loaded?rowCandy.reduce((sum,x)=>sum+x.qty,0):null):dvdKnown?Math.max(0,dvdHeld-v.costs.dvd):null;
       if(isBooster&&allowance===0&&cfg.startBoosterMin*60>v.time&&v.costs.candy+v.costs.dvd===0&&(a.max?held>0:a.qty>0)){const delay=v.booster-boosterLimit;if(!waitFor(delay,"Booster cooldown"))return false;allowance=Math.floor((boosterLimit-v.booster)/itemCD)+1;}
       if(!bliss&&(type==="externalHappy"||isBooster&&allowance>0&&(a.max?held>0:a.qty>0))){
-        const delay=happyResetWait(v.time,Math.max(1,Math.round(cfg.resetAfterSec)));
+        const estimate=a.max?Math.min(held??0,allowance):Math.min(a.qty,allowance,held??0);
+        const delay=type==="candy"&&a.liveCandy?candyResetWait(v.time,Math.max(1,Math.round(cfg.resetAfterSec)),estimate):happyResetWait(v.time,Math.max(1,Math.round(cfg.resetAfterSec)));
+        if(delay===null)return false;
         if(delay&&!waitFor(delay,"Happiness reset"))return false;
         allowance=Math.floor((boosterLimit-v.booster)/itemCD)+1;
       }
@@ -476,6 +510,7 @@ const tornTrainSequence=(()=>{
       const qty=isBooster?(a.max?(maximum??0):Math.floor(clamp(a.qty,0,allowance))):1;
       if(isBooster)rowInfo[i]={maximum,allowance,held,qty,used:rowUsed,tier,happy:0,dvdBefore:v.costs.dvd};
       if(isBooster&&a.max&&maximum===null&&!planning){v.errors.push("MAX requires loaded inventory.");return false;}
+      if(type==="candy"&&a.liveCandy&&qty>0&&v.time+candyExecutionSeconds(qty)>limit){cutoff=true;return false;}
       if((type==="xanax"||type==="ecstasy")&&!waitFor(v.drug,"Drug cooldown"))return false;
       // Live scheduling only: a dose may not overrun the hard clearance
       // deadline, even if its immediate training gain would be attractive.
@@ -601,7 +636,7 @@ const tornTrainSequence=(()=>{
       candyGain=saved.candyGain;rowIndex=saved.rowIndex;cutoff=saved.cutoff;rowCandy=null;rowUsed=null;
       midnightRefillDays.clear();for(const day of saved.midnightDays)midnightRefillDays.add(day);
     }
-    return {state:v,limit,gymCost,canTrain,fullEnergyDelay,energyLossDelay,advance,waitFor,execute,run,finish,snapshot,restore,tornDay,untilMidnight,get cutoff(){return cutoff;}};
+    return {state:v,limit,gymCost,canTrain,fullEnergyDelay,energyLossDelay,candyQuantityAt,advance,waitFor,execute,run,finish,snapshot,restore,tornDay,untilMidnight,get cutoff(){return cutoff;}};
   }
   function trainingPurchases(pointsHeld=0,{excludeOwned=true,reserveXanax=0}={}){
     const items=itemList();
@@ -801,7 +836,7 @@ const tornTrainSequence=(()=>{
         }
         if(type==="refill"&&v.energy>=context.state.maxEnergy){if(live)return {error:"Saved refill is no longer useful; review required"};continue;} // no benefit from refilling full energy
         const a=make(type,Math.max(1,Math.floor(Number(row.quantity)||1)));
-        if(type==="candy")a.candyHappy="any";
+        if(type==="candy"){a.candyHappy="any";if(immediateCandyBatch(session))a.liveCandy=true;}
         if(type==="train"&&Number(row.energy)>0)a.energyLimit=Number(row.energy);
         const beforeRefill=v.costs.refill;
         if(!engine.execute(a,i,{beforeEcstasy:next?.type==="ecstasy",beforeXanax:next?.type==="xanax"}))return {error:v.errors[0]??"Remaining plan exceeds simulation window"};
@@ -1706,5 +1741,5 @@ const tornTrainSequence=(()=>{
       rebuild(el===document.activeElement?focusTarget:null);
     });
   }
-  return {render,wire,simulate,weeklyPrograms,liveInputs,liveSourceState,liveAccountStatus,calendarValuation,periodPurchases,replayRemaining,waitTitle,happyResetWait,energyRefillUsedToday,steps,settings:p,loadLive,templateButtons,liveOpportunityActions};
+  return {render,wire,simulate,weeklyPrograms,liveInputs,liveSourceState,liveAccountStatus,calendarValuation,periodPurchases,replayRemaining,waitTitle,happyResetWait,energyRefillUsedToday,steps,settings:p,loadLive,templateButtons,liveOpportunityActions,candyExecutionSeconds,candyResetWait,immediateCandyBatch};
 })();

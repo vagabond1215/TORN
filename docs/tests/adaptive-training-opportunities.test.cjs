@@ -49,3 +49,39 @@ p=plan({energy:150,drug:3600,refill:true,blockDrugs:true,candy:[{id:2,name:"Birt
 assert.equal(p.id,"candytrain");assert.deepEqual(ready(p).map(a=>[a.type,a.at]),[["candy",0],["train",0]]);
 assert.ok(crime.includes('btn.closest(".growth-tabs").querySelectorAll("[data-growth-tab]")'));
 console.log("Live capped Energy, immediate Xanax/refill/candy batches, calendar grouping and dynamic tab keyboard checks passed.");
+
+ // Dynamic reset safety: a small batch fits where the fixed 4-minute
+ // threshold would wait; a large batch does not. At the exact reset the
+ // next full quarter-hour is available. The book bypasses reset elsewhere.
+assert.equal(seq.candyExecutionSeconds(10),45);
+assert.equal(seq.candyExecutionSeconds(49),123);
+assert.equal(seq.candyExecutionSeconds(0),null);
+assert.equal(seq.candyResetWait(810,900,10),0);
+assert.equal(seq.candyResetWait(810,900,49),91);
+assert.equal(seq.candyResetWait(855,900,10),46);
+assert.equal(seq.candyResetWait(900,900,49),0);
+assert.equal(seq.candyResetWait(899.5,900,10),2);
+assert.equal(seq.candyResetWait(0,900,500),null);
+assert.equal(seq.happyResetWait(810,900),91);
+assert.equal(seq.immediateCandyBatch({sequence:[{id:"candytrain"}],actions:[a("candy"),a("train")]}),true);
+assert.equal(seq.immediateCandyBatch({sequence:[{id:"jump"}],actions:[a("candy"),a("train")]}),false);
+assert.equal(seq.immediateCandyBatch({sequence:[{id:"maxenergy"}],actions:[a("candy"),a("train"),a("xanax",25200),a("train",25200)]}),false);
+function nearReset(quantity,secondsToReset,tick=600,deadlineSeconds=14400){
+ const at=Date.UTC(2026,11,16,12,15)-secondsToReset*1000;
+ for(const k of Object.keys(state.fetchedAt))state.fetchedAt[k]=at;
+ state.data.bars.bars.energy.current=150;ctx.state.currentEnergy=150;
+ state.data.cooldowns.cooldowns.drug=3600;state.data.cooldowns.cooldowns.booster=0;
+ state.data.refills.refills.energy_refill_used=true;state.data.money.money.points=0;
+ state.inventory.Candy=[{id:2,name:"Birthday Cupcake",amount:quantity}];
+ const live=optimizer.liveInputs(state,at,(key,bar,stamp,time)=>({...project(key,bar,stamp,time),nextTick:tick}));
+ return optimizer.weeklyPrograms(ctx,0,"medium",{liveInputs:live,deadline:at+deadlineSeconds*1000,blockDrugs:true})[0];
+}
+p=nearReset(10,90);
+assert.equal(p.id,"candytrain");assert.equal(ready(p)[0].at,0);
+p=nearReset(49,90);
+assert.equal(p.id,"candytrain");assert.equal(ready(p)[0].at,91);
+p=nearReset(49,90,30);
+assert.equal(p.id,"natural");assert.equal(ready(p)[0].at,0);
+p=nearReset(49,90,600,150);
+assert.equal(p.id,"natural");assert.equal(ready(p)[0].at,0);
+console.log("Quantity-based candy reset window, real optimizer readiness, regeneration and deadline fallback passed.");

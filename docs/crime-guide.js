@@ -932,9 +932,14 @@ const tornCrimeGuide = (() => {
         due=Math.max(due,boosterReady);
         const next=actions.slice(i+1).find(step=>["xanax","ecstasy","train","refill"].includes(step.type));
         if(next?.type==="ecstasy"){drugWait=drugEnd>now;due=Math.max(due,drugEnd);}
-        const delay=tornHappinessBook().active?0:tornTrainSequence.happyResetWait(due/1000);
+        const immediate=isCandy&&tornTrainSequence.immediateCandyBatch?.(session);
+        const leftAtStart=Math.max(0,(boosterEnd-due)/1000);
+        const estimate=isCandy&&unit>0?Math.min(qty,Math.max(0,Math.floor(((timing.boosterCap??86400)-leftAtStart)/unit)+1)):qty;
+        const delay=tornHappinessBook().active?0:immediate&&estimate>0?
+          tornTrainSequence.candyResetWait(due/1000,900,estimate):tornTrainSequence.happyResetWait(due/1000);
         happyWait=delay>0;
-        due+=delay*1000;
+        // Unknown or unusually large batches cannot be treated as ready.
+        due+=delay===null?900000:delay*1000;
         if(isCandy&&unit>0){
           const left=Math.max(0,(boosterEnd-due)/1000);
           qty=Math.min(qty,Math.max(0,Math.floor(((timing.boosterCap??86400)-left)/unit)+1));
@@ -953,7 +958,8 @@ const tornCrimeGuide = (() => {
         if(x.type==="xanax")energy=Math.min(1000,energy+250);
         if(x.type==="refill")energy=Math.max(energy,cap);
       }
-      rows.push({step:isCandy?{...x,quantity:qty}:x,done:false,due,happyWait,boosterWait,boosterPending,drugWait,energyWait,refillWait});
+      const executionSeconds=isCandy&&tornTrainSequence.immediateCandyBatch?.(session)?tornTrainSequence.candyExecutionSeconds(qty):null;
+      rows.push({step:isCandy?{...x,quantity:qty}:x,done:false,due,happyWait,boosterWait,boosterPending,drugWait,energyWait,refillWait,...(executionSeconds!==null?{executionSeconds}:{})});
       if(x.type==="xanax"||x.type==="ecstasy")drugEnd=due+(x.type==="xanax"?timing.xanaxCD??25200:timing.ecstasyCD??12900)*1000;
       if(isBooster)boosterEnd=Math.max(due,boosterEnd)+qty*unit*1000;
       if(x.type==="refill")refillDay=Math.floor(due/86400000);
@@ -1332,7 +1338,8 @@ const tornCrimeGuide = (() => {
     const advice=candyBatchAdvice(session,tornGuideApi.state,now);
     if(!advice)return null;
     if(advice.unknown)return {status:"Verify Booster Cooldown",label:"Use Max Candy",due:null,review:true};
-    return {status:energySessionStatus(session,row,now),label:"Use Max Candy",due:row.due,review:false};
+    const duration=tornTrainSequence.immediateCandyBatch?.(session)&&advice.quantity>0?tornTrainSequence.candyExecutionSeconds(advice.quantity):null;
+    return {status:energySessionStatus(session,row,now),label:"Use Max Candy",due:row.due,review:false,...(duration!==null?{duration}:{})};
   }
   // Mark done is a manual attestation, not evidence of an exact candy count.
   // Keep the original estimated quantity for the legacy record format; do
@@ -1394,7 +1401,7 @@ const tornCrimeGuide = (() => {
     const names={natural:"Natural Training",maxenergy:"Maximum Energy",mini:"Mini Jump",low:"Low-stat Jump",jump:"Happy Jump",maxhappy:"99k Happy Jump",custom:"Custom",prewarxanax:"Xanax Training",prewarrefill:"Refill Training",candytrain:"Candy Training"};
     const cycles=program.sequence.filter(cycle=>!cycle.partial),groups=[];
     if(!cycles.length)return "";
-    if(trainingExecutionMode(program)!=="structured"&&cycles.every(x=>["natural","maxenergy","prewarxanax","prewarrefill","candytrain"].includes(x.id)))
+    if(cycles.every(x=>["natural","maxenergy","prewarxanax","prewarrefill","candytrain"].includes(x.id))&&trainingExecutionMode(program)!=="structured")
       return '<div class="growth-optimal-plan"><strong class="growth-accent">Current weekly program: Adaptive Energy training</strong><p class="fine-print">Rolling forecast of natural Energy, affordable boosts and refills; next action re-evaluated from observed state.</p>'+(program.deadline?'<small>'+esc("Bounded projection until "+tornActivityScheduler.time(program.deadline))+'</small>':"")+'</div>';
     for(const [i,cycle] of cycles.entries()){
       const last=groups.at(-1);
@@ -1603,7 +1610,8 @@ const tornCrimeGuide = (() => {
   function sessionDeadlineConflict(session,activity,now=Date.now()){
     if(trainingRecoveryHeld()||!session||session.index>=session.actions.length)return false;
     const rows=sessionSchedule(session,now);
-    return activity.blocked||rows.some(x=>!x.done&&x.step.type==="refill"&&tornActivityScheduler.warRefillReserved(activity.war,x.due))||tornActivityScheduler.conflicts(rows,activity.deadline,now,activity.war?.cutoff===activity.deadline,Math.max(28800000,activity.war?.cd??0));
+    return activity.blocked||rows.some(x=>!x.done&&(x.step.type==="refill"&&tornActivityScheduler.warRefillReserved(activity.war,x.due)||
+      activity.deadline!=null&&x.executionSeconds>0&&x.due+x.executionSeconds*1000>=activity.deadline))||tornActivityScheduler.conflicts(rows,activity.deadline,now,activity.war?.cutoff===activity.deadline,Math.max(28800000,activity.war?.cd??0));
   }
   async function replanActivityConflict(view,session){
     if(trainingRecoveryHeld()||recoveryBusy||Date.now()<deadlineRetryAt)return;
