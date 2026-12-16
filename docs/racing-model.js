@@ -158,21 +158,40 @@ const tornRacingModel=(()=>{
    if(x.status!=="finished"||z?.crashed!==false||!car||z.car!==car.name||z.carClass!==car.class||!id(x.track)||!id(x.laps)||x.laps>100||
       typeof x.official!=="boolean"||!id(x.start)||!id(x.end)||!id(x.at)||x.at>now||!id(x.end*1000)||x.end*1000>x.at||x.start>=x.end||now-x.end*1000>30*86400000)continue;
    const seconds=x.end-x.start;if(seconds>86400)continue;
-   const k=JSON.stringify([car.id,x.track,x.laps,x.official]),g=groups.get(k)??{carId:car.id,car:car.name,carClass:car.class,track:x.track,laps:x.laps,official:x.official,samples:[]};
-   if(g.samples.length<5)g.samples.push(seconds);groups.set(k,g);
+   const k=JSON.stringify([car.id,x.track,x.laps,x.official]),g=groups.get(k)??{carId:car.id,car:car.name,carClass:car.class,track:x.track,laps:x.laps,official:x.official,samples:[],outcomes:[]};
+   if(g.samples.length<5){g.samples.push(seconds);g.outcomes.push({seconds,skill:num(x.skillGain),points:x.official?id(z.position)&&id(x.participants)&&z.position<=x.participants?Math.max(0,4-z.position):null:0});}groups.set(k,g);
   }
   evidence.scenarios=[...groups.values()].filter(g=>g.samples.length>=3).map(g=>{
-   const {samples,...rest}=g,s=samples.slice().sort((a,b)=>a-b),mid=Math.floor(s.length/2),median=s.length%2?s[mid]:(s[mid-1]+s[mid])/2,max=s.at(-1);
-   return {...rest,samples:samples.length,medianSeconds:median,maxSeconds:max,reviewSeconds:Math.ceil(max*1.25)+120};
+   const {samples,outcomes,...rest}=g,s=samples.slice().sort((a,b)=>a-b),mid=Math.floor(s.length/2),median=s.length%2?s[mid]:(s[mid-1]+s[mid])/2,max=s.at(-1);
+   const progression=sampleProgression(outcomes);
+   return {...rest,samples:samples.length,medianSeconds:median,maxSeconds:max,reviewSeconds:Math.ceil(max*1.25)+120,progression};
   }).sort((a,b)=>a.reviewSeconds-b.reviewSeconds||a.track-b.track||a.carId-b.carId).slice(0,12);
   return evidence;
  }
- function raceWindow(evidence,now,deadline){
+ // Observed non-crash matching finishes only. Gross point rule is a
+ // reference scenario, not a verified award ledger or future win rate.
+ function sampleProgression(outcomes){
+  const n=outcomes.length,seconds=outcomes.reduce((a,x)=>a+x.seconds,0),skills=outcomes.filter(x=>x.skill!==null),points=outcomes.filter(x=>x.points!==null);
+  const sum=(rows,k)=>rows.reduce((a,x)=>a+x[k],0),skill=skills.length?sum(skills,"skill"):null,pointTotal=points.length?sum(points,"points"):null;
+  return {samples:n,seconds,skillKnown:skills.length,skillTotal:skill,pointsKnown:points.length,grossPoints:pointTotal,
+   skillPerHour:n&&skills.length===n&&Number.isFinite(skill)&&seconds>0?skill*3600/seconds:null,
+   pointsPerHour:n&&points.length===n&&seconds>0?pointTotal*3600/seconds:null};
+ }
+ function raceWindow(evidence,now,deadline,{pointGoal=false,skillGoal=false}={}){
   if(!evidence||!id(now)||!["unknown","cars-observed","no-cars"].includes(evidence.status))return {status:"unknown",reason:"Racing evidence unavailable; verify eligibility and duration.",scenario:null};
+  if(evidence.status!=="unknown"&&(!id(evidence.observedAt)||evidence.observedAt>now||now-evidence.observedAt>900000))return {status:"unknown",reason:"Racing garage evidence expired; verify eligibility and duration.",scenario:null};
   if(evidence.status==="no-cars")return {status:"no-cars",reason:evidence.reason,scenario:null};
-  const scenario=evidence.scenarios?.find(x=>now+x.reviewSeconds*1000<=deadline)??null;
-  return {status:scenario?"runtime-fit":"unknown",scenario,reason:evidence.reason+(scenario?
-   " Historical race runtime estimate "+Math.ceil(scenario.reviewSeconds/60)+" min ("+scenario.samples+" matching finishes); queue/start delay and actual finish unverified.":
+  const fitting=(evidence.scenarios??[]).filter(x=>now+x.reviewSeconds*1000<=deadline);
+  // Only compare when all fitting alternatives have complete matching
+  // observations for the selected dimension. Missing is not zero.
+  const metric=pointGoal?"pointsPerHour":skillGoal?"skillPerHour":null;
+  const comparable=metric&&fitting.length>1&&fitting.every(x=>Number.isFinite(x.progression?.[metric]));
+  if(comparable)fitting.sort((a,b)=>b.progression[metric]-a.progression[metric]||a.reviewSeconds-b.reviewSeconds);
+  const scenario=fitting[0]??null,progress=scenario?.progression;
+  const value=progress?" Matching non-crash observations: "+(progress.skillPerHour===null?"skill rate unknown":progress.skillPerHour.toFixed(4)+" skill/runtime hour")+"; "+(progress.pointsPerHour===null?"gross point rate unknown":progress.pointsPerHour.toFixed(2)+" gross points/runtime hour")+".":"";
+  const rankedBy=comparable?metric:"runtime";
+  return {status:scenario?"runtime-fit":"unknown",scenario,rankedBy,reason:evidence.reason+(scenario?
+   " Historical race runtime estimate "+Math.ceil(scenario.reviewSeconds/60)+" min ("+scenario.samples+" matching finishes); queue/start delay and actual finish unverified."+value+(comparable?" Compared by historical "+(metric==="pointsPerHour"?"gross points":"skill")+" rate, not a prediction.":""):
    evidence.scenarios?.length?" No matching historical runtime fits this window; shorter races may exist.":" Insufficient matching completed races for a runtime estimate.")};
  }
  return {empty,restore,decode,combine,apply,boundary,canOlder,summary,skill,statKeys,setupRequirements,setupCandidates,performance,pointScenario,commitment,opportunityEvidence,raceWindow};

@@ -2083,7 +2083,7 @@ const tornCrimeGuide = (() => {
   // can lose its fare. Current stock or reference-price savings are not
   // calibrated arrival probabilities.
   function opportunityDecision({now,owner,focus,risk,interests=[],settings={},home=false,blocked=false,war=null,held=false,session=false,reviewPending=false,
-    raceKnown=false,race=null,racingEvidence=null,travelReady=false,minimumTripDuration=0,trainingKnown=false,scheduled=[],hardDeadline=null,energy=null,rehab=null,travelCandidates=[]}){
+    raceKnown=false,race=null,racingEvidence=null,racingGoal=null,travelReady=false,minimumTripDuration=0,trainingKnown=false,scheduled=[],hardDeadline=null,energy=null,rehab=null,travelCandidates=[]}){
     const selected=new Set(interests),protect=focus==="growth"||selected.has("Training"),minute=60000;
     const chanceFloor=Math.max({low:90,medium:75,high:55}[risk]??90,Number.isFinite(settings.minimumTripChance)?Math.max(0,Math.min(100,settings.minimumTripChance)):0);
     const minimum=Number.isFinite(settings.minimumTripValue)?Math.max(0,settings.minimumTripValue):0;
@@ -2128,7 +2128,7 @@ const tornCrimeGuide = (() => {
     }
     eligible.sort((a,b)=>b.perHour-a.perHour||b.expected-a.expected||a.returnBy-b.returnBy);
     const racingWindow=racingEvidence&&String(racingEvidence.owner)===String(owner)&&typeof tornRacingModel!=="undefined"?
-      tornRacingModel.raceWindow(racingEvidence,now,deadline):{status:"unknown",scenario:null,reason:"Verify race eligibility and duration before joining."};
+      tornRacingModel.raceWindow(racingEvidence,now,deadline,{pointGoal:!!racingGoal&&(racingGoal.toNext>0||racingGoal.buildShortfall>0),skillGoal:focus==="completion"||selected.has("Merits")}):{status:"unknown",scenario:null,reason:"Verify race eligibility and duration before joining."};
     const raceReview=selected.has("Racing")&&deadline>now&&racingWindow.status!=="no-cars";
     const travelReview=selected.has("Travel")&&travelReady&&Number.isFinite(minimumTripDuration)&&minimumTripDuration>=0&&tripDeadline>now&&now+minimumTripDuration<=tripDeadline;
     const common={deadline,tripDeadline,energyRoom,raceReview,racingWindow};
@@ -2200,6 +2200,7 @@ const tornCrimeGuide = (() => {
     const fresh=k=>tornActivityScheduler.activityFresh(k,now,5*60000);
     const raceState=typeof tornRacingModel!=="undefined"?tornRacingModel.commitment(state.data?.races,{now,observedAt:state.fetchedAt?.races,cached:!!state.cachedSources?.races,error:!!state.errors?.races}):{known:false,race:null};
     const race=raceState.race,raceKnown=raceState.known;
+    const racingGoal=home&&interests.includes("Racing")&&typeof tornRacingGuide!=="undefined"?tornRacingGuide.progressionGoal():null;
     const racingEvidence=interests.includes("Racing")&&typeof tornRacingModel!=="undefined"?tornRacingModel.opportunityEvidence(tornGuideApi.racingView?.(),{owner:state.identity?.id,now}):null;
     const nextTraining=training.scheduled.find(e=>e.start>=now)?.start??Infinity;
     const nextWar=war?.active?war.doses?.find(d=>d.at>=now)?.at??war.start:Infinity;
@@ -2229,7 +2230,7 @@ const tornCrimeGuide = (() => {
       {status:"unavailable",reason:"Arrival forecast adapter unavailable.",candidates:[]};
     const opportunity=opportunityDecision({now,owner:state.identity?.id,focus:prefs.priority,risk:prefs.risk,interests,settings:training.settings,home:home&&!hospital,
       blocked:training.activity.blocked,war,held:training.recoveryHeld,session:!!training.session,reviewPending:!!(rollingCandidate?.issue||rollingCandidate?.pending),
-      raceKnown,race,racingEvidence,travelReady,minimumTripDuration:tornActivityScheduler.merchandiseOpportunities(now,Infinity,training.settings)[0]?.duration??Infinity,
+      raceKnown,race,racingEvidence,racingGoal,travelReady,minimumTripDuration:tornActivityScheduler.merchandiseOpportunities(now,Infinity,training.settings)[0]?.duration??Infinity,
       trainingKnown:!!training.plan?.program,scheduled:training.scheduled,hardDeadline,energy:training.inputs?.energy,
       rehab:training.rehab?{...training.rehab,urgent:training.health?.blockDrugs||training.educationRisk}:null,travelCandidates:forecast.candidates});
     // Keep event shopping reviews conditional and inside the shared window;
