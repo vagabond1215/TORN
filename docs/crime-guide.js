@@ -2192,7 +2192,7 @@ const tornCrimeGuide = (() => {
     }
     return out;
   }
-  function actionModel(training,prefs,interests,items,count,travelCandidates=[]){
+  function actionModel(training,prefs,interests,items,count,forecastSnapshot=null){
     const now=training.now,state=tornGuideApi.state,war=energyWarAdvice(training,now),travel=tornActivityScheduler.railLiveTravel(state,now,training.settings);
     const home=tornGuideApi.isConnected()&&!training.activity.statusBlocked&&!training.recoveryHeld;
     const fresh=k=>tornActivityScheduler.activityFresh(k,now,5*60000);
@@ -2221,11 +2221,15 @@ const tornCrimeGuide = (() => {
     const hardDeadline=Math.min(training.activity.deadline??Infinity,nextWar,nextManual,...externalBlocking.map(x=>Math.max(now,x.start)));
     const travelReady=home&&!hospital&&raceKnown&&!race&&!war?.stale&&fresh("profile")&&fresh("travel")&&
       ["okay","ok"].includes(String(profile?.status?.state??"").toLowerCase())&&Number(state.identity?.level??profile?.level)>=15&&training.settings.travel!=="business";
+    // No production forecast producer is approved. Never pass raw candidates
+    // or current stock directly into the shared evaluator.
+    const forecast=typeof tornTravelForecast!=="undefined"?tornTravelForecast.forActions(forecastSnapshot,{now,owner:state.identity?.id,mode:training.settings.travel}):
+      {status:"unavailable",reason:"Arrival forecast adapter unavailable.",candidates:[]};
     const opportunity=opportunityDecision({now,owner:state.identity?.id,focus:prefs.priority,risk:prefs.risk,interests,settings:training.settings,home:home&&!hospital,
       blocked:training.activity.blocked,war,held:training.recoveryHeld,session:!!training.session,reviewPending:!!(rollingCandidate?.issue||rollingCandidate?.pending),
       raceKnown,race,travelReady,minimumTripDuration:tornActivityScheduler.merchandiseOpportunities(now,Infinity,training.settings)[0]?.duration??Infinity,
       trainingKnown:!!training.plan?.program,scheduled:training.scheduled,hardDeadline,energy:training.inputs?.energy,
-      rehab:training.rehab?{...training.rehab,urgent:training.health?.blockDrugs||training.educationRisk}:null,travelCandidates});
+      rehab:training.rehab?{...training.rehab,urgent:training.health?.blockDrugs||training.educationRisk}:null,travelCandidates:forecast.candidates});
     // Keep event shopping reviews conditional and inside the shared window;
     // race preference cannot be overridden by an unverified stock idea.
     if(["hold","training","race-active","rehab-review"].includes(opportunity.mode)||opportunity.mode==="race-review"&&training.settings.activityPriority==="racing")eventContext.canTravel=false;
@@ -2238,13 +2242,13 @@ const tornCrimeGuide = (() => {
       candidates.push({id:"race-review",category:"racing",title:"Review a race",detail:(opportunity.mode==="trip-review"?"Alternative to the proposed trip · ":"")+(Number.isFinite(opportunity.deadline)?"Finish by "+tornActivityScheduler.time(opportunity.deadline):"No verified next commitment")+" · verify race eligibility and duration before joining.",link:"#racing",status:"review",requiresHome:true});
     if(!reviewBlocked&&travelReady&&interests.includes("Travel")&&secondaryRoutes.length&&!(opportunity.mode==="race-review"&&training.settings.activityPriority==="racing")){
       const routeText=secondaryRoutes.map(x=>x.destination+" ("+Math.ceil(x.duration/60000)+" min)").join(", ");
-      candidates.push({id:"travel-review",category:"travel",title:"Compare merchandise travel routes",detail:"Timing only: "+routeText+" · verify eligibility, fare, stock at arrival, capacity, funding and net profit; not a specific purchase recommendation.",link:"https://www.torn.com/travelagency.php",status:"review",requiresHome:true,interest:"Travel"});
+      candidates.push({id:"travel-review",category:"travel",title:"Compare merchandise travel routes",detail:"Timing only: "+routeText+" · "+forecast.reason+" · verify eligibility, fare, stock at arrival, capacity, funding and net profit; not a specific purchase recommendation.",link:"https://www.torn.com/travelagency.php",status:"review",requiresHome:true,interest:"Travel"});
     }
     // A future rehab proposal remains visible as a calendar review, not an
     // instruction to fly now; do not suppress planned health work.
     if(home&&training.rehab&&training.health?.fresh&&training.health.penalty>=3&&!training.activity.blocked&&!war?.stale&&war?.phase!=="active"&&war?.phase!=="stacking")
       candidates.push({id:"rehab-window",category:"travel",title:"Review Switzerland rehab",detail:"Proposed window "+tornActivityScheduler.time(training.rehab.start)+" · verify race status, cash and return margin.",link:"#calendar",status:"review",requiresHome:true});
-    return {...actionSelection({focus:prefs.priority,training,travel,war,hospital,items:candidates,interests,home:home&&!hospital,held:training.recoveryHeld,opportunity}),war,travel,hospital,now,eventContext,eventRoutes:secondaryRoutes,opportunity};
+    return {...actionSelection({focus:prefs.priority,training,travel,war,hospital,items:candidates,interests,home:home&&!hospital,held:training.recoveryHeld,opportunity}),war,travel,hospital,now,eventContext,eventRoutes:secondaryRoutes,opportunity,forecast};
   }
   function actionPrimary(model,training){
     const p=training.plan,fmt=v=>v==null?"Unavailable":number(Math.round(v)),names={xanax:"Xanax",ecstasy:"Ecstasy",candy:"Candy",dvd:"Erotic DVD",refill:"Points refill"};
@@ -2259,7 +2263,7 @@ const tornCrimeGuide = (() => {
       const link=kind==="race-review"?"#racing":kind==="rehab-review"?"#calendar":"https://www.torn.com/travelagency.php";
       const deadline=kind==="race-review"?o.deadline:o.tripDeadline;
       const limit=Number.isFinite(deadline)?'Return / finish by '+tornActivityScheduler.time(deadline):"No verified next commitment; check duration.";
-      const details=trip?"Estimated expected profit $"+fmt(trip.expected)+" · "+Math.round(trip.fullLoadChance*100)+"% full-load chance · Return "+tornActivityScheduler.time(trip.returnBy):kind==="travel-check"?"Minimum expected net $"+fmt(o.minimum)+" · Minimum full-load chance "+o.chanceFloor+"%":"";
+      const details=trip?"Estimated expected profit $"+fmt(trip.expected)+" · "+Math.round(trip.fullLoadChance*100)+"% full-load chance · Return "+tornActivityScheduler.time(trip.returnBy):kind==="travel-check"?"Minimum expected net $"+fmt(o.minimum)+" · Minimum full-load chance "+o.chanceFloor+"% · "+(model.forecast?.reason??"Arrival forecast unavailable."):"";
       return '<div class="growth-next-step"><small>Activity opportunity · Review only</small><strong class="growth-stage">'+esc(title)+'</strong><span>'+esc(o.reason)+'</span><small>'+esc(limit)+'</small>'+(details?'<small>'+esc(details)+'</small>':"")+'<a href="'+link+'">'+(kind==="race-review"?"Open Racing":kind==="rehab-review"?"View Calendar":"Open Travel Agency")+'</a></div>';
     }
     if(model.mode==="travel"){
