@@ -107,3 +107,48 @@ assert.equal(schedule(batchSession(49),sessionAt)[0].due,sessionAt+91000);
 assert.equal(schedule(batchSession(49),sessionAt)[0].happyWait,true);
 assert.equal(schedule({...batchSession(10),sequence:[{id:"jump"}]},sessionAt)[0].due,sessionAt+91000);
 console.log("Forecast wait reason, distinct cooldown/reset countdowns, and tracked session reset policy passed.");
+
+ // Compare the production hybrid pass with exactly the same pairwise
+ // baseline. No new persisted preferences, artificial resource credit,
+ // comparison filler or partial jump is permitted in the live forecast.
+const baselineSrc=src.replace("const proposal=liveOpportunities?optimizeLiveMixtures(baseline,ids,end,cash,projection,cashCost):baseline;","const proposal=baseline;");
+assert.notEqual(baselineSrc,src);
+const baselineOptimizer=new Function("tornGuideApi","localStorage","payload",books+"\n"+baselineSrc+"\nreturn tornTrainSequence;")({state},{getItem:()=>null,setItem:()=>{}},(name,field)=>state.data[name]?.[field]??state.data[name]);
+function hybridFixture(hours,{energy=150,blockDrugs=false,requireDrugClear=false,reserveXanax=0,excludeOwned=true,budget=0,warStart=null}={}){
+ for(const k of Object.keys(state.fetchedAt))state.fetchedAt[k]=now;
+ state.data.cooldowns.cooldowns.drug=3600;state.data.cooldowns.cooldowns.booster=0;
+ state.data.bars.bars.energy.current=energy;ctx.state.currentEnergy=energy;
+ state.data.refills.refills.energy_refill_used=false;state.data.money.money.points=30;
+ state.inventory.Candy=[{id:2,name:"Birthday Cupcake",amount:20}];state.inventory.Drug=[{id:1,name:"Xanax",amount:10}];
+ const live=optimizer.liveInputs(state,now,project);
+ const options={liveInputs:live,deadline:now+hours*3600000,blockDrugs,requireDrugClear,reserveXanax,excludeOwned,warStart};
+ const previous=baselineOptimizer.weeklyPrograms(ctx,budget,"medium",options)[0],next=optimizer.weeklyPrograms(ctx,budget,"medium",options)[0];
+ assert.ok(previous&&next);assert.ok(next.gain>=previous.gain-1e-7);
+ assert.ok(next.cashCost<=budget);assert.ok(next.forecastSeconds<=next.horizonSeconds);
+ assert.equal(next.calendarCycles.length,next.execution.length);
+ assert.ok(next.sequence.every((x,i,arr)=>!x.partial&&x.at>=x.start&&(!i||x.start>=arr[i-1].at)));
+ assert.ok(next.cycleExecution.some(x=>x.type==="train"&&x.energy>0));
+ assert.ok(next.execution.filter(x=>x.type==="candy").reduce((n,x)=>n+x.quantity,0)<=20);
+ assert.ok(next.execution.filter(x=>x.type==="xanax").reduce((n,x)=>n+x.quantity,0)<=10-reserveXanax||budget>0);
+ if(blockDrugs)assert.ok(next.execution.every(x=>!["xanax","ecstasy"].includes(x.type)));
+ if(requireDrugClear)assert.ok(next.execution.every(x=>!["xanax","ecstasy"].includes(x.type)||x.at+(x.type==="xanax"?Math.max(28800,next.timing.xanaxCD):Math.max(14400,next.timing.ecstasyCD))<=next.horizonSeconds));
+ if(warStart!=null)assert.ok(next.execution.every(x=>x.type!=="refill"||Math.floor((now+x.at*1000)/86400000)<Math.floor(warStart/86400000)));
+ return {previous,next};
+}
+let hybrid=hybridFixture(4);
+assert.equal(new Set(hybrid.previous.sequence.map(x=>x.id)).size,2);
+assert.ok(new Set(hybrid.next.sequence.map(x=>x.id)).size>=3);
+assert.ok(hybrid.next.gain>hybrid.previous.gain);
+assert.ok(hybrid.next.execution.some(x=>x.type==="candy"));
+assert.ok(hybrid.next.execution.some(x=>x.type==="xanax"));
+assert.ok(hybrid.next.execution.some(x=>x.type==="refill"));
+assert.ok(hybrid.next.calendarCycles.every(x=>x===null));
+for(const hours of [12,24,168])hybridFixture(hours);
+hybridFixture(4,{blockDrugs:true});
+hybridFixture(4,{requireDrugClear:true});
+hybridFixture(12,{reserveXanax:10});
+hybridFixture(12,{excludeOwned:false});
+hybridFixture(12,{warStart:now+3600000});
+const repeat=hybridFixture(4);
+assert.deepEqual(repeat.next,hybrid.next);
+console.log("Hybrid optimizer beats the pairwise fixture, preserves baseline gain, deterministic output, budget, stock, drug clearance and war refill reservations.");

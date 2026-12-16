@@ -760,7 +760,8 @@ const tornTrainSequence=(()=>{
       const projection={actionsFor,liveOpportunities,respectOffset:false,fullCyclesOnly:true,reserveRefillFromDay,refillUsedToday:live?live.refillUsed!==false:energyRefillUsedToday(now),skipUsedRefill:true,requireDrugClear,warXanaxSeconds:options.warXanaxSeconds??28800,partialBudget:cash,partialOptions:{priceOf:cashCost,blockDrugs:!!options.blockDrugs}};
       const natural=mixedProjection(["natural"],end,{...projection,repeatLast:true});
       const candidates=ids.map(id=>id==="natural"?{id,data:natural}:{id});
-      const proposal=ids.length===1?{data:natural}:optimizeChart(candidates,48,end,cash,[],{projection,priceOf:cashCost,minDepth:Math.max(4,Math.ceil(end/18000)),finishWindow:false});
+      const baseline=ids.length===1?{data:natural}:optimizeChart(candidates,48,end,cash,[],{projection,priceOf:cashCost,minDepth:Math.max(4,Math.ceil(end/18000)),finishWindow:false});
+      const proposal=liveOpportunities?optimizeLiveMixtures(baseline,ids,end,cash,projection,cashCost):baseline;
       const data=proposal?.data;
       if(!data||data.errors.length||cashCost(data)==null||cashCost(data)>cash)return [];
       if(requireDrugClear&&data.log.some(e=>["xanax","ecstasy"].includes(e.type)&&e.start.time+(e.type==="xanax"?Math.max(p.xanaxCDMin*60,options.warXanaxSeconds??28800):Math.max(p.ecstasyCDMin*60,14400))>end))return [];
@@ -1369,6 +1370,55 @@ const tornTrainSequence=(()=>{
       }
     }
     if(!continuous)best=frontier[0]??null;
+    return best;
+  }
+  // Live-only supplemental search. Preserve the pairwise result and replay
+  // whole batches under the same budget, reserve and cutoff rules.
+  function optimizeLiveMixtures(baseline,ids,end,budget,projection,priceOf){
+    if(ids.length<3||!baseline?.data?.firstCycle)return baseline;
+    const maxReads=144, maxDepth=48;
+    let reads=0,best=baseline;
+    const cache=new Map(),costOf=data=>priceOf(data);
+    const replay=(seq,tail=false)=>{
+      if(!seq.length||seq.length>maxDepth)return null;
+      const key=(tail?"tail:":"")+seq.join(",");
+      if(cache.has(key))return cache.get(key);
+      if(reads>=maxReads)return null;
+      reads++;
+      const data=mixedProjection(tail?[...seq,"natural"]:seq,end,{...projection,repeatLast:tail});
+      const cost=costOf(data);
+      const valid=data.firstCycle&&!data.errors.length&&data.segments.length>=seq.length&&cost!==null&&cost<=budget;
+      const result=valid?{data,sequence:data.segments.map(s=>s.id),cost}:null;
+      cache.set(key,result);
+      if(result&&data.gain>best.data.gain+1e-7)best=result;
+      return result;
+    };
+    // Inserting or substituting a third strategy into a viable long forecast
+    // can beat a short beam that would never reach that horizon.
+    const seed=baseline.data.segments.map(s=>s.id).slice(0,maxDepth);
+    const positions=[...new Set([0,1,Math.floor(seed.length/3),Math.floor(seed.length*2/3),seed.length-1,seed.length])].filter(i=>i>=0&&i<=seed.length);
+    for(const i of positions)for(const id of ids){
+      if(reads>=72)break;
+      if(seed[i]!==id)replay([...seed.slice(0,i),id,...seed.slice(i+1)]);
+      if(seed[i-1]!==id&&seed[i]!==id)replay([...seed.slice(0,i),id,...seed.slice(i)]);
+    }
+    // Explore heterogeneous short prefixes, retaining distinct first/last
+    // actions and preferring projected gain plus a conservative natural tail.
+    let frontier=[{sequence:[],data:null}];
+    for(let depth=0;depth<8&&frontier.length&&reads<maxReads;depth++){
+      const next=[];
+      for(const parent of frontier)for(const id of ids){
+        if(reads>=maxReads)break;
+        const sequence=[...parent.sequence,id],row=replay(sequence);
+        if(!row||row.data.segments.length!==sequence.length||
+          parent.data&&row.data.elapsed<=parent.data.elapsed&&row.data.gain<=parent.data.gain)continue;
+        const tail=row.data.elapsed<end?replay(sequence,true):null;
+        if(row.data.elapsed<end)next.push({...row,sequence,score:tail?.data.gain??row.data.gain});
+      }
+      next.sort((a,b)=>b.score-a.score||b.data.gain-a.data.gain||a.cost-b.cost||a.data.elapsed-b.data.elapsed);
+      const seen=new Set();
+      frontier=next.filter(x=>{const key=x.sequence[0]+":"+x.sequence.at(-1);if(seen.has(key))return false;seen.add(key);return true;}).slice(0,4);
+    }
     return best;
   }
   function optimizeChart(results,slots,end,budget=null,overrides=[],{projection={},priceOf,minDepth=0,manualMode=false,finishWindow=false}={}){
