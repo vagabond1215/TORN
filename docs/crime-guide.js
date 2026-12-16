@@ -1610,7 +1610,8 @@ const tornCrimeGuide = (() => {
         ?items.map(item=>fmt(item.quantity)+" × "+item.name+(item.price==null?" (price unavailable)":"")).join(", ")
         :"No purchases needed";
       const tooltipId="growth-purchases-"+days;
-      return '<div class="growth-period"><strong>'+days+'d</strong>'+
+      const horizonHint=days>7?'Conditional longer-term forecast: current build target, gym, perks, prices and budget policy assumed; future purchases are estimates. Unavailable if the forecast exceeds a known activity deadline.':'';
+      return '<div class="growth-period"><strong'+(horizonHint?' title="'+esc(horizonHint)+'" aria-label="'+days+' day conditional forecast"':"")+'>'+days+'d</strong>'+
         '<strong class="growth-accent" title="'+esc(gain==null?"Unavailable":"+"+fmt(gain))+'" aria-label="Stat gain '+esc(fmt(gain))+'">'+shortGain(gain)+'</strong>'+
         '<span class="growth-cost" tabindex="0" aria-label="Purchase cost '+esc(money(cost))+'" aria-describedby="'+tooltipId+'">'+shortMoney(cost)+
         '<span class="growth-purchases" id="'+tooltipId+'" role="tooltip">'+esc(money(cost)+" · "+purchaseList)+'</span></span>'+
