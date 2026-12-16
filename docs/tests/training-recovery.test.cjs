@@ -21,6 +21,10 @@ assert.ok(recovery.validSession({...done,completed:{0:null},recovered:{0:true}},
 for(const bad of [{...done,completed:{}},{...done,completed:{0:null}},{...done,completed:{0:now+100,1:now+100}},{...done,completed:{0:now-1}},{...done,statKey:"defense"},{...done,watch:{index:0,sample:null}},{...done,actions:[{...done.actions[0],energy:999}]},{...session,actions:[{...session.actions[0],type:"dvd",energy:null}]},{...session,apiKey:"secret"},{...session,actions:[{...session.actions[0],after:{...session.actions[0].after,secret:"no"}}]}])assert.equal(recovery.validSession(bad,now+100),false);
 const archive={started:now,ended:now+100,reason:"activity deadline",label:session.label,confirmed:session.actions.slice(0,1),completed:{0:now+100},reservedSpend:0};
 assert.ok(recovery.validHistory([archive],now+100));
+const reviewed={...archive,reason:"Energy review",confirmedSpend:850000};
+assert.ok(recovery.validHistory([reviewed],now+100));
+assert.equal(recovery.validHistory([{...reviewed,confirmedSpend:-1}],now+100),false);
+assert.equal(recovery.validHistory([{...reviewed,reason:"activity deadline"}],now+100),false);
 assert.equal(recovery.validHistory([archive,archive],now+100),false);
 assert.equal(recovery.validHistory([{...archive,completed:{}}],now+100),false);
 assert.throws(()=>recovery.prepareReview("guest",session,now),/Verified/);

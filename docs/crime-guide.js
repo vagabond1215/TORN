@@ -905,6 +905,39 @@ const tornCrimeGuide = (() => {
       return Array.isArray(saved)?saved.filter(entry=>Number.isFinite(entry?.at)&&entry.at>now-7*86400000&&Number.isFinite(entry.cost)&&entry.cost>=0):[];
     }catch{return [];}
   }
+  function retireReviewedTraining(session){
+    const owner=sessionOwner,key="torn-city-guide:training-session:"+owner;
+    const verify=()=>{
+      if(trainingRecoveryHeld()||owner!==String(tornGuideApi.state.identity?.id)||session!==trainingSession||
+        JSON.stringify(JSON.parse(localStorage.getItem(key)))!==JSON.stringify(session))throw Error("Saved session changed or is held.");
+    };
+    verify();
+    const historyKey="torn-city-guide:activity-training-history:"+owner;
+    const history=JSON.parse(localStorage.getItem(historyKey)??"[]");
+    if(!tornTrainingRecovery.validHistory(history))throw Error("Unreadable training history.");
+    const record={started:session.started,reason:"Energy review",label:session.label,confirmed:session.actions.slice(0,session.index),
+      completed:session.completed??{},confirmedSpend:session.confirmedSpend??0,reservedSpend:session.cycleSpend??null};
+    // Archive before removing the active record. A failed write can be retried.
+    if(!history.some(row=>row.reason===record.reason&&row.started===record.started&&
+      JSON.stringify(row.confirmed)===JSON.stringify(record.confirmed)&&JSON.stringify(row.completed)===JSON.stringify(record.completed))){
+      history.push({...record,ended:Date.now()});
+      if(!tornTrainingRecovery.validHistory(history))throw Error("History full or incompatible. Preserve the active plan for review.");
+      writeAccountValue(historyKey,JSON.stringify(history));
+    }
+    const reserve=Math.max(session.cycleSpend??0,session.confirmedSpend??0);
+    if(session.index&&reserve>0){
+      const entries=JSON.parse(localStorage.getItem(trainingSpendKey())??"[]");
+      if(!Array.isArray(entries))throw Error("Unreadable training spend.");
+      if(!entries.some(entry=>entry.started===session.started)){
+        if(entries.length>=2000)throw Error("Training spend history full.");
+        entries.push({started:session.started,at:Date.now(),cost:reserve});
+        writeAccountValue(trainingSpendKey(),JSON.stringify(entries));
+      }
+    }
+    verify();
+    writeAccountValue(key,null);
+    trainingSession=null;trainingDraft=null;rollingCandidate=null;
+  }
   function accountForCycle(session){
     if(trainingRecoveryHeld()||sessionOwner!==String(tornGuideApi.state.identity?.id??"guest")||!(session.cycleSpend>0))return;
     const entries=trainingSpend();
@@ -982,8 +1015,9 @@ const tornCrimeGuide = (() => {
     const actions=session.actions,done=session.completed??{},timing=session.timing??{},st=tornGuideApi.state;
     const last=Number(session.lastConfirmed)||session.started;
     const raw=payload("bars","bars"),bridge=st.bridge;
-    const barAt=bridge?.fields?.includes("energy")&&bridge.timestamp>Number(st.fetchedAt?.bars||0)?bridge.timestamp:Number(st.fetchedAt?.bars||0);
-    const e=barAt>=last?tornBarProjection("energy",raw?.energy,barAt,now):null;
+    const bridgeEnergy=bridge?.fields?.includes("energy")&&bridge.timestamp>Number(st.fetchedAt?.bars||0);
+    const barAt=bridgeEnergy?bridge.timestamp:Number(st.fetchedAt?.bars||0);
+    const e=barAt>=last&&barAt<=now&&now-barAt<=300000&&(bridgeEnergy||!st.errors?.bars&&!st.cachedSources?.bars)?tornBarProjection("energy",raw?.energy,barAt,now):null;
     const cd=payload("cooldowns","cooldowns"),cdAt=Number(st.fetchedAt?.cooldowns||0);
     const cdEnd=key=>{const v=cd?.[key],n=Number(typeof v==="object"?v?.remaining??v?.time_left:v);return cdAt>=last&&v!=null&&Number.isFinite(n)&&n>=0?cdAt+n*1000:0;};
     const observedBooster=observedSessionBooster(session,st,now);
@@ -1064,10 +1098,14 @@ const tornCrimeGuide = (() => {
         const regen=t=>{if(energy<cap){const first=energyAt===now?Math.max(0,e.until)*1000:e.interval*1000;const elapsed=t-energyAt;if(elapsed>=first)energy=Math.min(cap,energy+(1+Math.floor((elapsed-first)/(e.interval*1000)))*e.step);}energyAt=t;};
         regen(due);
         if(x.type==="train"){
-          const wanted=Math.max(cost,Math.floor((Number(x.energy)||cost)/cost)*cost);
-          if(energy<wanted&&wanted<=cap){energyWait=true;const wait=Math.ceil((wanted-energy)/e.step)*e.interval*1000;due+=wait;regen(due);}else if(i===session.index&&due>now&&e.current<wanted&&wanted<=cap)energyWait=true;
-          if(energy<wanted)energyReview={target:wanted,available:Math.floor(energy/cost)*cost,cap,reason:wanted>cap?"Saved training requires Energy above the natural cap; no sufficient projected source precedes it.":"Projected Energy is insufficient for the saved training step."};
-          else energy-=wanted;
+          const wanted=Number(x.energy);
+          if(!Number.isFinite(wanted)||wanted<=0||!Number.isFinite(cost)||cost<=0||wanted%cost!==0){
+            energyReview={target:x.energy,available:energy,cap,reason:"Saved training does not match the gym Energy cost."};
+          }else{
+            if(energy<wanted&&wanted<=cap){energyWait=true;const wait=Math.ceil((wanted-energy)/e.step)*e.interval*1000;due+=wait;regen(due);}else if(i===session.index&&due>now&&e.current<wanted&&wanted<=cap)energyWait=true;
+            if(energy<wanted)energyReview={target:wanted,available:Math.floor(energy/cost)*cost,cap,reason:wanted>cap?"Saved training requires Energy above the natural cap; no sufficient projected source precedes it.":"Projected Energy is insufficient for the saved training step."};
+            else energy-=wanted;
+          }
         }
         if(x.type==="xanax")energy=Math.min(1000,energy+250);
         if(x.type==="refill")energy=Math.max(energy,cap);
@@ -1109,7 +1147,7 @@ const tornCrimeGuide = (() => {
   }
   function sessionSteps(session,names,fmt,notBefore=Date.now()){
     return sessionSchedule(session,Date.now(),notBefore).map(({step:x,done,due,energyReview},i)=>{
-      const waits=(x.waitsBefore??[]).map((wait,j)=>'<li class="growth-session-wait"><time></time><span data-session-wait="'+i+'" data-wait-index="'+j+'">'+
+      const waits=(energyReview?[]:x.waitsBefore??[]).map((wait,j)=>'<li class="growth-session-wait"><time></time><span data-session-wait="'+i+'" data-wait-index="'+j+'">'+
         esc(sessionWaitText(wait,due,x.at,i===session.index))+'</span></li>').join("");
       return waits+'<li data-session-row="'+i+'" class="'+(done?"growth-step-done":i===session.index?"growth-step-next":"")+'"><time data-session-time>'+esc(energyReview?"Review required":sessionTime(due))+'</time><span>'+(done?"✓ ":"")+esc(x.type==="candy"?"Max Candy":x.type==="train"?"Train "+session.stat:names[x.type]??x.type)+(x.type==="dvd"?" × "+fmt(x.quantity):"")+(i===session.index?" · Next":"")+'</span></li>';
     }).join("");
@@ -1625,13 +1663,13 @@ const tornCrimeGuide = (() => {
   }
   function replayPanel(session,fmt,notBefore=Date.now()){
     if(!session)return "";
-    const rows=sessionSchedule(session,Date.now(),notBefore),pending=rows.filter(x=>!x.done).map(x=>x.step),costs={};
+    const rows=sessionSchedule(session,Date.now(),notBefore),pending=rows.filter(x=>!x.done&&!x.energyReview).map(x=>x.step),costs={};
     const timingReview=rows.find(x=>x.timingReview)?.timingReview,energyReview=rows.find(x=>x.energyReview)?.energyReview;
     for(const x of pending)if(["xanax","ecstasy","candy","dvd","refill"].includes(x.type))costs[x.type]=(costs[x.type]||0)+(x.quantity??1);
     const hasSequence=session.source==="optimal-budget"&&Array.isArray(session.sequence)&&session.sequence.some(cycle=>!cycle.partial);
     return '<div class="growth-replay">'+(hasSequence?"":'<strong class="growth-accent">'+esc(session.label.startsWith("LOW#")?"Low-stat Jump":session.label)+'</strong>')+
       '<div class="growth-replay-line"><small>'+session.index+'/'+session.actions.length+' confirmed</small><small>ETA: <span data-growth-finish>'+esc(energyReview?"Review required":sessionTime(rows.at(-1)?.due))+'</span></small></div>'+
-      (energyReview?'<small class="fine-print">'+esc(energyReview.reason+" Saved target: "+energyReview.target+" E; "+(energyReview.available===null?"available Energy unknown":energyReview.available+" E projected")+". Refresh account evidence or review the training plan before continuing.")+'</small>':"")+
+      (energyReview?'<small class="fine-print">'+esc(energyReview.reason+" Saved target: "+energyReview.target+" E; "+(energyReview.available===null?"available Energy unknown":energyReview.available+" E projected")+". Refresh account evidence or review the training plan before continuing.")+'</small><button type="button" data-growth-session="replan">Review and replan</button>':"")+
       (timingReview?'<small class="fine-print">'+esc(retainedTimingText(timingReview))+'</small>':"")+
       (Object.keys(costs).length?'<small class="growth-remaining-items" title="Remaining consumables">'+Object.entries(costs).map(([name,q])=>esc(name==="candy"?"Max candy":q+" "+name)).join(" · ")+'</small>':"")+'</div>';
   }
@@ -2800,6 +2838,16 @@ const tornCrimeGuide = (() => {
       if(e.target.closest("[data-growth-budget]")){if(!tornRoadmap.activitiesOpen())tornRoadmap.toggleActivities();document.querySelector('#home-activities [data-home-pref="weeklyBudget"]')?.focus();return;}
       const sessionButton=e.target.closest("[data-growth-session]");
       if(sessionButton&&!sessionButton.disabled){if(trainingRecoveryHeld()){refreshRecommendations(view);return;}const action=sessionButton.dataset.growthSession,session=loadTrainingSession();
+       if(action==="replan"||action==="stop"&&session&&sessionSchedule(session).some(row=>row.energyReview)){
+        if(!session||recoveryBusy||watchPending||!sessionSchedule(session).some(row=>row.energyReview))return;
+        if(!window.confirm("Retire the remaining plan? Confirmed actions will be saved in local history. Existing spend and the cycle budget reservation will be retained. A fresh recommendation requires verified readiness."))return;
+        try{
+          retireReviewedTraining(session);
+          recoveryMessage="Saved confirmed history. Review the updated recommendation.";
+          refreshActivityView(view);
+        }catch(error){window.alert("Could not retire plan. Reload and review saved progress. "+error.message);}
+        return;
+       }
        if(action==="war-refresh"&&!recoveryBusy){
         recoveryBusy=true;recoveryMessage="Refreshing war and Energy data…";
         refreshRecommendations(view);

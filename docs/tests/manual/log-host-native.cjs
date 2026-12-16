@@ -7,7 +7,7 @@ const {join}=require("node:path"),{tmpdir}=require("node:os");
 const {chromium}=require("playwright-core");
 const base=join(__dirname,"../.."),manifest=require("../log-host-manifest.json");
 const archiveFixtures=["log-archive","log-collector"];
-const files=new Set(["tests/log-host.browser.html","tests/log-host-fixture-api.js","tests/log-host.browser.js",...archiveFixtures.flatMap(name=>[`tests/${name}.browser.html`,`tests/${name}.browser.js`]),manifest.legacy,...manifest.orderedDependencies]);
+const files=new Set(["date-format.js","tests/log-host.browser.html","tests/log-host-fixture-api.js","tests/log-host.browser.js",...archiveFixtures.flatMap(name=>[`tests/${name}.browser.html`,`tests/${name}.browser.js`]),manifest.legacy,...manifest.orderedDependencies]);
 const server=createServer(async(req,res)=>{
  try{
   const name=new URL(req.url,"http://localhost").pathname.slice(1);

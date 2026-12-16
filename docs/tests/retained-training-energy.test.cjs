@@ -21,6 +21,15 @@ const funded={...base,index:0,completed:{},actions:[{type:"xanax",at:0},{type:"t
 eq(schedule(funded,now,arrival)[1].due,now+11820*1000);eq(schedule(funded,now,arrival)[1].energyReview,undefined);
 current=80;const prefix={...base,index:0,completed:{},actions:[{type:"train",energy:80,at:0},{type:"candy",quantity:1,at:0},{type:"train",energy:400,at:0}]};
 eq(events(prefix,null,now,null,arrival).length,1);eq(events(prefix,null,now,null,arrival)[0].energy,80);
+current=400;
+for(const stamp of [now+1,now-300001]){
+  state.fetchedAt.bars=stamp;eq(schedule(base,now,arrival)[1].due,null);
+}
+state.fetchedAt.bars=now;
+for(const source of [state.errors,state.cachedSources]){
+  source.bars=true;eq(schedule(base,now,arrival)[1].due,null);delete source.bars;
+}
+eq(schedule({...ordinary,actions:[base.actions[0],{type:"train",energy:405,at:0}]},now,arrival)[1].due,null);
 state.fetchedAt.bars=0;rows=schedule(base,now,arrival);eq(rows[1].due,null);eq(rows[2].energyReview.available,null);eq(events(base,null,now,null,arrival).length,0);
 assert.ok(src.includes('!sessionSchedule(session)[session.index]?.energyReview'));
 assert.ok(src.includes('rows.filter(x=>!x.energyReview)'));
