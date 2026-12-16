@@ -219,13 +219,27 @@ const tornActivityScheduler=(()=>{
   function weeklySpend(now=Date.now()){return spendLedger(now).filter(e=>e.at>now-W).reduce((a,e)=>a+e.cost,0);}
   function reconcileRehab(now=Date.now()){
     if(journalHeld())return null;
-    const cur=rehabSnapshot(now);if(!cur||!activityFresh("profile",now,15*60000))return null;
-    const status=String(tornGuideApi.state.data?.profile?.profile?.status?.state??"").toLowerCase();
+    const st=tornGuideApi.state,cur=rehabSnapshot(now),profileAt=Number(st.fetchedAt?.profile||0);
+    if(!cur||!activityFresh("profile",now,15*60000)||st.cachedSources?.rehabStats||st.cachedSources?.profile||cur.at>now||profileAt>now)return null;
+    const raw=st.data?.profile,status=String((raw?.profile??raw)?.status?.state??"").toLowerCase();
     if(!["okay","ok"].includes(status))return null;
-    const list=events(),eligible=list.filter(e=>e.kind==="rehab"&&!e.completedAt&&!e.recoveryReview&&e.rehabBaseline&&e.start<=now&&cur.at>=e.start&&Number(tornGuideApi.state.fetchedAt.profile)>=e.start&&cur.at>e.rehabBaseline.at&&cur.count>e.rehabBaseline.count);
+    const list=events();
+    // Early rehabilitation is possible; require newer counter AND home
+    // evidence, never release a reservation solely because time has passed.
+    const eligible=list.filter(e=>e.kind==="rehab"&&!e.completedAt&&!e.recoveryReview&&e.rehabBaseline&&
+      cur.at>e.rehabBaseline.at&&cur.count>e.rehabBaseline.count&&
+      (e.start<=now&&cur.at>=e.start&&profileAt>=e.start||
+       cur.at<e.start&&profileAt>=cur.at&&profileAt>e.rehabBaseline.at&&now<e.end));
     if(eligible.length!==1)return null;
-    const e=eligible[0],base=e.rehabBaseline,cost=cur.cost!=null&&base.cost!=null&&cur.cost>=base.cost?cur.cost-base.cost:null;
+    const e=eligible[0],base=e.rehabBaseline,early=cur.at<e.start;
+    // Reject overlapping counter intervals, including held recovery rows.
+    if(early&&(list.some(x=>x!==e&&x.kind==="rehab"&&x.rehabBaseline&&x.rehabBaseline.at<cur.at&&
+      (x.completedAt?x.completedAt>=base.at:x.rehabBaseline.count<cur.count))||
+      !Number.isSafeInteger(base.at)||base.at<=0||base.at>now||!Number.isSafeInteger(base.count)||!Number.isSafeInteger(cur.count)||
+      base.cost!=null&&cur.cost!=null&&cur.cost<base.cost))return null;
+    const cost=cur.cost!=null&&base.cost!=null&&cur.cost>=base.cost?cur.cost-base.cost:null;
     if(cost!=null&&!recordSpend({id:"rehab-"+e.id,kind:"rehab",at:Math.min(now,cur.at),cost,source:"API counter delta"}))return null;
+    if(early)e.start=cur.at; // observed completion marker, not inferred flight start
     e.completedAt=now;e.blocking=false;e.end=Math.max(e.start+1,now);e.rehabCost=cost;
     if(!write("events",list))return null;
     return {event:e,cost,count:cur.count-base.count};

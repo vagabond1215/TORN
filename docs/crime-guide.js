@@ -724,6 +724,13 @@ const tornCrimeGuide = (() => {
     if(forecastReusable(trainingForecastCache,forecastKey(context),now))return false;
     refreshActivityView(view);return true;
   }
+  function currentRehabProposal(context,scheduled,now){
+    const {activity,health,settings,inputs,recoveryHeld}=context;
+    const profile=payload("profile","profile"),st=tornGuideApi.state;
+    const status=String(profile?.status?.state??"").toLowerCase(),stamp=Number(st.fetchedAt?.profile||0);
+    const travelAvailable=!recoveryHeld&&Number(st.identity?.level??profile?.level)>=15&&["okay","ok"].includes(status)&&!st.errors?.profile&&!st.cachedSources?.profile&&stamp>0&&stamp<=now&&now-stamp<15*60000&&!activity.blocked;
+    return tornActivityScheduler.events().some(e=>e.kind==="rehab"&&!e.completedAt&&e.end>now)?null:tornActivityScheduler.rehabWindow({now,health,war:activity.war,actions:scheduled.map(e=>e.start),drugReady:Number.isFinite(inputs.drug)&&inputs.drug>0?now+inputs.drug*1000:null,s:settings,travelAvailable});
+  }
   function trainingRecommendationContext(prefs=tornRoadmap.preferences(),now=Date.now(),{reviewOnly=false,context:provided=null}={}){
     const context=provided??liveOptimizationContext(prefs,now,{reviewOnly});
     const {settings,session,activity,health,iconFresh,addictionDebuff,highAddiction,enrolled,protectedEducation,educationRisk,blockDrugs,budget,reserves,options}=context;
@@ -751,10 +758,7 @@ const tornCrimeGuide = (() => {
       if(conflict>=0)scheduled=scheduled.slice(0,conflict);
       scheduled=scheduled.map(e=>({...e,source:"Post-travel training forecast",returnForecast:{at:returnWindow.at,owner:returnWindow.owner}}));
     }
-    const live=recoverySnapshot(now),profile=payload("profile","profile"),st=tornGuideApi.state;
-    const status=String(profile?.status?.state??"").toLowerCase();
-    const travelAvailable=Number(st.identity?.level??profile?.level)>=15&&["okay","ok"].includes(status)&&!st.errors?.profile&&now-Number(st.fetchedAt?.profile||0)<15*60000&&!activity.blocked;
-    const rehab=tornActivityScheduler.events().some(e=>e.kind==="rehab"&&e.end>now)?null:tornActivityScheduler.rehabWindow({now,health,war:activity.war,actions:scheduled.map(e=>e.start),drugReady:live?.drug>0?now+live.drug*1000:null,s:settings,travelAvailable});
+    const rehab=currentRehabProposal(context,scheduled,now);
     return {...context,plan,avoidWarDrugs:blockDrugs||prefs.odRisk==="low",rehab,scheduled,returnWindow};
   }
   function activityEventsForTraining(session,program,now=Date.now(),inputs=null,notBefore=now){
@@ -789,18 +793,21 @@ const tornCrimeGuide = (() => {
     const inputs=context?.inputs??tornTrainSequence.liveInputs(st,now,tornBarProjection);
     let build=null;try{build=localStorage.getItem("torn-city-guide:build:"+String(st.identity?.id??"guest"));}catch{}
     const keys=["profile","travel","bars","cooldowns","refills","battlestats","gym","gymCatalog","perks","icons","money","education","factionWars","itemCatalog","pointsCatalog","inventory:Candy","inventory:Drug","inventory:Booster"];
-    return JSON.stringify([st.identity?.id??null,keys.map(k=>[st.fetchedAt?.[k]??null,k.startsWith("inventory:")?st.inventoryErrors?.[k.slice(10)]??null:st.errors?.[k]??null]),st.bridge?.timestamp??null,build,Object.entries(inputs.sources??{}).map(([k,v])=>[k,v.status]),inputs.criticalIssues,!!inputs.energy,!!inputs.happy,inputs.drug!==null,inputs.booster!==null,inputs.refillUsed,context?.health?.penalty??tornActivityScheduler.addictionSnapshot(now,tornActivityScheduler.settings(),activity.war).penalty,tornRoadmap.preferences(),energyWarSettings(),tornActivityScheduler.settings(),tornActivityScheduler.events(),excludeOwned(),trainingRecoveryHeld(),activity.war,activity.blocked,activity.reason,activity.blocked?null:activity.deadline,session?.started??null,session?.index??null,session?.notBefore??null,session?.lastConfirmed??null]);
+    return JSON.stringify([st.identity?.id??null,keys.map(k=>[st.fetchedAt?.[k]??null,k.startsWith("inventory:")?st.inventoryErrors?.[k.slice(10)]??null:st.errors?.[k]??null]),st.bridge?.timestamp??null,build,Object.entries(inputs.sources??{}).map(([k,v])=>[k,v.status]),inputs.criticalIssues,!!inputs.energy,!!inputs.happy,inputs.drug!==null,inputs.drug==null?null:inputs.drug<=0,inputs.booster!==null,inputs.booster==null?null:inputs.booster<=0,inputs.refillUsed,context?.health?.penalty??tornActivityScheduler.addictionSnapshot(now,tornActivityScheduler.settings(),activity.war).penalty,tornRoadmap.preferences(),energyWarSettings(),tornActivityScheduler.settings(),tornActivityScheduler.events(),excludeOwned(),trainingRecoveryHeld(),activity.war,activity.blocked,activity.reason,activity.blocked?null:activity.deadline,session?.started??null,session?.index??null,session?.notBefore??null,session?.lastConfirmed??null]);
   }
-  function reusableRailForecast(snapshot,owner,key,now){
-    return !!snapshot&&snapshot.owner===owner&&snapshot.key===key&&Number.isFinite(snapshot.at)&&snapshot.at<=now&&now-snapshot.at<=300000&&Array.isArray(snapshot.rows);
+  function reusableRailForecast(snapshot,owner,key,now,returnWindow=null){
+    return !!snapshot&&snapshot.owner===owner&&snapshot.key===key&&Number.isFinite(snapshot.at)&&snapshot.at<=now&&now-snapshot.at<=300000&&Array.isArray(snapshot.rows)&&
+      snapshot.rows.filter(e=>e.kind==="training").every(e=>e.start>=now&&
+        (returnWindow?e.returnForecast?.at===returnWindow.at&&e.returnForecast?.owner===returnWindow.owner&&
+          (returnWindow.deadline===null||e.start<returnWindow.deadline):!e.returnForecast));
   }
   function railSchedule(now=Date.now(),snapshot=null){
     const owner=String(tornGuideApi.state.identity?.id??"guest");
     const context=liveOptimizationContext(tornRoadmap.preferences(),now,{reviewOnly:true});
     const {activity,session,inputs,recoveryHeld,options}=context,key=railForecastKey(now,context);
-    const reuse=reusableRailForecast(snapshot,owner,key,now)&&!recoveryHeld;
-    let scheduled=[],rehab=null,rehabRows=[],nextSnapshot=reuse?snapshot:null;
     const returnWindow=!recoveryHeld&&activity.statusBlocked?tornActivityScheduler.trainingReturnWindow(tornGuideApi.state,now,activity.war):null;
+    const reuse=reusableRailForecast(snapshot,owner,key,now,returnWindow)&&!recoveryHeld;
+    let scheduled=[],rehab=null,nextSnapshot=reuse?snapshot:null;
     const normal=!activity.blocked&&!activity.war?.stale&&!inputs.criticalIssues.length&&!!inputs.energy&&!!inputs.happy&&inputs.drug!==null&&inputs.booster!==null;
     const retainedReady=!recoveryHeld&&session&&!activity.statusBlocked&&!activity.blocked&&!activity.war?.stale&&!sessionDeadlineConflict(session,activity,now)&&!(options.blockDrugs&&session.drugRisk);
     if(retainedReady)scheduled=activityEventsForTraining(session,null,now,inputs);
@@ -808,7 +815,7 @@ const tornCrimeGuide = (() => {
       scheduled=snapshot.rows.filter(e=>e.kind==="training"&&(!session||returnWindow&&e.returnForecast));
       if(options.blockDrugs&&scheduled.some(e=>["xanax","ecstasy"].includes(e.action)))scheduled=[];
     }
-    if(reuse&&!activity.blocked&&!recoveryHeld)rehabRows=snapshot.rows.filter(e=>e.id==="rehab-proposal"&&e.end>now);
+    if(reuse&&!activity.blocked&&!recoveryHeld)rehab=currentRehabProposal(context,scheduled,now);
     if(!reuse&&!recoveryHeld&&(normal||returnWindow||retainedReady)){
       // Build the same forecast on a cold route, without reconciling rehab
       // expenses, activating a session or making a network request.
@@ -817,7 +824,7 @@ const tornCrimeGuide = (() => {
       rehab=training.rehab;
     }
     const rows=calendarEvents({...context,avoidWarDrugs:options.blockDrugs,scheduled,returnWindow,rehab},now);
-    const combined=[...rows,...rehabRows].sort((a,b)=>a.start-b.start);
+    const combined=rows.sort((a,b)=>a.start-b.start);
     if(!reuse)nextSnapshot={owner,key,at:now,rows:combined};
     return {rows:combined,war:activity.war,forecast:normal||!!returnWindow||!!retainedReady||!!activity.war&&!activity.war.stale,snapshot:nextSnapshot};
   }
