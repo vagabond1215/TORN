@@ -1139,6 +1139,7 @@ const tornCrimeGuide = (() => {
       }
       return false;
     }
+    const wasPending=!!candidate.pending;
     delete candidate.pending;
     if(result==="confirmed")return settleRollingAction(candidate,after);
     if(result==="review"){
@@ -1147,7 +1148,7 @@ const tornCrimeGuide = (() => {
       return true;
     }
     if(result==="unchanged"&&!candidate.issue)candidate.sample=after;
-    return false;
+    return wasPending;
   }
   function prepareRollingAction(plan,training,prep){
     if(!autoTrainingWatch()||trainingRecoveryHeld()||training.activity.blocked||training.activity.war?.stale||training.activity.war?.active||!tornGuideApi.state.identity?.id||!tornGuideApi.isConnected())return null;
@@ -2520,6 +2521,10 @@ const tornCrimeGuide = (() => {
       if(event.target.matches("[data-growth-watch]")){
         try{writeAccountValue("torn-city-guide:growth-watch:"+String(tornGuideApi.state.identity?.id??"guest"),String(event.target.checked));}catch{}
         const session=loadTrainingSession();if(session){delete session.watch;saveTrainingSession();}
+        if(!event.target.checked&&rollingCandidate&&!rollingCandidate.issue){
+          if(rollingCandidate.pending){delete rollingCandidate.pending;rollingCandidate.issue="Automatic detection is disabled. Review the pending observation before recording an estimate.";}
+          else rollingCandidate=null;
+        }
         refreshRecommendations(view);return;
       }
       if(event.target.matches("[data-rec-crime-override]")){

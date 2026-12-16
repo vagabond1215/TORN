@@ -78,3 +78,16 @@ assert.equal(run.reconcileRollingAction(null,{blocked:false},obs.at),true);
 assert.equal(recorded.length,1);assert.equal(run.get(),null);
 assert.equal(run.reconcileRollingAction(null,{blocked:false},obs.at),false);
 console.log("Per-action inventory and pricing policy, split snapshot preservation, exactly-once replay, free gym branch and explicit review amount passed.");
+
+const noUse={...candidate("xanax"),owner:"1",statKey:"strength"};
+let noUseObs=null;
+const noUseState={identity:{id:1},fetchedAt:{bars:now+1000,cooldowns:now}};
+const noUseRun=runtime({state:noUseState},()=>false,()=>true,()=>noUseObs,()=>null,()=>[],()=>{throw Error("Must not record unchanged observation")},()=>"training-spend",noUse);
+assert.equal(noUseRun.reconcileRollingAction(null,{blocked:false},now+1000),true);
+assert.equal(noUseRun.get().pending,true);
+noUseObs=after(30000,{energy:5});noUseState.fetchedAt={bars:noUseObs.barAt,cooldowns:noUseObs.cdAt};
+assert.equal(noUseRun.reconcileRollingAction(null,{blocked:false},noUseObs.at),true);
+assert.equal(noUseRun.get().pending,undefined);
+assert.equal(noUseRun.get().sample.at,noUseObs.at);
+assert.equal(noUseRun.reconcileRollingAction(null,{blocked:false},noUseObs.at),false);
+console.log("Clean split-update resolution requests a single UI refresh without charging spend.");
