@@ -3478,3 +3478,15 @@ input:not([type="checkbox"]), textarea { width: 100%; min-width: 0; border: 1px 
  #topic-view>.home-recommendations .rec-type-toggles button,
  #topic-view>.tools-page-selector>button{padding:0 .55rem;font-size:.76rem}
 }
+
+/* Keep the full TCT date and time clear of Refresh on narrow screens. */
+@media(max-width:480px){
+  .top-account .tct-button time{display:inline-block;width:7.5em;line-height:1.15;white-space:normal;text-align:center}
+  .top-account .top-identity{padding-inline:.15rem}
+}
+@media(max-width:370px){
+  .topbar-inner .top-refresh{flex-direction:column;justify-content:center;gap:0;line-height:1}
+  .topbar-inner{padding-inline:.25rem}
+  .top-account .tct-button>span{display:none}
+  .top-account .tct-button time{width:7em}
+}
