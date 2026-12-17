@@ -898,12 +898,36 @@ const tornCrimeGuide = (() => {
     return tabbar+panels;
   }
   let sessionOwner=null,trainingSession=null,trainingDraft=null,rollingCandidate=null;
+  // Undefined means unreadable. Only a verified absence allows a new session.
+  let sessionRaw;
   const trainingSpendKey=()=> "torn-city-guide:training-spend:"+String(tornGuideApi.state.identity?.id??"guest");
   function trainingSpend(now=Date.now()){
     try{
       const saved=JSON.parse(localStorage.getItem(trainingSpendKey()));
       return Array.isArray(saved)?saved.filter(entry=>Number.isFinite(entry?.at)&&entry.at>now-7*86400000&&Number.isFinite(entry.cost)&&entry.cost>=0):[];
     }catch{return [];}
+  }
+  // Keep the seven-day spending view separate from the complete backup record.
+  function trainingLedger(){
+    const value=localStorage.getItem(trainingSpendKey())??"[]";
+    if(typeof tornAccountStorage!=="undefined")tornAccountStorage.validRecords([{section:"training-spend-estimates",value}],sessionOwner);
+    const entries=JSON.parse(value);
+    if(!Array.isArray(entries))throw Error("Unreadable training spend.");
+    return entries;
+  }
+  function saveTrainingLedger(entries){
+    if(entries.length>2000)throw Error("Training spend history full.");
+    const value=JSON.stringify(entries);
+    if(typeof tornAccountStorage!=="undefined")tornAccountStorage.validRecords([{section:"training-spend-estimates",value}],sessionOwner);
+    writeAccountValue(trainingSpendKey(),value);
+  }
+  function reserveCycleSpend(session,cost){
+    const entries=trainingLedger(),prior=entries.find(entry=>entry.started===session.started);
+    if(prior){
+      if(prior.action||prior.cost!==cost)throw Error("Conflicting training spend. Review the saved cycle.");
+      return;
+    }
+    saveTrainingLedger([...entries,{started:session.started,at:Date.now(),cost}]);
   }
   function retireReviewedTraining(session){
     const owner=sessionOwner,key="torn-city-guide:training-session:"+owner;
@@ -918,32 +942,23 @@ const tornCrimeGuide = (() => {
     const record={started:session.started,reason:"Energy review",label:session.label,confirmed:session.actions.slice(0,session.index),
       completed:session.completed??{},confirmedSpend:session.confirmedSpend??0,reservedSpend:session.cycleSpend??null};
     // Archive before removing the active record. A failed write can be retried.
-    if(!history.some(row=>row.reason===record.reason&&row.started===record.started&&
-      JSON.stringify(row.confirmed)===JSON.stringify(record.confirmed)&&JSON.stringify(row.completed)===JSON.stringify(record.completed))){
+    const prior=history.find(row=>row.started===record.started);
+    if(prior){
+      if(!Object.keys(record).every(k=>JSON.stringify(prior[k])===JSON.stringify(record[k])))throw Error("Conflicting training history.");
+    }else{
       history.push({...record,ended:Date.now()});
       if(!tornTrainingRecovery.validHistory(history))throw Error("History full or incompatible. Preserve the active plan for review.");
       writeAccountValue(historyKey,JSON.stringify(history));
     }
     const reserve=Math.max(session.cycleSpend??0,session.confirmedSpend??0);
-    if(session.index&&reserve>0){
-      const entries=JSON.parse(localStorage.getItem(trainingSpendKey())??"[]");
-      if(!Array.isArray(entries))throw Error("Unreadable training spend.");
-      if(!entries.some(entry=>entry.started===session.started)){
-        if(entries.length>=2000)throw Error("Training spend history full.");
-        entries.push({started:session.started,at:Date.now(),cost:reserve});
-        writeAccountValue(trainingSpendKey(),JSON.stringify(entries));
-      }
-    }
+    if(session.index&&reserve>0)reserveCycleSpend(session,reserve);
     verify();
     writeAccountValue(key,null);
-    trainingSession=null;trainingDraft=null;rollingCandidate=null;
+    sessionRaw=null;trainingSession=null;trainingDraft=null;rollingCandidate=null;
   }
   function accountForCycle(session){
     if(trainingRecoveryHeld()||sessionOwner!==String(tornGuideApi.state.identity?.id??"guest")||!(session.cycleSpend>0))return;
-    const entries=trainingSpend();
-    if(entries.some(entry=>entry.started===session.started))return;
-    entries.push({started:session.started,at:Date.now(),cost:session.cycleSpend});
-    writeAccountValue(trainingSpendKey(),JSON.stringify(entries));
+    reserveCycleSpend(session,session.cycleSpend);
   }
   async function reviewNextCycle(view,session){
     if(trainingRecoveryHeld()||recoveryBusy)return;
@@ -957,8 +972,9 @@ const tornCrimeGuide = (() => {
       if(["bars","cooldowns","battlestats"].some(key=>(stamps?.[key]??0)<requested||state.errors?.[key])){
         recoveryMessage="Fresh training data unavailable. Refresh to plan the next cycle.";return;
       }
+      assertStoredSession(session);
       accountForCycle(session);
-      trainingSession=null;saveTrainingSession();
+      trainingSession=null;if(!saveTrainingSession())return;
       recoveryMessage="Readiness updated.";readinessExpires=Date.now()+3500;
     }catch(error){recoveryMessage="Could not review the next cycle: "+String(error.message??error);}
     finally{recoveryBusy=false;if(view.isConnected)refreshRecommendations(view);}
@@ -980,10 +996,41 @@ const tornCrimeGuide = (() => {
   function loadTrainingSession(){
     const owner=String(tornGuideApi.state.identity?.id??"guest");
     if(trainingRecoveryHeld()){sessionOwner=null;trainingSession=null;trainingDraft=null;rollingCandidate=null;return null;}
-    if(sessionOwner!==owner){sessionOwner=owner;trainingSession=null;rollingCandidate=null;try{const x=JSON.parse(localStorage.getItem("torn-city-guide:training-session:"+owner));if(x?.version===1&&Array.isArray(x.actions)&&x.actions.length<=2000&&Number.isFinite(x.started)&&Number.isInteger(x.index)&&x.index>=0&&x.index<=x.actions.length)trainingSession=x;}catch{}}
+    if(sessionOwner!==owner){
+      sessionOwner=owner;trainingSession=null;rollingCandidate=null;sessionRaw=undefined;
+      try{
+        const raw=localStorage.getItem("torn-city-guide:training-session:"+owner);
+        if(raw===null)sessionRaw=null;
+        else{
+          const x=JSON.parse(raw);
+          if(x?.version===1&&Array.isArray(x.actions)&&x.actions.length<=2000&&Number.isFinite(x.started)&&Number.isInteger(x.index)&&x.index>=0&&x.index<=x.actions.length){
+            trainingSession=x;sessionRaw=raw;
+          }
+        }
+      }catch{}
+    }
     return trainingSession;
   }
-  function saveTrainingSession(){if(trainingRecoveryHeld()||sessionOwner!==String(tornGuideApi.state.identity?.id??"guest"))return;try{const key="torn-city-guide:training-session:"+sessionOwner;if(trainingSession)writeAccountValue(key,JSON.stringify(trainingSession));else writeAccountValue(key,null);}catch{}}
+  // Reject visible peer changes. Web Storage cannot make this check atomic.
+  function assertStoredSession(session){
+    const key="torn-city-guide:training-session:"+sessionOwner;
+    if(trainingRecoveryHeld()||sessionOwner!==String(tornGuideApi.state.identity?.id??"guest")||
+       session!==trainingSession||sessionRaw===undefined||localStorage.getItem(key)!==sessionRaw)
+      throw Error("Saved training changed, is unreadable or is held. Reload and review it.");
+    return key;
+  }
+  function saveTrainingSession(){
+    if(trainingRecoveryHeld()||sessionOwner!==String(tornGuideApi.state.identity?.id??"guest"))return false;
+    try{
+      const key=assertStoredSession(trainingSession),raw=trainingSession?JSON.stringify(trainingSession):null;
+      writeAccountValue(key,raw);
+      sessionRaw=raw;return true;
+    }catch(error){
+      // Discard unsaved UI state. Re-read the persisted prefix before retry.
+      sessionOwner=null;trainingSession=null;trainingDraft=null;rollingCandidate=null;sessionRaw=undefined;
+      recoveryMessage="Training change was not saved. "+String(error.message??error);return false;
+    }
+  }
   const actionable=x=>Number.isFinite(x.at)&&x.at>=0&&!["wait","autoWait","happyReset"].includes(x.type)&&(x.type!=="train"||x.energy>0)&&(!["candy","dvd"].includes(x.type)||x.quantity>0);
   // Reconcile only future actions. Confirmed steps are immutable; missing live
   // snapshots never imply that an action happened.
@@ -1276,9 +1323,13 @@ const tornCrimeGuide = (() => {
   function settleRollingAction(candidate,after,manual=false){
     if(trainingRecoveryHeld()||candidate!==rollingCandidate||candidate.owner!==String(tornGuideApi.state.identity?.id??"")||loadTrainingSession())return false;
     try{
-      const entries=trainingSpend(),next=rollingReceipt(entries,candidate,after,manual);
+      assertStoredSession(null);
+      const entries=trainingLedger(),next=rollingReceipt(entries,candidate,after,manual);
       if(!next)return false;
-      if(next!==entries)writeAccountValue(trainingSpendKey(),JSON.stringify(next));
+      if(next!==entries)saveTrainingLedger(next);
+      else if(!entries.some(e=>e.started===candidate.sample.at&&e.at===after.at&&e.action===candidate.step.type&&e.cost===candidate.cost)){
+        candidate.issue="Overlapping training estimate. Review saved spend before continuing.";return false;
+      }
       rollingCandidate=null;
       recoveryMessage="Training action accounted for (estimated budget impact).";readinessExpires=Date.now()+3500;
       return true;
@@ -1360,7 +1411,7 @@ const tornCrimeGuide = (() => {
     session.drugUntil=sample.cdAt+sample.drug*1000;session.boosterUntil=sample.cdAt+sample.booster*1000;
     if(step.type==="refill")session.refillDay=Math.floor(sample.at/86400000);
     if(sample.stat!=null&&Number.isFinite(step.after?.stat))session.statCheckpoint={actual:sample.stat,projected:step.after.stat};
-    session.watch={index:session.index,sample};saveTrainingSession();
+    session.watch={index:session.index,sample};if(!saveTrainingSession())return false;
     recoveryMessage="Training progress detected.";readinessExpires=Date.now()+3500;
     return true;
   }
@@ -1464,7 +1515,7 @@ const tornCrimeGuide = (() => {
     session.watch={index:session.index,sample:trainingWatchSnapshot(session)};
     if(live.drug!=null)session.drugUntil=live.at+live.drug*1000;
     if(live.booster!=null)session.boosterUntil=live.at+live.booster*1000;
-    saveTrainingSession();
+    if(!saveTrainingSession())return false;
     recoveryMessage="Training progress detected.";
     readinessExpires=Date.now()+3500;
     return true;
@@ -1904,17 +1955,26 @@ const tornCrimeGuide = (() => {
       if(activity.statusBlocked||activity.war?.stale){
         recoveryMessage="Training session retained; verify account status and war schedule.";return;
       }
+      assertStoredSession(session);
       observeTrainingStep(session);reconcileTrainingProgress(session);
+      assertStoredSession(session);
       if(!sessionDeadlineConflict(session,activity)&&session.index<session.actions.length)return;
       // Preserve the completed prefix; unknown partial-cycle spend is
       // conservatively charged at the old cycle estimate, never refunded.
       const historyKey="torn-city-guide:activity-training-history:"+owner;
-      let history=[];try{history=JSON.parse(localStorage.getItem(historyKey))||[];}catch{}
-      if(!Array.isArray(history))history=[];
-      history.push({started:session.started,ended:Date.now(),reason:"activity deadline",label:session.label,confirmed:session.actions.slice(0,session.index),completed:session.completed??{},reservedSpend:session.cycleSpend??null});
-      writeAccountValue(historyKey,JSON.stringify(history.slice(-30)));
+      const history=JSON.parse(localStorage.getItem(historyKey)??"[]");
+      const completed={started:session.started,reason:"activity deadline",label:session.label,confirmed:session.actions.slice(0,session.index),completed:session.completed??{},reservedSpend:session.cycleSpend??null};
+      if(!tornTrainingRecovery.validHistory(history))throw Error("Unreadable training history.");
+      const prior=history.find(row=>row.started===session.started);
+      if(prior){
+        if(!Object.keys(completed).every(k=>JSON.stringify(prior[k])===JSON.stringify(completed[k])))throw Error("Conflicting training history.");
+      }else{
+        history.push({...completed,ended:Date.now()});
+        if(!tornTrainingRecovery.validHistory(history))throw Error("Training history full or incompatible.");
+        writeAccountValue(historyKey,JSON.stringify(history));
+      }
       accountForCycle(session);
-      trainingSession=null;saveTrainingSession();
+      trainingSession=null;if(!saveTrainingSession())return;
       recoveryMessage="Training reconciled · activity deadline applied.";readinessExpires=Date.now()+3500;
     }catch(error){deadlineRetryAt=Date.now()+120000;recoveryMessage="Training paused: "+String(error.message??error)+". Refresh to retry.";}
     finally{recoveryBusy=false;if(view.isConnected)refreshActivityView(view);}
@@ -2882,7 +2942,7 @@ const tornCrimeGuide = (() => {
           if(current.index>=current.actions.length){recoveryBusy=false;await reviewNextCycle(view,current);}
         }else {recoveryMessage="Readiness updated.";readinessExpires=Date.now()+3500;}
       }catch(error){recoveryMessage="Refresh failed: "+String(error.message??error);}finally{recoveryBusy=false;if(view.isConnected)refreshRecommendations(view);}})();return;}
-      if(action==="start"&&!session&&trainingDraft?.owner===sessionOwner&&trainingExecutionMode(trainingDraft.plan?.program)!=="continuous"&&!(trainingExecutionMode(trainingDraft.plan?.program)==="batch"&&(trainingDraft.plan?.program?.cycleExecution??[]).find(actionable)?.type==="train")&&!rollingCandidate?.issue&&!rollingCandidate?.pending&&prepState(trainingDraft.plan,trainingDraft.training.blockDrugs).ready){const p=trainingDraft.plan,prog=p.program;recoveryMessage="";rollingCandidate=null;trainingSession={version:1,label:prog.label,source:prog.source,sequence:prog.sequence,deadline:prog.deadline,stat:p.stat,statKey:p.statKey,budget:tornRoadmap.preferences().weeklyBudget,excludeOwned:excludeOwned(),confirmedSpend:0,periods:prog.periods,drugRisk:prog.drugRisk,started:Date.now(),index:0,actions:sessionActions(prog.cycleExecution??prog.execution),cycleSpend:prog.cycleSpend,notBefore:0,completed:{},timing:prog.timing??{},gym:p.gym,maxEnergy:payload("bars","bars")?.energy?.maximum};trainingSession.watch={index:0,sample:trainingWatchSnapshot(trainingSession)};saveTrainingSession();}else if(action==="done"&&session&&session.actions[session.index]&&!sessionButton.disabled&&!sessionSchedule(session)[session.index]?.energyReview&&!sessionDeadlineConflict(session,activityLimits())){const old=session.actions[session.index],next=session.actions[session.index+1],now=Date.now(),timing=session.timing??{};session.completed??={};session.completed[session.index]=now;session.lastConfirmed=now;recoveryMessage="";if(old.type==="xanax"||old.type==="ecstasy")session.drugUntil=now+(old.type==="xanax"?timing.xanaxCD??25200:timing.ecstasyCD??12900)*1000;if(old.type==="candy")confirmMaxCandy(session,old,trainingWatchSnapshot(session,now),now);else if(old.type==="dvd")session.boosterUntil=Math.max(now,session.boosterUntil||0)+(old.quantity??1)*(timing.dvdCD??21600)*1000;if(old.type==="refill")session.refillDay=Math.floor(now/86400000);session.index++;session.notBefore=next&&!next.midnightRefill?now+Math.max(0,next.at-old.at)*1000:0;delete session.watch;saveTrainingSession();if(session.index>=session.actions.length){void reviewNextCycle(view,session);return;}}else if(action==="stop"){trainingSession=null;recoveryMessage="";saveTrainingSession();}refreshRecommendations(view);return;}
+      if(action==="start"&&!session&&trainingDraft?.owner===sessionOwner&&trainingExecutionMode(trainingDraft.plan?.program)!=="continuous"&&!(trainingExecutionMode(trainingDraft.plan?.program)==="batch"&&(trainingDraft.plan?.program?.cycleExecution??[]).find(actionable)?.type==="train")&&!rollingCandidate?.issue&&!rollingCandidate?.pending&&prepState(trainingDraft.plan,trainingDraft.training.blockDrugs).ready){const p=trainingDraft.plan,prog=p.program;recoveryMessage="";rollingCandidate=null;trainingSession={version:1,label:prog.label,source:prog.source,sequence:prog.sequence,deadline:prog.deadline,stat:p.stat,statKey:p.statKey,budget:tornRoadmap.preferences().weeklyBudget,excludeOwned:excludeOwned(),confirmedSpend:0,periods:prog.periods,drugRisk:prog.drugRisk,started:Date.now(),index:0,actions:sessionActions(prog.cycleExecution??prog.execution),cycleSpend:prog.cycleSpend,notBefore:0,completed:{},timing:prog.timing??{},gym:p.gym,maxEnergy:payload("bars","bars")?.energy?.maximum};trainingSession.watch={index:0,sample:trainingWatchSnapshot(trainingSession)};saveTrainingSession();}else if(action==="done"&&session&&session.actions[session.index]&&!sessionButton.disabled&&!sessionSchedule(session)[session.index]?.energyReview&&!sessionDeadlineConflict(session,activityLimits())){const old=session.actions[session.index],next=session.actions[session.index+1],now=Date.now(),timing=session.timing??{};session.completed??={};session.completed[session.index]=now;session.lastConfirmed=now;recoveryMessage="";if(old.type==="xanax"||old.type==="ecstasy")session.drugUntil=now+(old.type==="xanax"?timing.xanaxCD??25200:timing.ecstasyCD??12900)*1000;if(old.type==="candy")confirmMaxCandy(session,old,trainingWatchSnapshot(session,now),now);else if(old.type==="dvd")session.boosterUntil=Math.max(now,session.boosterUntil||0)+(old.quantity??1)*(timing.dvdCD??21600)*1000;if(old.type==="refill")session.refillDay=Math.floor(now/86400000);session.index++;session.notBefore=next&&!next.midnightRefill?now+Math.max(0,next.at-old.at)*1000:0;delete session.watch;if(saveTrainingSession()&&session.index>=session.actions.length){void reviewNextCycle(view,session);return;}}else if(action==="stop"){trainingSession=null;recoveryMessage="";saveTrainingSession();}refreshRecommendations(view);return;}
       const btn=e.target.closest("[data-rec-type],[data-rec-incomplete],[data-rec-uniques],[data-rec-history],[data-rec-crime-load]");
       if(!btn||!btn.closest("[data-home-recommendations]"))return;
       if(btn.hasAttribute("data-rec-crime-load")){

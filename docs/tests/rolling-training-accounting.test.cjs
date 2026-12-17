@@ -66,8 +66,9 @@ assert.ok(crime.includes("mode===\"continuous\"||mode===\"batch\"&&first?.type==
 assert.ok(crime.includes("Estimated budget impact $"));
 const body=crime.slice(crime.indexOf("  function detectWatchedAction("),crime.indexOf("  function prepareRollingAction("));
 const initial={...candidate("xanax"),owner:"1",statKey:"strength"};
-const runtime=new Function("tornGuideApi","trainingRecoveryHeld","autoTrainingWatch","trainingWatchSnapshot","loadTrainingSession","trainingSpend","writeAccountValue","trainingSpendKey","initial",
- "let rollingCandidate=initial,recoveryMessage='',readinessExpires=0;"+body+"\nreturn {reconcileRollingAction,get:()=>rollingCandidate};");
+const runtime=new Function("tornGuideApi","trainingRecoveryHeld","autoTrainingWatch","trainingWatchSnapshot","loadTrainingSession","trainingLedger","writeAccountValue","trainingSpendKey","initial",
+ "function assertStoredSession(s){if(s!==null)throw Error();}let rollingCandidate=initial,recoveryMessage='',readinessExpires=0;"+
+ crime.slice(crime.indexOf("  function saveTrainingLedger("),crime.indexOf("  function reserveCycleSpend("))+body+"\nreturn {reconcileRollingAction,get:()=>rollingCandidate};");
 let obs=null,recorded=[];
 const st={identity:{id:1},fetchedAt:{bars:now+1000,cooldowns:now}};
 const run=runtime({state:st},()=>false,()=>true,()=>obs,()=>null,()=>recorded,(key,value)=>{recorded=JSON.parse(value)},()=>"training-spend",initial);

@@ -2,7 +2,8 @@
 /* Isolated authoritative-generation prototype; NOT loaded by index.html.
  * One IDB record per verified owner, one readwrite transaction for CAS.
  * Explicit reviewed initialization, allowlisted preference edits and
- * isolated V7 planning and V6 completion. No localStorage mirror,
+ * V4/V5 calendar, V7 planning, V6 completion and reviewed manual
+ * expense appends. No localStorage mirror,
  * downgrade, automatic migration, general expense authority,
  * deletion/reset, API request or session activation.
  */
@@ -129,11 +130,31 @@ const tornAccountTransactionStore=(()=>{
       // Check again INSIDE the IDB transaction. This is a reviewed copy
       // only; a noncooperating legacy tab can still change localStorage.
       return run(id,"readwrite",guard,(current,dest,on,done)=>{
-        if(current){done({status:"already-initialized",generation:current.generation});return;}
-        if(!same(readLegacy(store,id,guard),proposed))throw Error("Legacy source changed; review again");
+        const checkSource=()=>{
+          if(!same(readLegacy(store,id,guard),proposed))throw Error("Legacy source changed; review again");
+        };
+        checkSource();
+        if(current){
+          const match=current.generation===1&&same(current.bundle,proposed);
+          done({status:match?"already-initialized":"stale",generation:current.generation});return;
+        }
         const next=record(id,1,proposed);
-        on(dest.add(next),()=>done({status:"committed",generation:1}));
+        on(dest.add(next),()=>{checkSource();done({status:"committed",generation:1});});
       });
+    }
+    // A point-in-time migration check against the original reviewed source.
+    // No cutover, downgrade, fallback or claim of atomicity with Web Storage.
+    async function inspectCopy(store,playerId,review,guard){
+      const id=owner(playerId),baseline=clone(review);
+      if(!exact(baseline,["playerId","bundle"])||baseline.playerId!==id)throw Error("Owner-bound migration review required");
+      checkLive(guard);
+      await verify(baseline.bundle,id);
+      const {record:current}=await read(id,guard);
+      const legacy=readLegacy(store,id,guard);
+      if(!same(legacy,baseline.bundle))return {status:"legacy-diverged"};
+      if(!current)return {status:"missing"};
+      if(current.generation!==1)return {status:"advanced",generation:current.generation};
+      return {status:same(current.bundle,baseline.bundle)?"matched":"copy-diverged",generation:1};
     }
     async function editPreference(playerId,review,change,approved,guard,options={}){
       const id=owner(playerId);
@@ -208,7 +229,24 @@ const tornAccountTransactionStore=(()=>{
     }
     const mutateCalendar=(id,review,change,approved,readContext,guard,options={})=>calendarMutation(id,review,change,approved,readContext,guard,options,"ordinary");
     const mutateOperationalCalendar=(id,review,change,approved,readContext,guard,options={})=>calendarMutation(id,review,change,approved,readContext,guard,options,"operational");
-    return Object.freeze({read,initialize,editPreference,planRehab,completeRehab,mutateCalendar,mutateOperationalCalendar,abortPending,close});
+    async function appendExpense(playerId,reviewed,approved,readContext,guard,section){
+      const id=owner(playerId);
+      checkLive(guard);
+      const candidate=await tornExpenseTransaction.prepare(id,reviewed,approved,readContext,guard,section);
+      const {before,after}=candidate;
+      return run(id,"readwrite",guard,(current,store,on,done)=>{
+        if(!current||!same(current,before)){done({status:"stale",generation:current?.generation??null});return;}
+        candidate.assertCurrent();
+        on(store.put(after),()=>{
+          candidate.assertCurrent();
+          done({status:"committed",generation:after.generation});
+        });
+      });
+    }
+    const appendManualSpend=(id,review,approved,read,guard)=>appendExpense(id,review,approved,read,guard,"activity-spend");
+    const appendTrainingEstimate=(id,review,approved,read,guard)=>appendExpense(id,review,approved,read,guard,"training-spend-estimates");
+    return Object.freeze({read,initialize,inspectCopy,editPreference,planRehab,completeRehab,mutateCalendar,mutateOperationalCalendar,
+      appendManualSpend,appendTrainingEstimate,abortPending,close});
   }
   return Object.freeze({open,reviewLegacy,verify,preparePreference,DB_NAME,VERSION});
 })();

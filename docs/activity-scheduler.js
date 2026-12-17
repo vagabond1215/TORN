@@ -62,13 +62,27 @@ const tornActivityScheduler=(()=>{
     const list=read("events",[]);
     return Array.isArray(list)?list.filter(e=>typeof e.id==="string"&&Object.hasOwn(kinds,e.kind)&&typeof e.title==="string"&&Number.isFinite(e.start)&&Number.isFinite(e.end)&&e.end>e.start).slice(0,300):[];
   }
+  // Budget/display filters are never a safe basis for replacing a stored list.
+  function listForWrite(name,section){
+    try{
+      const value=localStorage.getItem(key(name))??"[]";
+      if(typeof tornAccountStorage!=="undefined")tornAccountStorage.validRecords([{section,value}],owner());
+      const list=JSON.parse(value);
+      return Array.isArray(list)?list:null;
+    }catch{return null;}
+  }
   function saveEvent(e){
-    const list=events().filter(x=>x.id!==e.id);
+    const saved=listForWrite("events","calendar-events");
+    if(!saved)return false;
+    const list=saved.filter(x=>x.id!==e.id);
     if(!Object.hasOwn(kinds,e.kind)||!e.title.trim()||!Number.isFinite(e.start)||!Number.isFinite(e.end)||e.end<=e.start||list.length>=300)return false;
     list.push({...e,title:e.title.trim().slice(0,100),blocking:e.blocking===true,source:"manual"});
     return write("events",list);
   }
-  const removeEvent=id=>write("events",events().filter(e=>e.id!==id));
+  function removeEvent(id){
+    const list=listForWrite("events","calendar-events");
+    return !!list&&write("events",list.filter(e=>e.id!==id));
+  }
   const time=at=>(typeof tornDateFormat!=="undefined"?tornDateFormat:require("./date-format.js")).utc(at,false,true);
   const shortTime=at=>new Date(at).toISOString().slice(11,16);
   function warWindow(war,warSettings,now=Date.now()){
@@ -213,17 +227,26 @@ const tornActivityScheduler=(()=>{
   }
   function recordSpend(e){
     if(!["war","rehab"].includes(e.kind)||!Number.isFinite(e.at)||e.at>Date.now()+1000||!Number.isFinite(e.cost)||e.cost<0)return false;
-    const list=spendLedger();if(list.some(x=>x.id===e.id))return true;
-    return write("spend-ledger",[...list,e].slice(-500));
+    const list=listForWrite("spend-ledger","activity-spend");
+    if(!list||journalHeld())return false;
+    const prior=list.find(x=>x.id===e.id);
+    if(prior)return prior.kind===e.kind&&prior.cost===e.cost&&prior.source===e.source&&prior.at===e.at;
+    if(list.length>=500)return false;
+    const next=[...list,e];
+    try{
+      if(typeof tornAccountStorage!=="undefined")tornAccountStorage.validRecords([{section:"activity-spend",value:JSON.stringify(next)}],owner());
+    }catch{return false;}
+    return write("spend-ledger",next);
   }
   function weeklySpend(now=Date.now()){return spendLedger(now).filter(e=>e.at>now-W).reduce((a,e)=>a+e.cost,0);}
   function reconcileRehab(now=Date.now()){
-    if(journalHeld())return null;
+    if(journalHeld()||typeof tornTrainingRecovery!=="undefined"&&tornTrainingRecovery.held(localStorage,owner()))return null;
     const st=tornGuideApi.state,cur=rehabSnapshot(now),profileAt=Number(st.fetchedAt?.profile||0);
     if(!cur||!activityFresh("profile",now,15*60000)||st.cachedSources?.rehabStats||st.cachedSources?.profile||cur.at>now||profileAt>now)return null;
     const raw=st.data?.profile,status=String((raw?.profile??raw)?.status?.state??"").toLowerCase();
     if(!["okay","ok"].includes(status))return null;
-    const list=events();
+    const list=listForWrite("events","calendar-events");
+    if(!list)return null;
     // Early rehabilitation is possible; require newer counter AND home
     // evidence, never release a reservation solely because time has passed.
     const eligible=list.filter(e=>e.kind==="rehab"&&!e.completedAt&&!e.recoveryReview&&e.rehabBaseline&&

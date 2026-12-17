@@ -10,7 +10,8 @@ const {tmpdir}=require("node:os");
 const {join}=require("node:path");
 const {setTimeout:delay}=require("node:timers/promises");
 const {chromium}=require("playwright-core");
-const modules=["training-recovery","account-storage","account-revisions","account-calendar-lineage","account-transaction-store","account-calendar-merge","account-calendar-journal","activity-scheduler","scheduler-persistence-adapter","account-rehab-transition","account-rehab-transaction"];
+const safety=require("../helpers/account-safety-native.cjs");
+const modules=["account-calendar-transaction","account-expense-transaction","account-persistence-bootstrap","account-recovery-dispatch","account-backup","training-recovery","account-storage","account-revisions","account-calendar-lineage","account-transaction-store","account-calendar-merge","account-calendar-journal","activity-scheduler","scheduler-persistence-adapter","account-rehab-transition","account-rehab-transaction"];
 const assets=new Map(modules.map(n=>["/"+n+".js",n+".js"]));
 const server=createServer(async(req,res)=>{
  if(req.url==="/"){res.writeHead(200,{"Content-Type":"text/html"}).end("<!doctype html><title>Transactional account test</title>");return;}
@@ -339,12 +340,12 @@ async function probeQuota(context,a,b,origin,record){
  console.log("PASS Chrome-enforced IndexedDB quota abort preserves the exact prior record under a DevTools quota override");
 }
 const chrome={channel:"chrome",ignoreDefaultArgs:["--no-sandbox"]};
-async function probeRestart(origin,completion=false){
+async function probeRestart(origin,completion=false,calendar=false){
  const profile=await mkdtemp(join(tmpdir(),"torn-transaction-restart-"));
  let context;
  try{
   context=await chromium.launchPersistentContext(profile,chrome);
-  const {name,id,record}=await probe(context,origin,{completion});
+  const {name,id,record}=calendar?await safety.run("--calendar",context,origin,loadPage,withQuota):await probe(context,origin,{completion});
   await context.close();
   context=await chromium.launchPersistentContext(profile,chrome);
   const tab=await context.newPage();
@@ -355,6 +356,7 @@ async function probeRestart(origin,completion=false){
    finally{db.close();}
   },{name,id});
   assert.deepEqual(recovered,record);
+  if(calendar)await safety.upgrade(context,origin,loadPage,name);
   console.log("PASS exact acknowledged generation survives a full Chrome restart using a disposable on-disk profile");
  }finally{
   try{await context?.close();}
@@ -364,14 +366,22 @@ async function probeRestart(origin,completion=false){
 async function main(){
  const stage=process.argv[2]??"20",lifecycle=stage==="--lifecycle",quota=stage==="--quota",restart=stage==="--restart",rehab=stage==="--rehab";
  const completion=stage==="--rehab-completion";
- const trials=lifecycle||quota||restart||rehab||completion?1:Number(stage);assert.ok(Number.isInteger(trials)&&trials>=1&&trials<=100);
+ const extra=["--calendar","--migration","--stress"].includes(stage);
+ const trials=lifecycle||quota||restart||rehab||completion||extra?1:Number(stage);assert.ok(Number.isInteger(trials)&&trials>=1&&trials<=100);
  let browser,failures=0;
  try{
   await new Promise((resolve,reject)=>server.listen(0,"127.0.0.1",resolve).once("error",reject));
   const origin="http://127.0.0.1:"+server.address().port+"/";
+  if(stage==="--calendar"){await probeRestart(origin,false,true);return;}
   if(restart){await probeRestart(origin);return;}
   if(completion){await probeRestart(origin,"known");}
   browser=await chromium.launch(chrome);
+  if(extra){
+   const context=await browser.newContext();
+   try{await safety.run(stage,context,origin,loadPage,withQuota);}
+   finally{await context.close();}
+   return;
+  }
   for(let i=1;i<=trials;i++){
    const context=await browser.newContext();
    try{await probe(context,origin,{lifecycle,quota,rehab,completion:completion?"unknown":false});console.log("PASS trial "+i);}
