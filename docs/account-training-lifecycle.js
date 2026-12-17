@@ -82,7 +82,9 @@ const tornTrainingLifecycle=(()=>{
     if(total>0&&receipts.length>=2000)throw Error("Training estimate ledger full");
     const step=s.actions[s.index],next=s.actions[s.index+1],timing=s.timing,at=d.at;
     if(["xanax","ecstasy"].includes(step.type)&&at<(s.drugUntil??0))throw Error("Drug cooldown requires review");
-    if(["candy","dvd"].includes(step.type)&&at+(timing.boosterCap*1000)<(s.boosterUntil??0))throw Error("Booster cooldown requires review");
+    const booster=["candy","dvd"].includes(step.type)?tornTrainingRecovery.reviewedBoosterTiming(s,step.type,
+      s.planChanges?.at(-1)?.index===s.index?s.planChanges.at(-1).scheduler:null):null;
+    if(booster&&at+(booster.cap*1000)<(s.boosterUntil??0))throw Error("Booster cooldown requires review");
     if(step.type==="refill")checkRefill(s,at,historyRows,receipts);
     const out={...s,index:s.index+1,completed:{...s.completed,[s.index]:at},
       manualConfirmations:{...s.manualConfirmations,[s.index]:{at,estimatedCost:d.estimatedCost,...(s.observationBaseline?{baseline:s.observationBaseline}:{})}},lastConfirmed:at,confirmedSpend:total};
@@ -91,10 +93,10 @@ const tornTrainingLifecycle=(()=>{
     delete out.watch;delete out.statCheckpoint;delete out.observationBaseline;
     if(step.type==="xanax"||step.type==="ecstasy")out.drugUntil=Math.ceil(at+(step.type==="xanax"?timing.xanaxCD:timing.ecstasyCD)*1000);
     if(step.type==="candy"||step.type==="dvd"){
-      const unit=step.type==="candy"?timing.candyCD:timing.dvdCD;
+      const unit=booster.unit;
       // Manual attestation is not observed remaining cooldown. Preserve a
       // conservative upper bound (cap plus one unit, as in legacy candy).
-      out.boosterUntil=Math.ceil(Math.max(s.boosterUntil??0,at+(timing.boosterCap+unit)*1000));
+      out.boosterUntil=Math.ceil(Math.max(s.boosterUntil??0,at+(booster.cap+unit)*1000));
     }
     if(step.type==="refill")out.refillDay=day(at);
     out.notBefore=next?Math.ceil(at+Math.max(0,next.at-step.at)*1000):0;

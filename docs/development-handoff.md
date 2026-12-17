@@ -1139,3 +1139,8 @@ See [guarded review contract](training-guarded-review-20261217.md). Exact durabl
 ### Narrow changed-state reconciliation — 17 December 2026
 
 See [changed-state contract](training-changed-state-20261217.md). Explicit gym-only changed Energy capacity and externally observed daily refill use, immutable historical assumptions, same-day contradictory refill hold including archived evidence, conservative deadline shortening and preservation. 3343 adapted assertions across two fixtures; four changed JS/CJS files parsed. Changed booster capacity/effects, gym change and deadline extension still require separate authority. Release HOLD.
+
+
+### Replay-safe changed booster capacity and timing — 17 December 2026
+
+See [changed booster contract](training-changed-booster-20261217.md). Explicit single-owned-booster review derives current capacity and duration from normalized item/perk evidence; historical session timing and previous reviews remain immutable, saved cooldown floors and base-unit eligibility remain conservative. Manual and delayed resource confirmation use the selected review's timing. 5714 adapted assertions across three fixtures; four changed JS/CJS files parsed. Gym identity/cost and explicit deadline release still pending; no production activation. Release HOLD.

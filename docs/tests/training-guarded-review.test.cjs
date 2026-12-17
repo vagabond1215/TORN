@@ -138,6 +138,71 @@ async function run(options={}){
  const bh=blockedConn.guardedTrainingReviews({readContext:()=>c,lease,now:()=>clock},options);
  await assert.rejects(()=>bh.preview(id,c,intent),/capacity conflict/);
  sources.gym.data.energy=5;await assert.rejects(()=>bh.preview(id,c,gi),/gym/);blockedConn.close();
+ // Booster reconciliation must preserve prior reviews and confirmed
+ // history; new effects apply only to the explicitly reviewed head.
+ reset();const boostDB=db(initial.record),bc=await g.open({indexedDB:boostDB.indexedDB});
+ const boostHost=bc.guardedTrainingReviews({readContext:()=>c,lease,now:()=>clock},options);
+ const readSession=record=>JSON.parse(record.bundle.records.find(x=>x.section==="training-session-review").value);
+ const boosted={...candy,after:{...candy.after,booster:810}};
+ const boosterIntent={...intent,reconcile:"booster",remaining:[boosted]};
+ const bp=(i=boosterIntent)=>boostHost.preview(id,c,i);
+ await assert.rejects(()=>bp({...intent,reconcile:"booster"}),/changed booster/);
+ // Persist an original timing review, then re-review with fresh receipts.
+ await boostHost.commit(await bp(intent),true);
+ const originalReview=readSession(boostDB.current).planChanges[0];
+ c={...c,record:boostDB.current};clock=now+2000;for(const v of Object.values(sources))v.at=now+1000;
+ sources.perks.data.boosterCap=172800;sources.perks.data.candySeconds=810;
+ await assert.rejects(()=>bp(intent),/capacity conflict/);
+ await assert.rejects(()=>bp({...boosterIntent,remaining:[candy]}),/projection/);
+ await assert.rejects(()=>bp({...boosterIntent,advisory:[]}),/gym-only/);
+ sources.perks.data.candySeconds=777;await assert.rejects(bp,/changed booster/);
+ sources.perks.data.candySeconds=810;
+ sources.bars.data.cap=100;await assert.rejects(bp,/compatible Energy/);sources.bars.data.cap=150;
+ sources.refill.data.used=true;await assert.rejects(bp,/refill state/);sources.refill.data.used=false;
+ sources.cooldowns.data.booster=171001;
+ const crowded={...boosted,before:{...boosted.before,booster:171001},after:{...boosted.after,booster:171811}};
+ await assert.rejects(()=>bp({...boosterIntent,remaining:[crowded]}),/capacity conflict/);
+ sources.cooldowns.data.booster=0;
+ const fresh=await bp();assert.deepEqual(fresh.decision.reconciliation,{kind:"booster-state",retainedCap:86400,retainedUnit:1800,observedCap:172800,observedUnit:810});
+ const expiredPerk=await bp();sources.perks.data.candySeconds=900;await assert.rejects(()=>boostHost.commit(expiredPerk,true),/changed/);
+ sources.perks.data.candySeconds=810;
+ assert.deepEqual(await boostHost.commit(fresh,true),{status:"committed",generation:4,started,index:0,current:true});
+ const changedRecord=boostDB.current,changed=readSession(changedRecord);
+ assert.deepEqual(changed.timing,session.timing);assert.deepEqual(changed.planChanges[0],originalReview);
+ assert.equal(changed.index,0);assert.equal(changed.confirmedSpend,0);assert.deepEqual(changed.completed,{});
+ assert.equal(recovery.validSession(changed,clock,id),true);
+ for(const key of ["retainedCap","retainedUnit","observedCap","observedUnit"]){
+   const bad=copy(changed);bad.planChanges.at(-1).scheduler.reconciliation[key]++;
+   assert.equal(recovery.validSession(bad,clock,id),false);
+ }
+ // The same persisted review is replayable for manual confirmation
+ // and delayed evidence. No resource purchase or spend is inferred.
+ clock+=1000;
+ const confirmation={playerId:id,record:changedRecord,journalPending:false,decision:{kind:"confirm",started,index:0,action:boosted,at:clock,estimatedCost:null}};
+ const recoveredDB=db(changedRecord),rc=await g.open({indexedDB:recoveredDB.indexedDB});
+ const postAt=clock+2000,baseline=changed.planChanges.at(-1).scheduler.sample;
+ const after={...baseline,sample:{...baseline.sample,at:postAt,barAt:postAt,cdAt:postAt,statAt:postAt,refillAt:postAt,happy:4225,booster:810}};
+ const evidence={playerId:id,record:changedRecord,journalPending:false,decision:{kind:"recoverResource",started,index:0,action:boosted,at:postAt,reason:"Reviewed delayed booster",attestedExactAction:true,attestedNoOtherActions:true,sample:after,post:{playerId:id,source:"API",kind:"candy",at:postAt,item:{id:1234,name:"Lollipop",category:"Candy",owned:4},points:null}}};
+ assert.deepEqual(await bc.confirmTrainingAction(id,confirmation,true,()=>confirmation,()=>true,options),{status:"committed",generation:5,started,index:1,current:true});
+ const confirmed=readSession(boostDB.current);
+ assert.deepEqual(confirmed.timing,session.timing);assert.equal(confirmed.index,1);assert.equal(confirmed.confirmedSpend,0);
+ assert.equal(confirmed.boosterUntil,clock+(172800+1800)*1000);assert.equal(recovery.validSession(confirmed,clock,id),true);
+ assert.deepEqual(confirmed.planChanges[0],originalReview);
+ const lowBound=copy(confirmed);lowBound.boosterUntil--;assert.equal(recovery.validSession(lowBound,clock,id),false);
+ clock=postAt;
+ const badEvidence=copy(evidence);badEvidence.decision.sample.sample.booster=1800;
+ await assert.rejects(()=>rc.recoverTrainingResource(id,badEvidence,true,()=>badEvidence,()=>true,options),/evidence/);
+ assert.deepEqual(await rc.recoverTrainingResource(id,evidence,true,()=>evidence,()=>true,options),{status:"committed",generation:5,started,index:1,current:true});
+ const recovered=readSession(recoveredDB.current);assert.equal(recovered.confirmedSpend,0);assert.equal(recovered.completed[0],null);assert.equal(recovered.observedConfirmations[0].historical.post.item.owned,4);
+ assert.equal(recovery.validSession(recovered,clock,id),true);assert.deepEqual(recovered.timing,session.timing);
+ bc.close();rc.close();
+ // Capacity reduction and existing absolute floor remain fail-closed.
+ const lowerTiming={...session,timing:{...session.timing,boosterCap:172800}};
+ const e=copy(changed.planChanges.at(-1).scheduler);e.reconciliation={kind:"booster-state",retainedCap:172800,retainedUnit:1800,observedCap:86400,observedUnit:810};e.resources.boosterCap=86400;
+ const reviewAt=changed.planChanges.at(-1).at,notBefore=changed.planChanges.at(-1).after.notBefore;
+ e.savedBounds.boosterUntil=notBefore+86400*1000;
+ assert.throws(()=>recovery.schedulerPlan(e,lowerTiming,reviewAt,id,clock,[boosted],notBefore,null,null),/capacity conflict/);
+ e.savedBounds.boosterUntil=0;assert.equal(recovery.schedulerPlan(e,lowerTiming,reviewAt,id,clock,[boosted],notBefore,null,null),true);
  console.log("PASS composed guarded training review, scoped sources, single-use approval, exact CAS, rollback and changed-state reconciliation.");
  }finally{Date.now=realNow;}
 }

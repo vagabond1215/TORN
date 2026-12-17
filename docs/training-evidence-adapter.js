@@ -123,14 +123,20 @@ const tornTrainingEvidence=(()=>{
           reserveXanax:k==="xanax"?reserved:null,boosterCap:boost(k)?perks.boosterCap:null,
           unitSeconds:k==="candy"?perks.candySeconds:k==="dvd"?perks.dvdSeconds:null};
       }else if(intent.itemId!==null)throw Error("Unexpected resource for gym review");
-      // This explicit path is deliberately gym-only. Retained maximum
-      // Energy and timing are historical fields, never silently rewritten.
+      // Explicit reconciliation derives current timing from the selected
+      // owned item's normalized evidence; caller cannot supply timing.
       let reconciliation;
       if(Object.hasOwn(intent,"reconcile")){
-        if(intent.reconcile!==true||k!=="train"||Object.hasOwn(intent,"advisory"))
-          throw Error("Explicit changed gym-only state review required");
-        reconciliation={kind:"gym-state",retainedCap:s.maxEnergy,observedCap:b.cap,
-          refillUsedOutsideSession:refill.used&&s.refillDay!==Math.floor(tornTrainingRecovery.observationLow(sample)/86400000)};
+        if(intent.reconcile==="booster"&&boost(k)&&!Object.hasOwn(intent,"advisory")){
+          reconciliation={kind:"booster-state",retainedCap:s.timing.boosterCap,
+            retainedUnit:k==="candy"?s.timing.candyCD:s.timing.dvdCD,
+            observedCap:resources.boosterCap,observedUnit:resources.unitSeconds};
+        }else{
+          if(intent.reconcile!==true||k!=="train"||Object.hasOwn(intent,"advisory"))
+            throw Error("Explicit changed gym-only state review required");
+          reconciliation={kind:"gym-state",retainedCap:s.maxEnergy,observedCap:b.cap,
+            refillUsedOutsideSession:refill.used&&s.refillDay!==Math.floor(tornTrainingRecovery.observationLow(sample)/86400000)};
+        }
       }
       const e={sample,policy,calendarRaw:readValue(record,"calendar-events"),warSettingsRaw:readValue(record,"war-settings"),manualWarRaw:readValue(record,"manual-war"),
         ...(resources?{resources,savedBounds:{drugUntil:s.drugUntil??0,boosterUntil:s.boosterUntil??0}}:{}),

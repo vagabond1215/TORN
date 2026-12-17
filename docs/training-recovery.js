@@ -241,6 +241,22 @@ const tornTrainingRecovery=(()=>{
   // need a separate normalized catalog/perk review.
   const candyTiers={"25":["Bag of Bon Bons","Bag of Chocolate Kisses","Box of Bon Bons","Box of Extra Strong Mints","Box of Sweet Hearts","Lollipop","Box of Chocolate Bars"],"35":["Big Box of Chocolate Bars"],"50":["Bag of Candy Kisses","Chocolate Egg"],"75":["Bag of Bloody Eyeballs","Bag of Tootsie Rolls"],"100":["Bag of Chocolate Truffles","Bag of Reindeer Droppings"],"150":["Bag of Humbugs","Bag of Sherbet","Jawbreaker","Pixie Sticks"],"250":["Birthday Cupcake"]};
   const boosterUnit=(s,k)=>k==="candy"?Math.max(1800,s.timing.candyCD):Math.max(21600,s.timing.dvdCD);
+  // Exact per-review timing, never a rewrite of the original session.
+  // Only the existing narrow normalized perk vocabulary is admitted.
+  function reviewedBoosterTiming(s,k,e){
+    const retainedUnit=k==="candy"?s.timing.candyCD:s.timing.dvdCD;
+    const q=e?.reconciliation;
+    if(q?.kind!=="booster-state")return {cap:s.timing.boosterCap,unit:retainedUnit,floor:boosterUnit(s,k)};
+    const r=e.resources,units=k==="candy"?[1800,1620,1350,900,810,675]:[21600,10800];
+    if(!boosterKind(k)||!shape(q,["kind","retainedCap","retainedUnit","observedCap","observedUnit"])||
+      !r||r.kind!==k||q.retainedCap!==s.timing.boosterCap||q.retainedUnit!==retainedUnit||
+      !int(q.observedCap,86400,172800)||!units.includes(q.observedUnit)||
+      r.boosterCap!==q.observedCap||r.unitSeconds!==q.observedUnit||
+      q.observedCap===q.retainedCap&&q.observedUnit===q.retainedUnit||own(e,"advisory"))
+      throw Error("Exact changed booster capacity or timing review required");
+    // Keep the base-duration eligibility floor and absolute saved bounds.
+    return {cap:q.observedCap,unit:q.observedUnit,floor:Math.max(k==="candy"?1800:21600,q.observedUnit)};
+  }
   function schedulerWars(e,at){
     const calendar=JSON.parse(e.calendarRaw??"[]"),wars=calendar.filter(v=>v.kind==="war"&&v.end>at);
     if(e.policy.war&&(e.policy.war.end===null||e.policy.war.end>at))wars.push(e.policy.war);
@@ -297,12 +313,12 @@ const tornTrainingRecovery=(()=>{
         after.drug=k==="xanax"?s.timing.xanaxCD:s.timing.ecstasyCD;
         if(after.drug<=0)throw Error("Drug timing requires review");
       }else{
-        const unit=k==="candy"?s.timing.candyCD:s.timing.dvdCD;
+        const effective=reviewedBoosterTiming(s,k,e),unit=effective.unit;
         // Conservative full-unit fit, unlike the legacy cap+one allowance.
         // Exact normalized item effect and timing require trusted adapter.
-        if(r.drugAllowed!==null||r.reserveXanax!==null||!int(r.boosterCap,1)||r.boosterCap!==s.timing.boosterCap||
+        if(r.drugAllowed!==null||r.reserveXanax!==null||!int(r.boosterCap,1)||r.boosterCap!==effective.cap||
           !int(r.unitSeconds,1)||r.unitSeconds!==unit||
-          Math.max(v.booster,Math.max(0,(b.boosterUntil-notBefore)/1000))+boosterUnit(s,k)>r.boosterCap||
+          Math.max(v.booster,Math.max(0,(b.boosterUntil-notBefore)/1000))+effective.floor>r.boosterCap||
           (k==="dvd"?(item.name!=="Erotic DVD"||![2500,5000].includes(item.happyGain)):(!int(item.happyGain,1,250)||!own(candyTiers,String(item.happyGain))||!candyTiers[item.happyGain].includes(item.name)))||v.happy>=99999)
           throw Error("Booster identity, effect or cooldown capacity conflict");
         after.happy=Math.min(99999,v.happy+item.happyGain);after.booster=v.booster+unit;
@@ -404,7 +420,7 @@ const tornTrainingRecovery=(()=>{
   }
   function paidBounds(s,k,at,e){
     if(drugKind(k))return {drugUntil:Math.max(s.drugUntil??0,Math.ceil(at+clearance(s,k,e)*1000))};
-    if(boosterKind(k))return {boosterUntil:Math.max(s.boosterUntil??0,Math.ceil(at+(s.timing.boosterCap+boosterUnit(s,k))*1000))};
+    if(boosterKind(k)){const t=reviewedBoosterTiming(s,k,e);return {boosterUntil:Math.max(s.boosterUntil??0,Math.ceil(at+(t.cap+t.floor)*1000))};}
     return {};
   }
   // Advisory intent only: these rows never enter the executable suffix,
@@ -455,7 +471,11 @@ const tornTrainingRecovery=(()=>{
     const retainedRefill=s.refillDay===day,externalRefill=v.refillUsed&&!retainedRefill;
     if(!v.refillUsed&&(retainedRefill||observedRefillConflict(s,at)))
       throw Error("Refill observation contradicts retained same-day evidence");
-    if(own(e,"reconciliation")){
+    if(e.reconciliation?.kind==="booster-state"){
+      if(v.cap!==s.maxEnergy||v.refillUsed!==retainedRefill||!own(e,"resources")||!boosterKind(first.type)||
+        remaining.slice(1).some(a=>a.type!=="train"))throw Error("Changed booster review requires compatible Energy and refill state");
+      reviewedBoosterTiming(s,first.type,e);
+    }else if(own(e,"reconciliation")){
       const q=e.reconciliation;
       if(!shape(q,["kind","retainedCap","observedCap","refillUsedOutsideSession"])||
         q.kind!=="gym-state"||q.retainedCap!==s.maxEnergy||q.observedCap!==v.cap||
@@ -937,5 +957,5 @@ const tornTrainingRecovery=(()=>{
     if(!num(result.gain)||!num(result.used))throw Error("Invalid remaining projection");
     return {savedConfirmed:review.savedConfirmed,reviewedConfirmed:review.reviewedConfirmed,remaining:result.actions,generatedAt:result.generatedAt,gain:result.gain,used:result.used,complete:expected.length===0};
   }
-  return {validSession,validHistory,retirementSession,prepareReview,reviewKey,stageValue,parseStage,readStage,held,journalHeld,discardStage,evidenceReport,reviewPrefix,validatePreview,observation,observedMatch,observationLow:low,observationHigh:high,replanWatermark,unknownPeriods,checkpointMatch,reviewWatermark,heldOrigin,heldEvidence,heldBounds,schedulerLimit,schedulerPlan,schedulerBound,scheduledConfirmation,schedulerExpiry,heldChronology,scheduledPaidConfirmation,paidBounds,historicalResourceMatch,validUnresolvedResources,unresolvedRefillConflict,observedRefillConflict,dispositionCategory,retirementProjection,archivedRefillConflict,archivedEstimateConflict};
+  return {validSession,validHistory,retirementSession,prepareReview,reviewKey,stageValue,parseStage,readStage,held,journalHeld,discardStage,evidenceReport,reviewPrefix,validatePreview,observation,observedMatch,observationLow:low,observationHigh:high,replanWatermark,unknownPeriods,checkpointMatch,reviewWatermark,heldOrigin,heldEvidence,heldBounds,schedulerLimit,schedulerPlan,schedulerBound,scheduledConfirmation,schedulerExpiry,heldChronology,scheduledPaidConfirmation,paidBounds,reviewedBoosterTiming,historicalResourceMatch,validUnresolvedResources,unresolvedRefillConflict,observedRefillConflict,dispositionCategory,retirementProjection,archivedRefillConflict,archivedEstimateConflict};
 })();
