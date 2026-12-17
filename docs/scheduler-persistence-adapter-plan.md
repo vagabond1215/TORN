@@ -68,3 +68,8 @@ See [held resource scheduler contract](training-held-resource-transaction-202612
 ### Bounded multi-consumable advisory suffix (first slice) — 17 December 2026
 
 Dormant, release HOLD. See [advisory suffix contract](training-multi-consumable-advisory-20261217.md). Optional conditional intents are persisted in scheduler review history, never in executable actions. One resource-backed head remains the only current eligibility; future rows require a separate fresh review. 1242 adapted lifecycle assertions passed in this checkpoint; native acceptance remains pending. Next: trusted resource/policy adapters and broader conditional projections.
+
+
+### Dormant training evidence adapter — 17 December 2026
+
+See [training evidence adapter](training-evidence-adapter-20261217.md). Independent normalized source reader contract, complete uncached owner-bound snapshots, exact current session/gym and resource identity, conservative explicit reserves, five-second epoch/context guard. 199 adapted adapter assertions passed. No authenticated coordinator binding or production writer integration; release HOLD. Next: verified coordinator producer mapping and integration acceptance, then rehab early-return reconciliation.
