@@ -25,8 +25,8 @@ const tornAccountBackup=(()=>{
     return crypto.subtle.deriveKey({name:"PBKDF2",hash:"SHA-256",salt,iterations},base,{name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
   }
   function aad(e){return encode(JSON.stringify([e.format,e.version,e.playerId,e.createdAt,e.kdf,e.iterations,e.salt,e.iv]));}
-  function metadata(e,playerId,allowLineage=false){
-    if(!exact(e,["format","version","playerId","createdAt","kdf","iterations","salt","iv","ciphertext"])||e.format!==format||!(allowLineage?[1,2,3]:[1,2]).includes(e.version)||e.kdf!=="PBKDF2-SHA256"||e.iterations!==iterations||!validDate(e.createdAt))throw Error("Unsupported or invalid backup format");
+  function metadata(e,playerId,allowLineage=false,transactional=false){
+    if(!exact(e,["format","version","playerId","createdAt","kdf","iterations","salt","iv","ciphertext"])||e.format!==format||!(transactional?[4]:allowLineage?[1,2,3]:[1,2]).includes(e.version)||e.kdf!=="PBKDF2-SHA256"||e.iterations!==iterations||!validDate(e.createdAt))throw Error("Unsupported or invalid backup format");
     const id=tornAccountStorage.owner(playerId);
     if(typeof e.playerId!=="string"||e.playerId!==id)throw Error("Backup belongs to a different Torn account");
     const salt=from64(e.salt,16),iv=from64(e.iv,12);
@@ -95,5 +95,38 @@ const tornAccountBackup=(()=>{
       maxFile
     });
   }
-  return {encrypt,decrypt,maxFile,createLineageCodec};
+  // Separate V4 codec; never downgrade a full transactional record.
+  function createTransactionalCodec(){
+    if(typeof tornAccountTransactionStore==="undefined")throw Error("Transactional record verifier required");
+    const verify=(record,id)=>tornAccountTransactionStore.verifyPortableRecord(record,id);
+    async function encryptRecord(playerId,record,secret,now=Date.now()){
+      const id=tornAccountStorage.owner(playerId);
+      if(!validDate(now)||now>Date.now()+1000)throw Error("Invalid transactional backup creation time");
+      const snapshot=await verify(record,id);
+      const crypto=cryptoReady(),salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
+      const e={format,version:4,playerId:id,createdAt:now,kdf:"PBKDF2-SHA256",iterations,salt:b64(salt),iv:b64(iv)};
+      const bytes=encode(JSON.stringify({playerId:id,createdAt:now,record:snapshot}));
+      if(bytes.length>maxFile/2)throw Error("Backup exceeds size limit");
+      const key=await keyFor(secret,salt);
+      const ciphertext=await crypto.subtle.encrypt({name:"AES-GCM",iv,additionalData:aad(e),tagLength:128},key,bytes);
+      const result=JSON.stringify({...e,ciphertext:b64(new Uint8Array(ciphertext))});
+      if(result.length>maxFile)throw Error("Backup exceeds size limit");
+      return result;
+    }
+    async function decryptRecord(text,playerId,secret){
+      if(typeof text!=="string"||text.length>maxFile)throw Error("Backup exceeds size limit");
+      let e;try{e=JSON.parse(text);}catch{throw Error("Invalid backup file");}
+      const {salt,iv}=metadata(e,playerId,false,true),ciphertext=from64(e.ciphertext,maxFile/2+16);
+      if(ciphertext.length<16||e.createdAt>Date.now()+1000)throw Error("Invalid transactional backup metadata");
+      const key=await keyFor(secret,salt);
+      let data;
+      try{data=JSON.parse(decode(await cryptoReady().subtle.decrypt({name:"AES-GCM",iv,additionalData:aad(e),tagLength:128},key,ciphertext)));}
+      catch{throw Error("Incorrect recovery passphrase or damaged backup");}
+      if(!exact(data,["playerId","createdAt","record"])||data.playerId!==e.playerId||data.createdAt!==e.createdAt)
+        throw Error("Backup identity or metadata mismatch");
+      return {playerId:e.playerId,createdAt:e.createdAt,record:await verify(data.record,e.playerId)};
+    }
+    return Object.freeze({encrypt:encryptRecord,decrypt:decryptRecord,maxFile});
+  }
+  return {encrypt,decrypt,maxFile,createLineageCodec,createTransactionalCodec};
 })();

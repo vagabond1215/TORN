@@ -75,6 +75,16 @@ const tornAccountTransactionStore=(()=>{
     if(!checked(value,id,true)?.trainingState)throw Error("Exact active or held training required");
     return verifyBundle(value.bundle,id,options,true);
   }
+  // Portable validation preserves the exact active/held state.
+  async function verifyPortableRecord(value,id,options={}){
+    id=owner(id);
+    if(!value)throw Error("Complete authoritative account record required");
+    const snapshot=clone(value);
+    checked(snapshot,id,true);
+    if(snapshot.trainingState)await verifyTrainingRecord(snapshot,id,options);
+    else await verify(snapshot.bundle,id,options);
+    return snapshot;
+  }
   // Pure transition builder. No generic caller-controlled after snapshot.
   // A preference can be created, replaced or deleted by exact reviewed
   // value. All other sections, tombstones and lineage remain unchanged.
@@ -405,6 +415,16 @@ const tornAccountTransactionStore=(()=>{
       }
       checkLive(guard);return out;
     }
+    // Read-only reviewed export; never substitute a later generation.
+    async function readPortableBackup(playerId,reviewed,guard,options={}){
+      const id=owner(playerId),expected=clone(reviewed);
+      checkLive(guard);
+      await verifyPortableRecord(expected,id,options);
+      const out=await readTrainingRetirement(id,guard,options);
+      if(!out.record||!same(out.record,expected))throw Error("Portable backup record changed; review again");
+      checkLive(guard);
+      return {playerId:id,record:clone(out.record)};
+    }
     async function retireTraining(playerId,reviewed,approved,readContext,guard,options={},uncertain=false){
       const id=owner(playerId);checkLive(guard);
       if(typeof tornTrainingRetirement==="undefined")throw Error("Training retirement adapter unavailable");
@@ -457,7 +477,7 @@ const tornAccountTransactionStore=(()=>{
     const appendManualSpend=(id,review,approved,read,guard)=>appendExpense(id,review,approved,read,guard,"activity-spend");
     const appendTrainingEstimate=(id,review,approved,read,guard)=>appendExpense(id,review,approved,read,guard,"training-spend-estimates");
     return Object.freeze({read,initialize,inspectCopy,editPreference,editInventoryReserves,reviewActivityCommitments,planRehab,completeRehab,completeEarlyRehab,mutateCalendar,mutateOperationalCalendar,
-      appendManualSpend,appendTrainingEstimate,readTrainingRetirement,createTraining,confirmTrainingAction,armTrainingObservation,confirmObservedTrainingAction,replanTraining,recoverTrainingCheckpoint,resumeHeldTraining,reviewTrainingSchedule,guardedTrainingReviews,resumeHeldTrainingSchedule,recoverTrainingResource,retainUnresolvedTrainingResource,retireTraining,retireUncertainTraining,abortPending,close});
+      appendManualSpend,appendTrainingEstimate,readTrainingRetirement,readPortableBackup,createTraining,confirmTrainingAction,armTrainingObservation,confirmObservedTrainingAction,replanTraining,recoverTrainingCheckpoint,resumeHeldTraining,reviewTrainingSchedule,guardedTrainingReviews,resumeHeldTrainingSchedule,recoverTrainingResource,retainUnresolvedTrainingResource,retireTraining,retireUncertainTraining,abortPending,close});
   }
-  return Object.freeze({open,reviewLegacy,verify,verifyTrainingRecord,preparePreference,prepareInventoryReserves,prepareActivityCommitments,activityReviewBasis,DB_NAME,VERSION});
+  return Object.freeze({open,reviewLegacy,verify,verifyTrainingRecord,verifyPortableRecord,preparePreference,prepareInventoryReserves,prepareActivityCommitments,activityReviewBasis,DB_NAME,VERSION});
 })();

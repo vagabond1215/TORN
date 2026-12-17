@@ -1159,3 +1159,8 @@ See [deadline release contract](training-deadline-release-20261217.md). One expl
 ### Reviewed rehabilitation early return — 17 December 2026
 
 See [early-return transaction contract](rehab-early-return-transaction-20261217.md). Separate dormant lease-backed in-window completion; explicit return/cost approval, unique counter increase, current home/profile/race/cooldown receipts, original planned end retained, exact transactional calendar/ledger/lineage CAS. No automatic posting, no action-time inference or training deadline release. Pre-start/held/active training cases and native/authenticated acceptance remain blocked. 234 adapted assertions across three fixtures; seven changed JS/CJS parses. Portable lineage-aware transactional backup/restore next. Release HOLD.
+
+
+### Portable transactional backup V4, read-only boundary (17 December 2026)
+
+See [transactional backup contract](account-transaction-backup-20261217.md). Exact generation-bound reviewed read, owner and complete record verification, separate encrypted V4 codec preserving active/held state, raw manifest, lineage, markers and retirement evidence. Legacy V1–V3 APIs cannot decode V4; no downgrade or restore route. 47 adapted validation assertions, four JS/CJS syntax parses; native V4 Web Crypto fixture added but not run (checkout DNS failed again). Next: explicit empty-destination guarded restore, then migration authority and older-client isolation. Release HOLD.
