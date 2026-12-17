@@ -1,6 +1,6 @@
 # Main website development — independent thread handoff
 
-> **Current checkpoint (17 December 2026):** [Main-site persistence continuation](main-site-persistence-continuation-20261217.md) is authoritative for the active persistence work order. Continue `codex/account-persistence-safety-1216` from its verified remote tip, not main or PR #61. Dormant normalized training evidence adapter first slice implemented; 199 adapted adapter assertions, native acceptance pending, release **HOLD**. Historical branch names, instructions and counts below apply only to their dated checkpoints. Do not merge, deploy or activate from this work order.
+> **Current checkpoint (17 December 2026):** [Main-site persistence continuation](main-site-persistence-continuation-20261217.md) is authoritative for the active persistence work order. Continue `codex/account-persistence-safety-1216` from its verified remote tip, not main or PR #61. Dormant partial coordinator source receipt binding implemented; 48 adapted coordinator assertions, native acceptance pending, release **HOLD**. Historical branch names, instructions and counts below apply only to their dated checkpoints. Do not merge, deploy or activate from this work order.
 
 Historical opening (16DEC2026 TCT). The [adaptive continuation checkpoint](main-site-adaptive-continuation-20261216.md) is reference for its independent draft; earlier entries below are historical. Compact continuation record for the main website thread only. Read root AGENTS.md first; canonical repository `vagabond1215/TORN`, scope `docs/`, Pages main branch: https://vagabond1215.github.io/TORN/. Never operate in another repo or independent Faction Ledger / RainMeter Travel Assistant subtrees. Re-read current main and open PRs before changes.
 
@@ -168,3 +168,8 @@ Dormant, release HOLD. See [advisory suffix contract](training-multi-consumable-
 ### Dormant training evidence adapter — 17 December 2026
 
 See [training evidence adapter](training-evidence-adapter-20261217.md). Independent normalized source reader contract, complete uncached owner-bound snapshots, exact current session/gym and resource identity, conservative explicit reserves, five-second epoch/context guard. 199 adapted adapter assertions passed. No authenticated coordinator binding or production writer integration; release HOLD. Next: verified coordinator producer mapping and integration acceptance, then rehab early-return reconciliation.
+
+
+### Coordinator-owned training source receipts — 17 December 2026
+
+See [coordinator evidence contract](training-coordinator-evidence-20261217.md). Dormant verified-epoch receipt lease and narrow actual API field normalization, rejecting restored/companion/mutable/partial evidence. 48 adapted assertions passed. Full policy, item effect/catalog and reserve mapping and guarded transaction integration remain pending. Release HOLD; no new API requests or storage writers.

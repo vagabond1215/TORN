@@ -132,6 +132,9 @@ const tornGuideApi=(()=>{
     storageWarning:null,bridge:null,requests:0,lastRequest:0};
   // Coverage refers to a specific observation, never lifetime/account completeness.
   const sourceKinds=new Set(["unknown","fields","page-end","partial","bounded"]);
+  // Dormant training evidence receipts, never persisted or restored.
+  // Only accepted foreground API responses can populate these bytes.
+  const trainingReceipts=new Map();
   const failureKinds=new Set(["permission","authentication","backoff","invalid-response","transport","unknown"]);
   function sourceFailure(error){
     if(error?.apiBackoff||error?.httpStatus===429||[5,8,9,14].includes(error?.tornCode))return "backoff";
@@ -178,6 +181,7 @@ const tornGuideApi=(()=>{
     }
   }
   function noteSourceFailure(name,at,error,kind){
+    trainingReceipts.delete(name);
     const prior=normalizeSourceMeta(state.sourceMeta[name],state.fetchedAt[name],state.failedAt[name],at);
     // Legacy capped lists predate metadata; retain the known cap on failure.
     if(!prior.coverage&&name.startsWith("inventory:")&&state.fetchedAt[name]&&!state.failedAt[name]&&/capped at 2,500 items/i.test(String(state.inventoryErrors[name.slice(10)]??""))&&Array.isArray(state.inventory[name.slice(10)])){
@@ -196,6 +200,84 @@ const tornGuideApi=(()=>{
     const coverage=at?(m.coverage??(legacyCap?"partial":"unknown")):"unknown";
     return {...m,at,present,coverage,cached:!!(at&&state.cachedSources[name]),error:legacyCap||coverage==="partial"&&!state.failedAt[name]?null:warning??null,
       failure:m.failure??(state.failedAt[name]?"unknown":null),count:inventory&&present?value.length:m.count};
+  }
+  // Training evidence covers precise fields, not entire selections or a
+  // complete training policy. Do not infer missing values from UI defaults.
+  const trainingSelectionKeys=new Set(["bars","cooldowns","battlestats","refills","money","profile","inventory:Candy","inventory:Drug","inventory:Booster"]);
+  const trainingValue=name=>name.startsWith("inventory:")?state.inventory[name.slice(10)]:state.data[name];
+  function noteTrainingReceipt(name){
+    if(!trainingSelectionKeys.has(name))return;
+    trainingReceipts.delete(name);
+    try{
+      const scope=idleLogSession(),info=sourceInfo(name);
+      if(!scope?.isVerified()||!info.present||info.cached||info.error!==null||info.failure!==null||
+        name.startsWith("inventory:")&&info.coverage!=="page-end")return;
+      const raw=JSON.stringify(trainingValue(name));
+      if(typeof raw!=="string"||raw.length>1000000)return;
+      trainingReceipts.set(name,{owner:scope.playerId,epoch,at:info.at,raw});
+    }catch{} // evidence failure must not interfere with ordinary refresh
+  }
+  // Read-only lease, no requests or credential exposure. A restored
+  // identity without an own-account verification cannot issue a lease.
+  function trainingEvidenceLease(){
+    const scope=idleLogSession();
+    if(!scope?.isVerified())return null;
+    const isCurrent=()=>scope.isCurrent()&&scope.isVerified();
+    function read(kind,qualifier=null){
+      if(!isCurrent())throw Error("Training evidence account epoch changed");
+      const name=kind==="battleStats"?"battlestats":kind==="refill"?"refills":
+        kind==="inventory"?"inventory:"+qualifier:kind;
+      if(!trainingSelectionKeys.has(name))throw Error("Training evidence source not mapped");
+      if(kind==="inventory"&&!["Candy","Drug","Booster"].includes(qualifier)||
+        kind!=="inventory"&&kind!=="battleStats"&&qualifier!==null)throw Error("Invalid training evidence scope");
+      const receipt=trainingReceipts.get(name),info=sourceInfo(name),at=now();
+      if(!receipt||receipt.owner!==scope.playerId||receipt.epoch!==epoch||receipt.at!==info.at||
+        !Number.isSafeInteger(info.at)||info.at<=0||info.at>at||at-info.at>120000||
+        !info.present||info.cached||info.error!==null||info.failure!==null||
+        name==="bars"&&state.bridge&&Number(state.bridge.timestamp)>=info.at||
+        name.startsWith("inventory:")&&info.coverage!=="page-end"||
+        JSON.stringify(trainingValue(name))!==receipt.raw)throw Error("Fresh verified API receipt required");
+      const raw=JSON.parse(receipt.raw),integer=(v,min=0)=>Number.isSafeInteger(v)&&v>=min;
+      const number=v=>typeof v==="number"&&Number.isFinite(v)&&v>=0&&v<=1e24;
+      const finite=v=>typeof v==="number"&&Number.isFinite(v)&&v>=0&&v<=30*86400;
+      let data;
+      if(kind==="bars"){
+        const e=raw.bars?.energy,h=raw.bars?.happy;
+        if(!integer(e?.current)||!integer(e?.maximum,1)||!integer(h?.current)||!integer(h?.maximum,1))throw Error("Incomplete API bars");
+        data={energy:e.current,cap:e.maximum,happy:h.current,maxHappy:h.maximum};
+      }else if(kind==="cooldowns"){
+        const cd=raw.cooldowns,seconds=v=>v!==null&&typeof v==="object"?v.remaining??v.time_left:v;
+        const drug=seconds(cd?.drug),booster=seconds(cd?.booster);
+        if(!finite(drug)||!finite(booster))throw Error("Incomplete API cooldowns");
+        data={drug,booster};
+      }else if(kind==="battleStats"){
+        if(!["strength","defense","speed","dexterity"].includes(qualifier))throw Error("Invalid training stat");
+        const entry=raw.battlestats?.[qualifier],stat=entry!==null&&typeof entry==="object"?entry.value:entry;
+        if(!number(stat))throw Error("Incomplete API battle stat");
+        data={statKey:qualifier,stat};
+      }else if(kind==="refill"){
+        const a=raw.refills?.energy_refill_used,b=raw.refills?.energy?.used;
+        if(a!==undefined&&typeof a!=="boolean"||b!==undefined&&typeof b!=="boolean"||
+          a!==undefined&&b!==undefined&&a!==b||typeof (a??b)!=="boolean"||
+          Math.floor(info.at/86400000)!==Math.floor(at/86400000))throw Error("Incomplete or conflicting API refill status");
+        data={used:a??b};
+      }else if(kind==="money"){
+        const points=raw.money?.points;
+        if(!integer(points))throw Error("Incomplete API points");
+        data={points};
+      }else if(kind==="profile"){
+        const status=raw.profile?.status?.state;
+        if(typeof status!=="string"||!status.trim())throw Error("Incomplete API profile status");
+        data={status:status.toLowerCase()};
+      }else if(kind==="inventory"){
+        if(!Array.isArray(raw)||raw.length!==info.count||info.total!==undefined&&raw.length!==info.total)
+          throw Error("Incomplete API inventory category");
+        data={category:qualifier,rows:raw};
+      }else throw Error("Training evidence source not mapped");
+      if(!isCurrent())throw Error("Training evidence account epoch changed");
+      return {playerId:scope.playerId,at:info.at,origin:"API",cached:false,error:false,failure:false,coverage:"complete",data};
+    }
+    return Object.freeze({playerId:scope.playerId,isCurrent,read});
   }
   // Merge independent selections, not fields from different observation times.
   function mergeApiSnapshot(saved,local,owner,at){
@@ -348,7 +430,7 @@ const tornGuideApi=(()=>{
       !Number.isInteger(Number(ident.id))||!ident.name){
       return null;
     }
-    secret=record.key;remember=true;rememberLease=authLease(record);consentRevision++;epoch++;batchMode="unknown";foregroundBlockedUntil=0;
+    secret=record.key;remember=true;rememberLease=authLease(record);consentRevision++;epoch++;trainingReceipts.clear();batchMode="unknown";foregroundBlockedUntil=0;
     state.identity={id:Number(ident.id),name:String(ident.name),level:ident.level};
     state.data={};state.inventory={};state.errors={};state.inventoryErrors={};
     state.fetchedAt={};state.failedAt={};state.cachedSources={};state.sourceMeta={};state.updated=null;state.bridge=null;state.cached=false;
@@ -592,7 +674,7 @@ const tornGuideApi=(()=>{
     if(!profile||!Number.isInteger(profile.id)||!profile.name)throw Error("Torn returned an unexpected identity.");
     const oldId=state.identity?.id,oldKey=secret,oldLease=rememberLease,oldRemember=remember;
     const same=oldId===profile.id&&oldKey===key;
-    discardQueued();epoch++;consentRevision++;secret=key;remember=false;rememberLease=null;state.loading=false;batchMode="unknown";idleVerifiedEpoch=epoch;idleBlockedUntil=0;foregroundBlockedUntil=0;
+    discardQueued();epoch++;trainingReceipts.clear();consentRevision++;secret=key;remember=false;rememberLease=null;state.loading=false;batchMode="unknown";idleVerifiedEpoch=epoch;idleBlockedUntil=0;foregroundBlockedUntil=0;
     state.identity={id:profile.id,name:profile.name,level:profile.level};
     state.data={basic};state.inventory={};state.errors={};state.inventoryErrors={};
     state.fetchedAt={basic:now()};state.failedAt={};state.cachedSources={};state.sourceMeta={basic:{at:state.fetchedAt.basic,coverage:"fields"}};state.updated=now();
@@ -637,6 +719,7 @@ const tornGuideApi=(()=>{
         clean[name]={current,maximum};
     }
     if(Object.keys(clean).length!==4)return false;
+    trainingReceipts.delete("bars");
     state.data.bars={bars:clean};
     state.bridge={playerId:state.identity.id,timestamp:stamp,fields:Object.keys(clean)};
     announce();
@@ -1399,7 +1482,7 @@ const tornGuideApi=(()=>{
               if(present.includes(name)){
                 state.fetchedAt[name]=now();noteSourceSuccess(name,state.fetchedAt[name],value);delete state.failedAt[name];delete state.cachedSources[name];
                 state.data[name]={[responseField(name)]:value[responseField(name)]};
-                delete state.errors[name];succeeded++;
+                delete state.errors[name];noteTrainingReceipt(name);succeeded++;
               }else jobs.push({name,run:()=>request(endpoint(name),currentKey)});
             }
           }else{
@@ -1426,6 +1509,7 @@ const tornGuideApi=(()=>{
           }else{
             state.data[job.name]=value;delete state.errors[job.name];
           }
+          noteTrainingReceipt(job.name);
         }
       }
     }
@@ -1562,7 +1646,7 @@ const tornGuideApi=(()=>{
   function loadInventory(cat,force=false){return refresh({route:"inventory",force,category:cat});}
   async function disconnect(){
     const id=state.identity&&state.identity.id,key=secret,lease=rememberLease,wasRemember=remember;
-    epoch++;consentRevision++;idleAbort?.abort();secret=null;remember=false;rememberLease=null;foregroundBlockedUntil=0;stopTimer();discardQueued();
+    epoch++;trainingReceipts.clear();consentRevision++;idleAbort?.abort();secret=null;remember=false;rememberLease=null;foregroundBlockedUntil=0;stopTimer();discardQueued();
     const clearing=wasRemember?clearSaved(id,key,lease):Promise.resolve(true);clearGear();
     state.identity=null;state.data={};state.inventory={};state.errors={};
     state.inventoryErrors={};state.fetchedAt={};state.failedAt={};state.cachedSources={};state.sourceMeta={};
@@ -1570,7 +1654,7 @@ const tornGuideApi=(()=>{
     announce();
     return clearing;
   }
-  return {state,connect,refresh,loadPage,loadNavigation,loadInventory,rateLimitUntil,sourceInfo,acceptLocalSnapshot,gearUid,readGear,loadGear,checkGearDaily,readRwMarket,loadRwMarket,readPassiveRwMarket,acceptRwSnapshot,passiveRwReport,readCrimeProgress,loadCrimeProgress,refreshCrimeProgress,crimeVersion,
+  return {state,connect,refresh,loadPage,loadNavigation,loadInventory,rateLimitUntil,sourceInfo,trainingEvidenceLease,acceptLocalSnapshot,gearUid,readGear,loadGear,checkGearDaily,readRwMarket,loadRwMarket,readPassiveRwMarket,acceptRwSnapshot,passiveRwReport,readCrimeProgress,loadCrimeProgress,refreshCrimeProgress,crimeVersion,
     disconnect,restore,setRemember,isRemembering:()=>remember,
     isConnected:()=>Boolean(secret),statHistoryView,moneyHistoryView,stockPriceView,racingView,attackView,companyView,workHistory,workHistoryStatus,warSettlementRead,attemptBudget,fastWarEligible,factionPassiveEligible,factionAccess,checkFactionAccess,autoFactionAccess,validFactionDecision,verifyBackupOwner,refreshOnResume,idleLogSession,idleLogPage,idleEligible,cancelIdleLog:()=>idleAbort?.abort(),inventoryTypes,routeName,TTL,ROUTES};
 })();
