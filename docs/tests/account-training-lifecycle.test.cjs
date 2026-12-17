@@ -138,7 +138,110 @@ async function run(options={}){
  assert.equal(committed.status,"committed");assert.equal(committed.current,false);assert.equal(committed.index,1);
  alive=true;fake.afterCommit(null);const durable=fake.current;assert.equal((await invoke("confirm")).status,"stale");assert.deepEqual(fake.current,durable);
  assert.deepEqual((await db.readTrainingRetirement(id,yes,options)).record,durable);db.close();
- console.log("PASS reviewed training creation, exact manual prefix and estimates, stale/held/epoch, timing, retirement lineage and controlled transaction failures.");
+ await observedRun(options);
+ console.log("PASS reviewed training creation, manual and observed prefix, estimates, stale/held/epoch, timing, retirement lineage and controlled transaction failures.");
+}
+async function observedRun(options){
+ const initial=await fixture(options),s=copy(session);
+ // Keep both sample intervals within one UTC day even near midnight.
+ const midnight=Math.floor((started+40000)/86400000)*86400000;
+ s.started=started<midnight?started-45000:started;
+ s.timing.xanaxCD=25200;
+ let c={...initial,decision:{kind:"create",session:s}},guard=yes;
+ const prep=(mode,review=c)=>t.prepare(id,review,true,()=>c,guard,mode,options);
+ const active=(await prep("create")).after;
+ const sample=(at,patch={})=>({playerId:id,source:"API",statKey:"strength",sample:{at,barAt:at,cdAt:at+100,statAt:at+200,refillAt:at+300,energy:150,cap:150,happy:5000,maxHappy:5000,drug:0,booster:0,stat:1000,refillUsed:false,...patch}});
+ const b=sample(s.started+1000),a=sample(s.started+11000,{energy:400,drug:25200});
+ const evidence=(record,kind,e,estimatedCost=null)=>{
+  const v=JSON.parse(val(record,sess));
+  return {playerId:id,record,journalPending:false,decision:{kind,started:v.started,index:v.index,action:v.actions[v.index],sample:e,...(kind==="observe"?{estimatedCost}:{})}};
+ };
+ c=evidence(active,"observe",a,100);await assert.rejects(()=>prep("observe"),/baseline required/);
+ c=evidence(active,"baseline",{...b,playerId:"456"});await assert.rejects(()=>prep("baseline"),/owner-bound/);
+ c=evidence(active,"baseline",{...b,source:"cache"});await assert.rejects(()=>prep("baseline"),/owner-bound/);
+ c=evidence(active,"baseline",{...b,sample:{...b.sample,statAt:b.sample.statAt+6000}});await assert.rejects(()=>prep("baseline"),/coherent/);
+ c=evidence(active,"baseline",b);const armed=(await prep("baseline")).after,armedSession=JSON.parse(val(armed,sess));
+ assert.equal(armed.generation,3);assert.equal(armedSession.index,0);assert.deepEqual(armedSession.observationBaseline,b);
+ assert.equal(recovery.validSession(armedSession,Date.now(),"456"),false);
+ assert.equal(val(armed,spend),val(active,spend));
+ c=evidence(armed,"baseline",b);await assert.rejects(()=>prep("baseline"),/Existing observation baseline/);
+ for(const patch of [{energy:200},{drug:0},{stat:1001},{booster:1000},{refillUsed:true}]){
+  c=evidence(armed,"observe",{...a,sample:{...a.sample,...patch}},100);await assert.rejects(()=>prep("observe"),/does not uniquely support/);
+ }
+ c=evidence(armed,"observe",b,100);await assert.rejects(()=>prep("observe"),/does not uniquely support/);
+ c=evidence(armed,"observe",a,-1);await assert.rejects(()=>prep("observe"),/estimate/);
+ c=evidence(armed,"observe",a,100);const reviewed=copy(c),observed=(await prep("observe")).after,os=JSON.parse(val(observed,sess));
+ assert.equal(observed.generation,4);assert.equal(os.index,1);assert.deepEqual(os.completed,{0:null});assert.deepEqual(os.recovered,{0:true});
+ assert.deepEqual(os.observedConfirmations,{0:{baseline:b,after:a,estimatedCost:100}});assert.deepEqual(os.manualConfirmations,{});
+ assert.equal(os.lastConfirmed,a.sample.refillAt);assert.equal(os.confirmedSpend,100);assert.equal(os.observationBaseline,undefined);
+ assert.equal(os.drugUntil,a.sample.cdAt+a.sample.drug*1000);assert.deepEqual(os.actions,s.actions);
+ assert.equal(val(observed,"activity-spend"),val(active,"activity-spend"));assert.equal(val(observed,spend),val(active,spend));
+ assert.equal(recovery.validSession({...os,completed:{0:a.sample.at}}),false);
+ assert.equal(recovery.validSession({...os,recovered:{} }),false);
+ assert.equal(recovery.validSession({...os,manualConfirmations:{0:{at:a.sample.at,estimatedCost:100}}}),false);
+ assert.equal(recovery.validSession({...os,lastConfirmed:a.sample.at}),false);
+ const tampered=copy(os);tampered.observedConfirmations[0].after.sample.energy=151;assert.equal(recovery.validSession(tampered),false);
+ c=evidence(observed,"baseline",a);await assert.rejects(()=>prep("baseline"),/schedule/);
+ c=decision(observed,os.notBefore,0);const manual=(await prep("confirm")).after,ms=JSON.parse(val(manual,sess));
+ assert.deepEqual(ms.observedConfirmations,os.observedConfirmations);assert.deepEqual(ms.manualConfirmations,{1:{at:os.notBefore,estimatedCost:0}});
+ assert.deepEqual(ms.completed,{0:null,1:os.notBefore});assert.equal(ms.confirmedSpend,100);
+ const rc={playerId:id,record:manual,journalPending:false};
+ const retired=(await retire.prepare(id,rc,true,()=>rc,yes,options)).after;
+ assert.equal(rows(retired,spend).at(-1).cost,900);assert.deepEqual(JSON.parse(rows(retired,hist)[0].retirement.sessionRaw).observedConfirmations,os.observedConfirmations);
+ assert.equal(rows(retired,hist)[0].completed[0],null);
+ // Fixed quantity evidence must distinguish adjacent batches; no external
+ // happiness inference or ambiguous variable-candy quantity.
+ const candy={...xanax,type:"candy",quantity:2,after:{...boost,happy:5200}};
+ const before=sample(s.started+1000),after=sample(s.started+11000,{happy:5200,booster:3600});
+ assert.equal(recovery.observedMatch(candy,before,after,{...s.timing,candyCD:1800},10),true);
+ assert.equal(recovery.observedMatch(candy,before,after,{...s.timing,candyCD:100},10),false);
+ assert.equal(recovery.observedMatch({...candy,reason:"Manual Max Candy; quantity unverified"},before,after,{...s.timing,candyCD:1800},10),false);
+ assert.equal(recovery.observedMatch({...candy,type:"externalHappy"},before,after,s.timing,10),false);
+ // A manual confirmation cannot predate a persisted baseline.
+ c=decision(armed,b.sample.at,0);await assert.rejects(()=>prep("confirm"),/time/);
+ c=decision(armed,b.sample.refillAt+1,0);const manualFallback=(await prep("confirm")).after;
+ const fallback=JSON.parse(val(manualFallback,sess));
+ assert.equal(fallback.observationBaseline,undefined);
+ assert.deepEqual(fallback.manualConfirmations[0].baseline,b);
+ assert.equal(recovery.validSession(fallback,Date.now(),"456"),false);
+ assert.equal(recovery.validSession({...os,observedConfirmations:null}),false);
+ assert.equal(recovery.validSession({...os,recovered:null}),false);
+ const trainBaseline=sample(s.started+15000,{energy:400,drug:25200});
+ const trainAfter=sample(s.started+25000,{energy:390,drug:25190,stat:1010,happy:4995});
+ c=decision(active,s.started+100,100);const manualFirst=(await prep("confirm")).after;
+ c=evidence(manualFirst,"baseline",trainBaseline);const trainArmed=(await prep("baseline")).after;
+ c=evidence(trainArmed,"observe",trainAfter,0);const trainConfirmed=(await prep("observe")).after;
+ const mixed=JSON.parse(val(trainConfirmed,sess));
+ assert.deepEqual(mixed.completed,{0:s.started+100,1:null});
+ assert.deepEqual(mixed.manualConfirmations,{0:{at:s.started+100,estimatedCost:100}});
+ assert.deepEqual(mixed.observedConfirmations[1].baseline,trainBaseline);
+ assert.equal(mixed.confirmedSpend,100);
+ c=evidence(trainArmed,"observe",{...trainAfter,sample:{...trainAfter.sample,energy:395}},0);await assert.rejects(()=>prep("observe"),/does not uniquely support/);
+ const refillBefore=sample(s.started+1000,{energy:20});
+ const refillAfter=sample(s.started+11000,{energy:150,refillUsed:true});
+ c={...initial,decision:{kind:"create",session:{...s,drugRisk:false,actions:[refill,{...refill,at:1,end:1}]}}};
+ const refillActive=(await prep("create")).after;
+ c=evidence(refillActive,"baseline",refillBefore);const refillArmed=(await prep("baseline")).after;
+ c=evidence(refillArmed,"observe",refillAfter,null);const refillObserved=(await prep("observe")).after;
+ const rs=JSON.parse(val(refillObserved,sess));
+ assert.equal(rs.refillDay,Math.floor(refillAfter.sample.at/86400000));assert.equal(rs.completed[0],null);
+ c=decision(refillObserved,rs.notBefore,0);await assert.rejects(()=>prep("confirm"),/Refill already/);
+ const againBefore=sample(s.started+20000,{energy:20,refillUsed:false}),againAfter=sample(s.started+30000,{energy:150,refillUsed:true});
+ c=evidence(refillObserved,"baseline",againBefore);const againArmed=(await prep("baseline")).after;
+ c=evidence(againArmed,"observe",againAfter,0);await assert.rejects(()=>prep("observe"),/Refill already/);
+ const boundary=Math.floor(s.started/86400000)*86400000;
+ const dayBefore=sample(boundary-1000,{energy:20}),dayAfter=sample(boundary+1000,{energy:150,refillUsed:true});
+ assert.equal(recovery.observedMatch(refill,dayBefore,dayAfter,s.timing,10),false);
+ const longAfter=sample(s.started+190000,{energy:400,drug:25200});
+ assert.equal(recovery.observedMatch(xanax,b,longAfter,s.timing,10),false);
+ // Controlled atomic observation CAS; no synthetic browser claim.
+ const fake=fakeDatabase(armed),db=await g.open({indexedDB:fake.indexedDB});
+ c=reviewed;const invoke=()=>db.confirmObservedTrainingAction(id,copy(c),true,()=>c,guard,options);
+ fake.afterPut(()=>{c={...reviewed,journalPending:true}});await assert.rejects(()=>invoke(),/hold/);assert.deepEqual(fake.current,armed);
+ c=reviewed;fake.afterPut(null);fake.quota(true);await assert.rejects(()=>invoke(),/Quota/);assert.deepEqual(fake.current,armed);
+ fake.quota(false);assert.equal((await invoke()).status,"committed");const durable=fake.current;
+ assert.equal((await invoke()).status,"stale");assert.deepEqual(fake.current,durable);
+ assert.equal(JSON.parse(val(durable,sess)).completed[0],null);db.close();
 }
 module.exports=run;
 if(require.main===module)run().catch(e=>{console.error(e);process.exitCode=1;});

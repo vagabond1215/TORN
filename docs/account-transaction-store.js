@@ -283,8 +283,8 @@ const tornAccountTransactionStore=(()=>{
         });
       },true);
     }
-    // Only two explicit lifecycle decisions; no generic replacement,
-    // inferred action, watch mutation or caller-supplied after-state.
+    // Narrow lifecycle decisions, including a reviewed observation
+    // baseline and evidence pair; no generic replacement or after-state.
     async function trainingMutation(playerId,reviewed,approved,readContext,guard,options,mode){
       const id=owner(playerId);checkLive(guard);
       if(typeof tornTrainingLifecycle==="undefined")throw Error("Training lifecycle adapter unavailable");
@@ -301,10 +301,12 @@ const tornAccountTransactionStore=(()=>{
     }
     const createTraining=(id,review,approved,read,guard,options={})=>trainingMutation(id,review,approved,read,guard,options,"create");
     const confirmTrainingAction=(id,review,approved,read,guard,options={})=>trainingMutation(id,review,approved,read,guard,options,"confirm");
+    const armTrainingObservation=(id,review,approved,read,guard,options={})=>trainingMutation(id,review,approved,read,guard,options,"baseline");
+    const confirmObservedTrainingAction=(id,review,approved,read,guard,options={})=>trainingMutation(id,review,approved,read,guard,options,"observe");
     const appendManualSpend=(id,review,approved,read,guard)=>appendExpense(id,review,approved,read,guard,"activity-spend");
     const appendTrainingEstimate=(id,review,approved,read,guard)=>appendExpense(id,review,approved,read,guard,"training-spend-estimates");
     return Object.freeze({read,initialize,inspectCopy,editPreference,planRehab,completeRehab,mutateCalendar,mutateOperationalCalendar,
-      appendManualSpend,appendTrainingEstimate,readTrainingRetirement,createTraining,confirmTrainingAction,retireTraining,abortPending,close});
+      appendManualSpend,appendTrainingEstimate,readTrainingRetirement,createTraining,confirmTrainingAction,armTrainingObservation,confirmObservedTrainingAction,retireTraining,abortPending,close});
   }
   return Object.freeze({open,reviewLegacy,verify,verifyTrainingRecord,preparePreference,DB_NAME,VERSION});
 })();

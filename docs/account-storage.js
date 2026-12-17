@@ -84,7 +84,7 @@ const tornAccountStorage=(()=>{
   ];
   const fixed=new Map(definitions.map(d=>[d[0],d]));
   function descriptor(id,section){
-    if(section==="training-session-review")return {key:tornTrainingRecovery.reviewKey(id),valid:json(v=>tornTrainingRecovery.validSession(v))};
+    if(section==="training-session-review")return {key:tornTrainingRecovery.reviewKey(id),valid:json(v=>tornTrainingRecovery.validSession(v,Date.now(),id))};
     if(section==="training-cycle-history")return {key:prefix+"activity-training-history:"+id,valid:json(v=>tornTrainingRecovery.validHistory(v,Date.now(),id))};
     const d=fixed.get(section);if(d)return {key:d[1](id),valid:d[2]};
     const m=/^(task|quickstart|notes):([a-z0-9][a-z0-9-]{0,99})$/.exec(section);

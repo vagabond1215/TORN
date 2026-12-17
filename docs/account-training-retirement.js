@@ -26,7 +26,9 @@ const tornTrainingRetirement=(()=>{
       if(a.type!=="refill")return false;
       const at=session.completed[i];
       // For recovered confirmations with unknown time, do not invent a day.
-      const lo=at===null?day(session.started):day(at),hi=at===null?day(end):day(at);
+      const observation=session.observedConfirmations?.[i];
+      const lo=observation?day(tornTrainingRecovery.observationLow(observation.baseline)):at===null?day(session.started):day(at),
+        hi=observation?day(tornTrainingRecovery.observationHigh(observation.after)):at===null?day(end):day(at);
       // A whole-cycle row has no action attribution; fail closed on a
       // potentially same-day refill, even if its interval does not overlap.
       return row.action==="refill"?day(row.at)>=lo&&day(row.at)<=hi:!row.action&&first<=hi&&lo<=last;

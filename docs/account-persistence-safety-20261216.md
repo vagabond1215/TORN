@@ -104,3 +104,8 @@ See [atomic training-session retirement](training-retirement-transaction-2026121
 ### Reviewed transactional training creation and manual progression · 16 December 2026
 
 See [training lifecycle transaction](training-lifecycle-transaction-20261216.md) for the new dormant create/confirm authority, exact prefix and estimate evidence, cooldown/refill restrictions, retirement integration, 563 adapted assertions across nine fixtures and the unexecuted native lifecycle probe. This supersedes the earlier statement that no isolated creation route exists, not the production activation gates. Next: reviewed observed progression, attribution and replan; no production changes or independent PR updates.
+
+
+### Reviewed observed progression · 16 December 2026
+
+See [transactional observed training progression](training-observed-transaction-20261216.md) for the persisted baseline, paired evidence and mixed prefix authority, unknown event time, receipt attribution and 635 adapted assertions across nine fixtures. The native observed mode is unexecuted. Legacy recovered checkpoint/replan remains pending; all activation and independent PR gates remain HOLD.

@@ -1,7 +1,7 @@
 "use strict";
-/* Dormant reviewed session creation and exact manual confirmation.
- * This records a human's attestation, not verified in-game execution.
- * No API, localStorage, observed action or gameplay authority. */
+/* Dormant reviewed creation, manual and observed progression.
+ * Attestation and matching observations are not proof of game execution.
+ * No API, localStorage or gameplay authority. */
 const tornTrainingLifecycle=(()=>{
   const section="training-session-review",history="training-cycle-history",spend="training-spend-estimates";
   const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b),copy=x=>JSON.parse(JSON.stringify(x));
@@ -31,7 +31,7 @@ const tornTrainingLifecycle=(()=>{
     if(!exact(d,["kind","session"])||d.kind!=="create")throw Error("Exact creation decision required");
     const s=d.session;
     if(!tornTrainingRecovery.validSession(s,now)||!fresh(s.started,now)||s.index!==0||s.confirmedSpend!==0||s.notBefore!==0||
-       ["recovered","lastConfirmed","drugUntil","boosterUntil","refillDay","statCheckpoint","manualConfirmations"].some(k=>Object.hasOwn(s,k))||
+       ["recovered","lastConfirmed","drugUntil","boosterUntil","refillDay","statCheckpoint","manualConfirmations","observedConfirmations","observationBaseline"].some(k=>Object.hasOwn(s,k))||
        (s.watch&&(s.watch.sample!==null||Object.hasOwn(s.watch,"issue"))))throw Error("Fresh unstarted training plan required");
     if(s.deadline!=null&&s.deadline<=now)throw Error("Reviewed training deadline expired");
     availableStart(s,historyRows,receipts);
@@ -51,9 +51,17 @@ const tornTrainingLifecycle=(()=>{
   }
   function checkRefill(s,at,historyRows,receipts){
     const today=day(at);
-    if(s.refillDay===today||s.actions.slice(0,s.index).some((a,i)=>a.type==="refill"&&day(s.completed[i])===today))throw Error("Refill already confirmed for UTC day");
-    if(historyRows.some(e=>e.confirmed.some((a,i)=>a.type==="refill"&&(e.completed[i]===null?
-      day(e.started)<=today&&today<=day(e.ended):day(e.completed[i])===today)))||
+    if(s.refillDay===today||s.actions.slice(0,s.index).some((a,i)=>a.type==="refill"&&
+      (s.completed[i]===null?day(tornTrainingRecovery.observationHigh(s.observedConfirmations[i].after)):day(s.completed[i]))===today))throw Error("Refill already confirmed for UTC day");
+    if(historyRows.some(e=>{
+      const evidence=e.retirement?JSON.parse(e.retirement.sessionRaw).observedConfirmations:{};
+      return e.confirmed.some((a,i)=>{
+        if(a.type!=="refill")return false;
+        const o=evidence?.[i];
+        if(o)return day(tornTrainingRecovery.observationHigh(o.after))===today;
+        return e.completed[i]===null?day(e.started)<=today&&today<=day(e.ended):day(e.completed[i])===today;
+      });
+    })||
        receipts.some(e=>e.action==="refill"?day(e.at)===today:!e.action&&day(e.started)<=today&&today<=day(e.at)))
       throw Error("Prior refill attribution requires review");
   }
@@ -62,6 +70,7 @@ const tornTrainingLifecycle=(()=>{
     if(!exact(d,["kind","started","index","action","at","estimatedCost"])||d.kind!=="confirm"||
        d.started!==s.started||d.index!==s.index||s.index>=s.actions.length||!same(d.action,s.actions[s.index]))throw Error("Exact next training action required");
     if(!fresh(d.at,now)||d.at<s.started||d.at<=(s.lastConfirmed??s.started-1)||d.at<s.notBefore||
+       s.observationBaseline&&d.at<=tornTrainingRecovery.observationHigh(s.observationBaseline)||
        (s.deadline!=null&&d.at>=s.deadline))throw Error("Confirmation time conflicts with reviewed training schedule");
     if(d.estimatedCost!==null&&(!Number.isSafeInteger(d.estimatedCost)||d.estimatedCost<0)||
        d.action.type==="train"&&d.estimatedCost!==null&&d.estimatedCost!==0)throw Error("Invalid manual expenditure estimate");
@@ -74,10 +83,10 @@ const tornTrainingLifecycle=(()=>{
     if(["candy","dvd"].includes(step.type)&&at+(timing.boosterCap*1000)<(s.boosterUntil??0))throw Error("Booster cooldown requires review");
     if(step.type==="refill")checkRefill(s,at,historyRows,receipts);
     const out={...s,index:s.index+1,completed:{...s.completed,[s.index]:at},
-      manualConfirmations:{...s.manualConfirmations,[s.index]:{at,estimatedCost:d.estimatedCost}},lastConfirmed:at,confirmedSpend:total};
+      manualConfirmations:{...s.manualConfirmations,[s.index]:{at,estimatedCost:d.estimatedCost,...(s.observationBaseline?{baseline:s.observationBaseline}:{})}},lastConfirmed:at,confirmedSpend:total};
     // Keep the reviewed plan, its action quantities and all prior evidence
     // unchanged. No watcher or stale stat checkpoint is carried forward.
-    delete out.watch;delete out.statCheckpoint;
+    delete out.watch;delete out.statCheckpoint;delete out.observationBaseline;
     if(step.type==="xanax"||step.type==="ecstasy")out.drugUntil=Math.ceil(at+(step.type==="xanax"?timing.xanaxCD:timing.ecstasyCD)*1000);
     if(step.type==="candy"||step.type==="dvd"){
       const unit=step.type==="candy"?timing.candyCD:timing.dvdCD;
@@ -90,9 +99,57 @@ const tornTrainingLifecycle=(()=>{
     if(next?.midnightRefill)out.notBefore=Math.max(out.notBefore,(day(at)+1)*86400000);
     return out;
   }
+  const low=tornTrainingRecovery.observationLow,high=tornTrainingRecovery.observationHigh;
+  function sample(e,s,id,now){
+    if(!tornTrainingRecovery.observation(e,id,s.statKey,now)||now-low(e)>120000)throw Error("Fresh coherent owner-bound API observations required");
+  }
+  function exactStep(d,s,keys,kind){
+    if(!Object.hasOwn(s,"manualConfirmations")||!exact(d,keys)||d.kind!==kind||
+      d.started!==s.started||d.index!==s.index||s.index>=s.actions.length||!same(d.action,s.actions[s.index]))throw Error("Exact next training action required");
+  }
+  function baseline(d,s,id,now){
+    exactStep(d,s,["kind","started","index","action","sample"],"baseline");
+    sample(d.sample,s,id,now);
+    if(s.observationBaseline)throw Error("Existing observation baseline requires manual review");
+    if(low(d.sample)<=Math.max(s.started-1,s.lastConfirmed??0)||low(d.sample)<s.notBefore||
+      s.deadline!=null&&high(d.sample)>=s.deadline)throw Error("Observation baseline conflicts with reviewed schedule");
+    // Do not arm an unsupported or clearly ambiguous action.
+    const step=s.actions[s.index],timing=s.timing;
+    if(step.type==="externalHappy"||step.reason==="Manual Max Candy; quantity unverified"||
+       ["xanax","ecstasy","refill"].includes(step.type)&&step.quantity!==1||
+       (step.type==="candy"?timing.candyCD:step.type==="dvd"?timing.dvdCD:Infinity)<=120)
+      throw Error("Action requires manual review");
+    return {...s,observationBaseline:d.sample};
+  }
+  function observe(d,s,id,historyRows,receipts,now){
+    exactStep(d,s,["kind","started","index","action","sample","estimatedCost"],"observe");
+    const b=s.observationBaseline,a=d.sample,step=s.actions[s.index],next=s.actions[s.index+1];
+    if(!b)throw Error("Persisted observation baseline required");
+    sample(a,s,id,now);
+    if(!tornTrainingRecovery.observedMatch(step,b,a,s.timing,s.gym.energy))throw Error("Observation does not uniquely support the reviewed action; preserve baseline");
+    if(s.deadline!=null&&high(a)>=s.deadline)throw Error("Observation crosses reviewed deadline");
+    if(d.estimatedCost!==null&&(!Number.isSafeInteger(d.estimatedCost)||d.estimatedCost<0)||
+      step.type==="train"&&d.estimatedCost!==null&&d.estimatedCost!==0)throw Error("Invalid observed expenditure estimate");
+    const total=s.confirmedSpend+(d.estimatedCost??0);
+    if(!Number.isSafeInteger(total))throw Error("Confirmed estimate overflow");
+    availableStart(s,historyRows,receipts);
+    if(total>0&&receipts.length>=2000)throw Error("Training estimate ledger full");
+    if(step.type==="refill")checkRefill(s,high(a),historyRows,receipts);
+    // No exact in-game completion timestamp: the event is only bounded
+    // by the two coherent observations. lastConfirmed is a high-water
+    // evidence timestamp, not the event timestamp.
+    const i=s.index,at=high(a),out={...s,index:i+1,completed:{...s.completed,[i]:null},
+      recovered:{...s.recovered,[i]:true},observedConfirmations:{...s.observedConfirmations,[i]:{baseline:b,after:a,estimatedCost:d.estimatedCost}},
+      confirmedSpend:total,lastConfirmed:at,drugUntil:Math.ceil(a.sample.cdAt+a.sample.drug*1000),boosterUntil:Math.ceil(a.sample.cdAt+a.sample.booster*1000)};
+    delete out.observationBaseline;delete out.watch;delete out.statCheckpoint;
+    if(step.type==="refill")out.refillDay=day(at);
+    out.notBefore=next?Math.ceil(at+Math.max(0,next.at-step.at)*1000):0;
+    if(next?.midnightRefill)out.notBefore=Math.max(out.notBefore,(day(at)+1)*86400000);
+    return out;
+  }
   async function prepare(playerId,reviewed,approved,read,guard,mode,options={}){
     const id=tornAccountStorage.owner(playerId);
-    if(approved!==true||typeof read!=="function"||!["create","confirm"].includes(mode))throw Error("Explicit training review required");
+    if(approved!==true||typeof read!=="function"||!["create","confirm","baseline","observe"].includes(mode))throw Error("Explicit training review required");
     const c=context(id,read,guard);
     if(!same(c,reviewed))throw Error("Training context changed; review again");
     const before=c.record,b=before.bundle;
@@ -107,8 +164,9 @@ const tornTrainingLifecycle=(()=>{
       s=JSON.parse(value(b,section));
     }
     const {historyRows,receipts}=ledgerRows(b,prior),now=Date.now();
-    const session=mode==="create"?create(c.decision,historyRows,receipts,now):confirm(c.decision,s,historyRows,receipts,now);
-    if(!tornTrainingRecovery.validSession(session,now))throw Error("Invalid resulting training session");
+    const session=mode==="create"?create(c.decision,historyRows,receipts,now):mode==="confirm"?confirm(c.decision,s,historyRows,receipts,now):
+      mode==="baseline"?baseline(c.decision,s,id,now):observe(c.decision,s,id,historyRows,receipts,now);
+    if(!tornTrainingRecovery.validSession(session,now,id))throw Error("Invalid resulting training session");
     const records=b.records.filter(r=>r.section!==section);
     records.push({section,value:JSON.stringify(session)});
     records.sort((a,b)=>a.section.localeCompare(b.section));
@@ -123,7 +181,8 @@ const tornTrainingLifecycle=(()=>{
     const assertCurrent=()=>{
       if(!same(context(id,read,guard),c))throw Error("Training context changed; review again");
       const now=Date.now(),stamp=mode==="create"?c.decision.session.started:c.decision.at;
-      if(!fresh(stamp,now)||(mode==="create"&&session.deadline!=null&&session.deadline<=now))throw Error("Training review expired");
+      if(mode==="baseline"||mode==="observe")sample(c.decision.sample,session,id,now);
+      else if(!fresh(stamp,now)||(mode==="create"&&session.deadline!=null&&session.deadline<=now))throw Error("Training review expired");
     };
     assertCurrent();
     return {before,after,assertCurrent,started:session.started,index:session.index};
