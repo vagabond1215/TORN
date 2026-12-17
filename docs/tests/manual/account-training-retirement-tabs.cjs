@@ -174,7 +174,7 @@ async function completedEpoch(context,origin){
   await assert.rejects(()=>a.evaluate(review=>fixture.retire({review}),review),/epoch/);
  }finally{await Promise.all([a.close(),b.close()]);}
 }
-async function lifecycle(context,origin,observedMode=false,replanMode=false,checkpointMode=false,schedulerMode=false){
+async function lifecycle(context,origin,observedMode=false,replanMode=false,checkpointMode=false,schedulerMode=false,resourceMode=false){
  const name="torn-lifecycle-fixture:"+randomUUID(),id="999999913",a=await page(context,origin,name,id),b=await page(context,origin,name,id);
  try{
   assert.equal((await a.evaluate(()=>fixture.seedIdle())).status,"committed");
@@ -185,6 +185,7 @@ async function lifecycle(context,origin,observedMode=false,replanMode=false,chec
    {type:"train",at:10,end:10,quantity:1,energy:10,before:boost,after:{...boost,energy:390,stat:1010},reason:null}];
   if(checkpointMode||schedulerMode)actions.push({...actions[1],at:20,end:20,before:actions[1].after,after:{...actions[1].after,energy:380,stat:1020}});
   const session={version:1,label:"Maximum Energy",source:"optimal-budget",stat:"Strength",statKey:"strength",budget:900,excludeOwned:true,confirmedSpend:0,periods:[1,7,28].map(days=>({days,gain:null,value:null,energy:null,costs:null})),drugRisk:true,started,index:0,actions,cycleSpend:900,notBefore:0,completed:{},timing:{xanaxCD:1000,ecstasyCD:1000,boosterCap:86400,candyCD:100,dvdCD:100},gym:{name:"Gym",energy:10},maxEnergy:150};
+  if(resourceMode)session.timing.candyCD=1800;
   const create={kind:"create",session};
   const first=await a.evaluate(()=>fixture.review());
   for(const interrupt of ["hold","epoch","close"]){
@@ -224,6 +225,14 @@ async function lifecycle(context,origin,observedMode=false,replanMode=false,chec
    const policy=at=>({playerId:id,source:"API",sources:Object.fromEntries(["profile","travel","races","factionWars","gym","education","icons"].map(k=>[k,at])),homeReady:true,racingIdle:true,war:null,reservations:[]});
    const reservation={id:"race-reservation",kind:"racing",start:Date.now()+600000,end:Date.now()+660000};
    const decision={kind:"schedule",started,index:1,at:started+15000,reason:"Reviewed scheduler and gym plan",attestedNoAdditionalActions:true,remaining:actions.slice(1),cycleSpend:900,sample:sample(started+14000),policy:{...policy(started+14000),reservations:[reservation]}};
+   if(resourceMode){
+    const before=actions[1].before,after={...before,happy:5025,booster:1800};
+    const candy={type:"candy",at:10,end:10,quantity:1,energy:null,before,after,reason:null};
+    const gym={...actions[2],before:after,after:{...after,energy:390,stat:1010}};
+    decision.remaining=[candy,gym];
+    const at=started+14000;
+    decision.resources={playerId:id,source:"API",kind:"candy",sources:{inventory:at,itemCatalog:at,perks:at},item:{id:1234,name:"Lollipop",category:"Candy",owned:5,happyGain:25},points:null,drugAllowed:null,reserveXanax:null,boosterCap:86400,unitSeconds:1800};
+   }
    for(const interrupt of ["hold","epoch","close"]){
     const review=await a.evaluate(()=>fixture.review());
     await assert.rejects(()=>a.evaluate(args=>fixture.lifecycle(args),{review,decision,interrupt}),/hold|epoch|closed|abort/i);
@@ -235,15 +244,22 @@ async function lifecycle(context,origin,observedMode=false,replanMode=false,chec
    assert.equal(ss.deadline,reservation.start);assert.equal(ss.index,1);
    assert.deepEqual(ss.planChanges[0].scheduler.policy,decision.policy);
    await b.evaluate(()=>fixture.reopen());assert.deepEqual((await b.evaluate(()=>fixture.read())).record,scheduled);
-   const progressed=await race({kind:"confirm",started,index:1,action:actions[1],at:started+16000,estimatedCost:null});
+   if(resourceMode){
+    assert.deepEqual(ss.planChanges[0].scheduler.resources,decision.resources);
+    const review=await a.evaluate(()=>fixture.review());
+    await assert.rejects(()=>a.evaluate(args=>fixture.lifecycle(args),{review,decision:{kind:"confirm",started,index:1,action:decision.remaining[0],at:started+16000,estimatedCost:100}}),/cost must remain unknown/);
+   }
+   const progressed=await race({kind:"confirm",started,index:1,action:decision.remaining[0],at:started+16000,estimatedCost:null});
    expectedManual[1]={at:started+16000,estimatedCost:null};
    const review=await a.evaluate(()=>fixture.review());
    await assert.rejects(()=>a.evaluate(args=>fixture.lifecycle(args),{review,decision:{kind:"confirm",started,index:2,action:actions[2],at:started+30000,estimatedCost:null}}),/Fresh scheduler review/);
-   const decision2={...decision,index:2,at:started+31000,remaining:[actions[2]],sample:sample(started+30000,{energy:390,stat:1010}),policy:policy(started+30000)};
+   const {resources:ignored,...gymDecision}=decision;
+   const next=decision.remaining[1];
+   const decision2={...gymDecision,index:2,at:started+31000,remaining:[next],sample:sample(started+30000,resourceMode?{...next.before}:{energy:390,stat:1010}),policy:policy(started+30000)};
    const revised=await race(decision2),revisedSession=JSON.parse(val(revised,"training-session-review"));
    assert.equal(revisedSession.deadline,reservation.start);assert.deepEqual(revisedSession.planChanges[0],ss.planChanges[0]);
    expectedChanges=revisedSession.planChanges;
-   complete=await race({kind:"confirm",started,index:2,action:actions[2],at:started+32000,estimatedCost:null});
+   complete=await race({kind:"confirm",started,index:2,action:next,at:started+32000,estimatedCost:null});
    expectedManual[2]={at:started+32000,estimatedCost:null};
   }else if(checkpointMode){
    const sample=(at,patch={})=>({playerId:id,source:"API",statKey:"strength",sample:{at,barAt:at,cdAt:at+100,statAt:at+200,refillAt:at+300,energy:400,cap:150,happy:5000,maxHappy:5000,drug:988,booster:0,stat:1000,refillUsed:false,...patch}});
@@ -381,7 +397,7 @@ async function heldRecoveryScenario(context,origin,changed=false){
  }finally{await Promise.all([a.close(),b.close()]);}
 }
 async function main(){
- const arg=process.argv[2]??"10",quota=arg==="--quota",observedMode=arg==="--observed",replanMode=arg==="--replan",checkpointMode=arg==="--checkpoint",changedHeldMode=arg==="--changed-held",heldMode=arg==="--held-recovery"||changedHeldMode,schedulerMode=arg==="--scheduler",lifecycleMode=arg==="--lifecycle"||observedMode||replanMode||checkpointMode||heldMode||schedulerMode,trials=quota?1:lifecycleMode?Number(process.argv[3]??"10"):Number(arg);
+ const arg=process.argv[2]??"10",quota=arg==="--quota",observedMode=arg==="--observed",replanMode=arg==="--replan",checkpointMode=arg==="--checkpoint",changedHeldMode=arg==="--changed-held",heldMode=arg==="--held-recovery"||changedHeldMode,resourceMode=arg==="--resources",schedulerMode=arg==="--scheduler"||resourceMode,lifecycleMode=arg==="--lifecycle"||observedMode||replanMode||checkpointMode||heldMode||schedulerMode,trials=quota?1:lifecycleMode?Number(process.argv[3]??"10"):Number(arg);
  assert.ok(Number.isInteger(trials)&&trials>=1&&trials<=100);
  let browser;
  try{
@@ -390,7 +406,7 @@ async function main(){
   browser=await chromium.launch({channel:"chrome",ignoreDefaultArgs:["--no-sandbox"]});
   for(let i=0;i<trials;i++){
    const context=await browser.newContext();
-   try{if(heldMode)await heldRecoveryScenario(context,origin,changedHeldMode);else if(lifecycleMode)await lifecycle(context,origin,observedMode,replanMode,checkpointMode,schedulerMode);else{await scenario(context,origin,false,quota);if(!quota)await scenario(context,origin,true);await completedEpoch(context,origin);}}
+   try{if(heldMode)await heldRecoveryScenario(context,origin,changedHeldMode);else if(lifecycleMode)await lifecycle(context,origin,observedMode,replanMode,checkpointMode,schedulerMode,resourceMode);else{await scenario(context,origin,false,quota);if(!quota)await scenario(context,origin,true);await completedEpoch(context,origin);}}
    finally{await context.close();}
    console.log("PASS "+(lifecycleMode?"lifecycle":"retirement")+" trial "+(i+1));
   }

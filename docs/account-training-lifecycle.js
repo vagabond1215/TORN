@@ -184,14 +184,15 @@ const tornTrainingLifecycle=(()=>{
     return out;
   }
   function scheduleReview(d,s,id,b,prior,historyRows,receipts,now){
-    if(!exact(d,["kind","started","index","at","reason","attestedNoAdditionalActions","remaining","cycleSpend","sample","policy"])||
+    if(!exact(d,["kind","started","index","at","reason","attestedNoAdditionalActions","remaining","cycleSpend","sample","policy",...(Object.hasOwn(d,"resources")?["resources"]:[])])||
       d.kind!=="schedule"||s.observationBaseline||!Object.hasOwn(s,"manualConfirmations"))
       throw Error("Exact fresh scheduler review required; resolve existing baseline first");
     for(const section of ["calendar-events","war-settings","manual-war"])
       if(b.markers.includes(section)||prior.entries.some(e=>e.section===section&&e.digest===null))
         throw Error("Deleted scheduler evidence requires review");
     const scheduler={sample:d.sample,policy:d.policy,calendarRaw:value(b,"calendar-events")??null,
-      warSettingsRaw:value(b,"war-settings")??null,manualWarRaw:value(b,"manual-war")??null};
+      warSettingsRaw:value(b,"war-settings")??null,manualWarRaw:value(b,"manual-war")??null,
+      ...(Object.hasOwn(d,"resources")?{resources:d.resources,savedBounds:{drugUntil:s.drugUntil??0,boosterUntil:s.boosterUntil??0}}:{})};
     sample(d.sample,s,id,now);
     if(!fresh(d.at,now)||low(d.sample)<=Math.max(s.lastConfirmed??s.started-1,tornTrainingRecovery.reviewWatermark(s)))
       throw Error("Scheduler review time conflicts with retained evidence");
@@ -200,7 +201,8 @@ const tornTrainingLifecycle=(()=>{
     const notBefore=Math.max(s.notBefore,d.at+1,Math.ceil(s.started+d.remaining?.[0]?.at*1000));
     if(now>tornTrainingRecovery.schedulerExpiry(scheduler))throw Error("Fresh scheduler review expired");
     tornTrainingRecovery.schedulerPlan(scheduler,s,d.at,id,now,d.remaining,notBefore,deadline,s.deadline??null);
-    const {sample:ignored,policy,kind,...rest}=d;
+    if(d.remaining[0].type==="refill")checkRefill(s,d.at,historyRows,receipts);
+    const {sample:ignored,policy,resources,kind,...rest}=d;
     return replan({...rest,kind:"replan",deadline},s,historyRows,receipts,now,scheduler);
   }
   // Review a bounded historical gym-only prefix against the durable
@@ -300,12 +302,14 @@ const tornTrainingLifecycle=(()=>{
     if(bound&&mode!=="schedule"&&mode!=="resumeSchedule"){
       if(mode!=="confirm")throw Error("Scheduler-bound session requires fresh reviewed gym plan or retirement");
       tornTrainingRecovery.scheduledConfirmation(s,c.decision.at,now);
+      tornTrainingRecovery.scheduledPaidConfirmation(s,c.decision.at,now,c.decision.estimatedCost);
     }
-    const session=mode==="create"?create(c.decision,historyRows,receipts,now):mode==="confirm"?confirm(c.decision,s,historyRows,receipts,now):
+    let session=mode==="create"?create(c.decision,historyRows,receipts,now):mode==="confirm"?confirm(c.decision,s,historyRows,receipts,now):
       mode==="baseline"?baseline(c.decision,s,id,now):mode==="observe"?observe(c.decision,s,id,historyRows,receipts,now):mode==="replan"?replan(c.decision,s,historyRows,receipts,now):mode==="recover"?recover(c.decision,s,id,historyRows,receipts,now):
       mode==="resume"?resume(c.decision,s,id,before.trainingState.stageRaw,historyRows,receipts,now):
       mode==="resumeSchedule"?resumeScheduled(c.decision,s,id,before.trainingState.stageRaw,b,prior,historyRows,receipts,now):
       scheduleReview(c.decision,s,id,b,prior,historyRows,receipts,now);
+    if(bound&&mode==="confirm")session={...session,...tornTrainingRecovery.paidBounds(s,c.decision.action.type,c.decision.at,s.planChanges.at(-1).scheduler)};
     if(!tornTrainingRecovery.validSession(session,now,id))throw Error("Invalid resulting training session");
     const records=b.records.filter(r=>r.section!==section);
     records.push({section,value:JSON.stringify(session)});
@@ -321,7 +325,10 @@ const tornTrainingLifecycle=(()=>{
     const assertCurrent=()=>{
       if(!same(context(id,read,guard),c))throw Error("Training context changed; review again");
       const now=Date.now(),stamp=mode==="create"?c.decision.session.started:c.decision.at;
-      if(bound&&mode==="confirm")tornTrainingRecovery.scheduledConfirmation(s,c.decision.at,now);
+      if(bound&&mode==="confirm"){
+        tornTrainingRecovery.scheduledConfirmation(s,c.decision.at,now);
+        tornTrainingRecovery.scheduledPaidConfirmation(s,c.decision.at,now,c.decision.estimatedCost);
+      }
       if(mode==="schedule"||mode==="resumeSchedule"){
         const cplan=session.planChanges.at(-1);
         if(now>tornTrainingRecovery.schedulerExpiry(cplan.scheduler)||session.deadline!=null&&session.deadline<=now)

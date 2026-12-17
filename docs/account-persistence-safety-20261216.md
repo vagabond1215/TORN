@@ -134,3 +134,8 @@ See [reviewed scheduler/deadline reconciliation](training-scheduler-transaction-
 ### Reviewed changed-state held reconciliation · 16 December 2026
 
 See [reviewed changed-state held reconciliation](training-changed-held-transaction-20261216.md) for the dormant single atomic held release and fresh gym-only scheduler replan, exact stage and prior evidence preservation, unchanged deadline/reserve restrictions, 961 adapted assertions and unexecuted native changed-held probe. Mixed/paid scheduler eligibility, uncertain historical attribution, changed capacity/refill and moved/expired deadline policy remain pending. All production activation and independent PR gates remain HOLD.
+
+
+### Reviewed resource-backed scheduler · 16 December 2026
+
+See [reviewed resource-backed scheduler](training-resource-scheduler-transaction-20261216.md) for the dormant owned-resource single-action head plus projected gym tail, exact source and cooldown evidence, conservative war/refill restrictions, one-use review, unknown expenditure, 1,124 adapted assertions and unexecuted native resources mode. Historical consumable/ambiguous attribution, paid held-origin reviews, future purchases and full mixed scheduling remain pending. All production activation and independent PR gates remain HOLD.

@@ -171,12 +171,12 @@ const tornTrainingRecovery=(()=>{
   // sources and establish complete blocking reservations; these typed
   // envelopes alone cannot establish API authenticity or completeness.
   const schedulerSources=["profile","travel","races","factionWars","gym","education","icons"];
-  const schedulerExpiry=e=>Math.min(Math.min(low(e.sample),...schedulerSources.map(k=>e.policy.sources[k]))+120000,
+  const schedulerExpiry=e=>Math.min(Math.min(low(e.sample),...schedulerSources.map(k=>e.policy.sources[k]),...Object.values(e.resources?.sources??{}))+120000,
     (Math.floor(low(e.sample)/86400000)+1)*86400000-1);
   const schedulerBound=s=>(s.planChanges??[]).some(c=>own(c,"scheduler"));
   const latestScheduler=s=>s.planChanges?.at(-1);
   function schedulerLimit(e,s,at,id,now){
-    if(!shape(e,["sample","policy","calendarRaw","warSettingsRaw","manualWarRaw"])||
+    if(!shape(e,["sample","policy","calendarRaw","warSettingsRaw","manualWarRaw","resources","savedBounds"],["sample","policy","calendarRaw","warSettingsRaw","manualWarRaw"])||
        !observation(e.sample,id,s.statKey,now)||high(e.sample)>at||at-low(e.sample)>120000)
       throw Error("Fresh scheduler observation required");
     const p=e.policy;
@@ -222,18 +222,108 @@ const tornTrainingRecovery=(()=>{
     if(bounds.some(v=>v<=at))throw Error("Current activity blocks training");
     return bounds.length?Math.min(...bounds):null;
   }
+  // One owned consumable/refill at the head, followed only by projected
+  // gym rows. No purchases, future inventory, or authorization of tail.
+  const paidKinds=["xanax","ecstasy","candy","dvd","refill"];
+  const drugKind=k=>k==="xanax"||k==="ecstasy";
+  const boosterKind=k=>k==="candy"||k==="dvd";
+  const clearance=(s,k,e)=>k==="xanax"?Math.max(28800,s.timing.xanaxCD,
+    e&&schedulerWars(e,low(e.sample)).length?(420+JSON.parse(e.warSettingsRaw??'{"adjustment":60}').adjustment)*60:0):
+    Math.max(14400,s.timing.ecstasyCD);
+  // Fixed, known candy tiers only; boosted effects and ambiguous batches
+  // need a separate normalized catalog/perk review.
+  const candyTiers={"25":["Bag of Bon Bons","Bag of Chocolate Kisses","Box of Bon Bons","Box of Extra Strong Mints","Box of Sweet Hearts","Lollipop","Box of Chocolate Bars"],"35":["Big Box of Chocolate Bars"],"50":["Bag of Candy Kisses","Chocolate Egg"],"75":["Bag of Bloody Eyeballs","Bag of Tootsie Rolls"],"100":["Bag of Chocolate Truffles","Bag of Reindeer Droppings"],"150":["Bag of Humbugs","Bag of Sherbet","Jawbreaker","Pixie Sticks"],"250":["Birthday Cupcake"]};
+  const boosterUnit=(s,k)=>k==="candy"?Math.max(1800,s.timing.candyCD):Math.max(21600,s.timing.dvdCD);
+  function schedulerWars(e,at){
+    const calendar=JSON.parse(e.calendarRaw??"[]"),wars=calendar.filter(v=>v.kind==="war"&&v.end>at);
+    if(e.policy.war&&(e.policy.war.end===null||e.policy.war.end>at))wars.push(e.policy.war);
+    const start=Number(e.manualWarRaw??0);
+    if(start>0&&!calendar.some(v=>v.kind==="war"&&v.start===start&&v.end<=at))wars.push({start,end:null});
+    return wars;
+  }
+  function paidPlan(e,s,at,id,remaining,notBefore,deadline){
+    const a=remaining[0],k=a.type,v=e.sample.sample,r=e.resources,b=e.savedBounds;
+    if(!paidKinds.includes(k)||remaining.slice(1).some(x=>x.type!=="train")||
+      a.quantity!==1||a.reason==="Manual Max Candy; quantity unverified"||a.midnightRefill||
+      s.heldRecovery&&s.heldRecovery.at<=at)
+      throw Error("Single reviewed consumable head required; held-origin paid extension unavailable");
+    const sourceKeys=k==="refill"?["money"]:["inventory","itemCatalog","perks"];
+    if(!shape(r,["playerId","source","kind","sources","item","points","drugAllowed","reserveXanax","boosterCap","unitSeconds"])||
+      r.playerId!==id||r.source!=="API"||r.kind!==k||!shape(r.sources,sourceKeys)||
+      sourceKeys.some(key=>!int(r.sources[key],1,at)||at-r.sources[key]>120000)||
+      !shape(b,["drugUntil","boosterUntil"])||!date(b.drugUntil)||!date(b.boosterUntil))
+      throw Error("Fresh exact resource evidence required");
+    const after={...a.before},wars=schedulerWars(e,at);
+    if(k==="refill"){
+      const dayStart=Math.floor(low(e.sample)/86400000)*86400000,dayEnd=dayStart+86400000;
+      if(r.item!==null||!int(r.points,30)||r.drugAllowed!==null||r.reserveXanax!==null||r.boosterCap!==null||r.unitSeconds!==null||
+        v.refillUsed||v.energy>=v.cap||wars.some(w=>w.start<dayEnd&&(w.end===null||w.end>dayStart)))
+        throw Error("Refill points, Energy, UTC use or war reserve conflict");
+      after.energy=v.cap;
+    }else{
+      const item=r.item,category=drugKind(k)?"Drug":k==="candy"?"Candy":"Booster";
+      if(r.points!==null||!shape(item,["id","name","category","owned","happyGain"])||
+        !int(item.id,1)||!str(item.name,160)||item.category!==category||!int(item.owned,1))
+        throw Error("Exact owned item evidence required");
+      if(drugKind(k)){
+        if(item.name!==(k==="xanax"?"Xanax":"Ecstasy")||item.happyGain!==null||
+          r.drugAllowed!==true||r.boosterCap!==null||r.unitSeconds!==null||v.drug!==0||b.drugUntil>notBefore||
+          (k==="xanax"?(!int(r.reserveXanax)||item.owned<=Math.max(r.reserveXanax,wars.length?4:0)):r.reserveXanax!==null))
+          throw Error("Drug policy, cooldown, inventory or war reserve conflict");
+        if(deadline!==null&&notBefore+clearance(s,k,e)*1000>deadline)throw Error("Drug clearance crosses scheduler deadline");
+        if(k==="xanax"){
+          if(v.energy>=1000)throw Error("Xanax Energy already stacked");
+          after.energy=Math.min(1000,v.energy+250);after.happy=Math.min(99999,v.happy+75);
+        }else{
+          if(v.happy<=0||v.happy>=99999)throw Error("Ecstasy Happiness incompatible");
+          after.happy=Math.min(99999,v.happy*2);
+        }
+        after.drug=k==="xanax"?s.timing.xanaxCD:s.timing.ecstasyCD;
+        if(after.drug<=0)throw Error("Drug timing requires review");
+      }else{
+        const unit=k==="candy"?s.timing.candyCD:s.timing.dvdCD;
+        // Conservative full-unit fit, unlike the legacy cap+one allowance.
+        // Exact normalized item effect and timing require trusted adapter.
+        if(r.drugAllowed!==null||r.reserveXanax!==null||!int(r.boosterCap,1)||r.boosterCap!==s.timing.boosterCap||
+          !int(r.unitSeconds,1)||r.unitSeconds!==unit||
+          Math.max(v.booster,Math.max(0,(b.boosterUntil-notBefore)/1000))+boosterUnit(s,k)>r.boosterCap||
+          (k==="dvd"?(item.name!=="Erotic DVD"||![2500,5000].includes(item.happyGain)):(!int(item.happyGain,1,250)||!own(candyTiers,String(item.happyGain))||!candyTiers[item.happyGain].includes(item.name)))||v.happy>=99999)
+          throw Error("Booster identity, effect or cooldown capacity conflict");
+        after.happy=Math.min(99999,v.happy+item.happyGain);after.booster=v.booster+unit;
+      }
+    }
+    if(!Object.keys(after).every(key=>a.after[key]===after[key]))throw Error("Consumable projection inconsistent with reviewed resources");
+    return after;
+  }
+  function scheduledPaidConfirmation(s,at,now,cost){
+    const c=latestScheduler(s),k=c?.after.remaining[0]?.type;
+    if(!paidKinds.includes(k))return;
+    if(cost!==null)throw Error("Owned-resource confirmation cost must remain unknown");
+    if(drugKind(k)&&c.after.deadline!==null&&Math.max(at,now)+clearance(s,k,c.scheduler)*1000>c.after.deadline)
+      throw Error("Drug clearance crosses scheduler deadline");
+  }
+  function paidBounds(s,k,at,e){
+    if(drugKind(k))return {drugUntil:Math.max(s.drugUntil??0,Math.ceil(at+clearance(s,k,e)*1000))};
+    if(boosterKind(k))return {boosterUntil:Math.max(s.boosterUntil??0,Math.ceil(at+(s.timing.boosterCap+boosterUnit(s,k))*1000))};
+    return {};
+  }
   function schedulerPlan(e,s,at,id,now,remaining,notBefore,deadline,priorDeadline){
     const limit=schedulerLimit(e,s,at,id,now);
     const expected=priorDeadline===null?limit:limit===null?priorDeadline:Math.min(priorDeadline,limit);
-    if(deadline!==expected||!rows(remaining)||!remaining.length||remaining.some(a=>a.type!=="train")||
+    if(deadline!==expected||!rows(remaining)||!remaining.length||(!own(e,"resources")&&remaining.some(a=>a.type!=="train"))||
       !date(notBefore)||at>=schedulerExpiry(e)||notBefore>schedulerExpiry(e)||deadline!==null&&notBefore>=deadline)
-      throw Error("Reviewed scheduler deadline or gym-only plan required");
+      throw Error("Reviewed scheduler deadline or resource-backed plan required");
     const v=e.sample.sample,first=remaining[0],day=Math.floor(low(e.sample)/86400000);
     if(v.cap!==s.maxEnergy||v.energy!==first.before.energy||v.happy!==first.before.happy||
        v.stat!==first.before.stat||v.drug!==first.before.drug||v.booster!==first.before.booster||
        v.refillUsed!==(s.refillDay===day))throw Error("Remaining plan does not match fresh account state");
-    let energy=v.energy,stat=v.stat;
-    for(const a of remaining){
+    let energy=v.energy,stat=v.stat,tail=remaining;
+    if(own(e,"resources")){
+      const projected=paidPlan(e,s,at,id,remaining,notBefore,deadline);
+      energy=projected.energy;stat=projected.stat;tail=remaining.slice(1);
+      if(deadline!==null&&notBefore+(first.end-first.at)*1000>=deadline)throw Error("Consumable crosses scheduler deadline");
+    }else if(own(e,"savedBounds"))throw Error("Unexpected resource bounds");
+    for(const a of tail){
       if(a.before.energy!==energy||a.before.stat!==stat||!Number.isInteger(a.energy/s.gym.energy)||a.energy>energy)
         throw Error("Remaining gym Energy is not funded by current observation");
       energy=a.after.energy;stat=a.after.stat;
@@ -306,6 +396,22 @@ const tornTrainingRecovery=(()=>{
     if(firstScheduled>=0){
       const scheduled=changes.slice(firstScheduled);
       if(scheduled.some(c=>!own(c,"scheduler"))||x.observationBaseline)return false;
+      let drugFloor=0,boosterFloor=0;
+      for(const c of scheduled){
+        if(own(c.scheduler,"resources")){
+          const b=c.scheduler.savedBounds;
+          if(b.drugUntil<drugFloor||b.boosterUntil<boosterFloor)return false;
+          drugFloor=b.drugUntil;boosterFloor=b.boosterUntil;
+        }
+        const selected=scheduled.filter(v=>v.index===c.index).at(-1)===c;
+        if(selected&&c.index<x.index&&own(c.scheduler,"resources")){
+          const m=x.manualConfirmations[c.index],k=c.after.remaining[0].type;
+          if(!m||m.estimatedCost!==null||drugKind(k)&&c.after.deadline!==null&&m.at+clearance(x,k,c.scheduler)*1000>c.after.deadline)return false;
+          const bounds=paidBounds({timing:x.timing,drugUntil:drugFloor,boosterUntil:boosterFloor},k,m.at,c.scheduler);
+          drugFloor=bounds.drugUntil??drugFloor;boosterFloor=bounds.boosterUntil??boosterFloor;
+        }
+      }
+      if((x.drugUntil??0)<drugFloor||(x.boosterUntil??0)<boosterFloor)return false;
       for(let i=scheduled[0].index;i<x.index;i++){
         const c=scheduled.filter(c=>c.index===i).at(-1),m=x.manualConfirmations[i];
         if(!c||!m||m.baseline||m.at<=c.at||m.at<c.after.notBefore||m.at>schedulerExpiry(c.scheduler)||
@@ -592,5 +698,5 @@ const tornTrainingRecovery=(()=>{
     if(!num(result.gain)||!num(result.used))throw Error("Invalid remaining projection");
     return {savedConfirmed:review.savedConfirmed,reviewedConfirmed:review.reviewedConfirmed,remaining:result.actions,generatedAt:result.generatedAt,gain:result.gain,used:result.used,complete:expected.length===0};
   }
-  return {validSession,validHistory,retirementSession,prepareReview,reviewKey,stageValue,parseStage,readStage,held,journalHeld,discardStage,evidenceReport,reviewPrefix,validatePreview,observation,observedMatch,observationLow:low,observationHigh:high,replanWatermark,unknownPeriods,checkpointMatch,reviewWatermark,heldOrigin,heldEvidence,heldBounds,schedulerLimit,schedulerPlan,schedulerBound,scheduledConfirmation,schedulerExpiry,heldChronology};
+  return {validSession,validHistory,retirementSession,prepareReview,reviewKey,stageValue,parseStage,readStage,held,journalHeld,discardStage,evidenceReport,reviewPrefix,validatePreview,observation,observedMatch,observationLow:low,observationHigh:high,replanWatermark,unknownPeriods,checkpointMatch,reviewWatermark,heldOrigin,heldEvidence,heldBounds,schedulerLimit,schedulerPlan,schedulerBound,scheduledConfirmation,schedulerExpiry,heldChronology,scheduledPaidConfirmation,paidBounds};
 })();

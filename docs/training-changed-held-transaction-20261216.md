@@ -52,3 +52,8 @@ node docs/tests/manual/account-training-retirement-tabs.cjs --quota
 ## Next bounded work
 
 Extend reviewed scheduler eligibility for mixed training plans, first designing conservative single-action consumable resource gates with verified-source adapter contracts, actual inventory and points evidence, cooldown clearance, same-day refill protection, addiction/education restrictions and no speculative future stock, spending or refunds. Distinguish an intended paid action from actual execution evidence. Do not weaken existing gym-only path. Historical consumable/ambiguous prefixes, legacy unattributed evidence, missing baselines, repeated held recovery, changed capacity/refill and deadline policy still need separate bounded review. Then rehab early-return, portable lineage-aware backups, durable migration authority, old-client isolation, explicit activation/rollback. Full native acceptance, inherited faction/war failures, legacy storage fork, real UI contention, authenticated account/inventory Restock, trusted source adapter, older/suspended clients and combined #60/#61/persistence acceptance remain HOLD gates.
+
+
+### Reviewed resource-backed scheduler · 16 December 2026
+
+See [reviewed resource-backed scheduler](training-resource-scheduler-transaction-20261216.md) for the dormant owned-resource single-action head plus projected gym tail, exact source and cooldown evidence, conservative war/refill restrictions, one-use review, unknown expenditure, 1,124 adapted assertions and unexecuted native resources mode. Historical consumable/ambiguous attribution, paid held-origin reviews, future purchases and full mixed scheduling remain pending. All production activation and independent PR gates remain HOLD.

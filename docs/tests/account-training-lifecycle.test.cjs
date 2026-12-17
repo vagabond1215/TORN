@@ -144,6 +144,7 @@ async function run(options={}){
  await heldRun(options);
  await schedulerRun(options);
  await changedHeldRun(options);
+ await resourceRun(options);
  console.log("PASS reviewed training creation, manual and observed prefix, estimates, stale/held/epoch, timing, retirement lineage and controlled transaction failures.");
 }
 async function observedRun(options){
@@ -675,6 +676,104 @@ async function changedHeldRun(options){
  fake.quota(false);assert.equal((await invoke()).status,"committed");const durable=fake.current;
  assert.equal((await invoke()).status,"stale");assert.deepEqual(fake.current,durable);
  assert.equal(JSON.parse(val(durable,sess)).heldRecovery.stageRaw,held.trainingState.stageRaw);db.close();
+}
+async function resourceRun(options){
+ const initial=await fixture(options),s=copy(session);
+ const midnight=Math.floor((started+55000)/86400000)*86400000;
+ s.started=started<midnight?started-55000:started;
+ const base=s.started;
+ s.label="Happy jump";s.timing={...s.timing,xanaxCD:25200,ecstasyCD:12900,candyCD:1800,dvdCD:21600};
+ let c={...initial,decision:{kind:"create",session:s}},guard=yes;
+ const prep=(mode,review=c,approved=true)=>t.prepare(id,review,approved,()=>c,guard,mode,options);
+ const active=(await prep("create")).after;
+ const sample=(at,patch={})=>({playerId:id,source:"API",statKey:"strength",sample:{at,barAt:at,cdAt:at+100,statAt:at+200,refillAt:at+300,energy:100,cap:150,happy:4000,maxHappy:5000,drug:0,booster:0,stat:1000,refillUsed:false,...patch}});
+ const policy=(at,patch={})=>({playerId:id,source:"API",sources:Object.fromEntries(["profile","travel","races","factionWars","gym","education","icons"].map(k=>[k,at])),homeReady:true,racingIdle:true,war:null,reservations:[],...patch});
+ const resources=(k,at,patch={})=>({playerId:id,source:"API",kind:k,
+  sources:k==="refill"?{money:at}:{inventory:at,itemCatalog:at,perks:at},
+  item:k==="refill"?null:{id:1234,name:{xanax:"Xanax",ecstasy:"Ecstasy",candy:"Lollipop",dvd:"Erotic DVD"}[k],category:["xanax","ecstasy"].includes(k)?"Drug":k==="candy"?"Candy":"Booster",owned:5,happyGain:k==="candy"?25:k==="dvd"?2500:null},
+  points:k==="refill"?30:null,drugAllowed:["xanax","ecstasy"].includes(k)?true:null,reserveXanax:k==="xanax"?0:null,
+  boosterCap:["candy","dvd"].includes(k)?86400:null,unitSeconds:k==="candy"?1800:k==="dvd"?21600:null,...patch});
+ const before={energy:100,happy:4000,drug:0,booster:0,stat:1000};
+ const effects={xanax:{energy:350,happy:4075,drug:25200},ecstasy:{happy:8000,drug:12900},candy:{happy:4025,booster:1800},dvd:{happy:6500,booster:21600},refill:{energy:150}};
+ const make=(k,record=active,stamp=base+14000,patch={})=>{
+  const ss=JSON.parse(val(record,sess)),after={...before,...effects[k]};
+  const step={type:k,at:0,end:0,quantity:1,energy:null,before,after,reason:null};
+  const gym={...train,at:10,end:10,before:after,after:{...after,energy:after.energy-10,stat:1010}};
+  return {playerId:id,record,journalPending:false,decision:{kind:"schedule",started:ss.started,index:ss.index,at:stamp+1000,reason:"Reviewed owned resource",attestedNoAdditionalActions:true,remaining:[step,gym],cycleSpend:900,sample:sample(stamp),policy:policy(stamp),resources:resources(k,stamp),...patch}};
+ };
+ for(const k of Object.keys(effects)){
+  const review=make(k);c=review;
+  const planned=(await prep("schedule")).after,out=JSON.parse(val(planned,sess));
+  assert.equal(planned.generation,active.generation+1);assert.equal(out.index,0);
+  assert.deepEqual(out.actions,review.decision.remaining);
+  assert.deepEqual(out.planChanges[0].scheduler.resources,review.decision.resources);
+  assert.deepEqual(out.planChanges[0].scheduler.savedBounds,{drugUntil:0,boosterUntil:0});
+  assert.equal(out.confirmedSpend,0);assert.equal(val(planned,spend),val(active,spend));
+  assert.equal(val(planned,"activity-spend"),val(active,"activity-spend"));
+  assert.equal(recovery.validSession(out,Date.now(),"456"),false);
+  c=decision(planned,base+16000,100);await assert.rejects(()=>prep("confirm"),/cost must remain unknown/);
+  c=decision(planned,base+16000,null);
+  const progressed=(await prep("confirm")).after,ps=JSON.parse(val(progressed,sess));
+  assert.equal(ps.index,1);assert.equal(ps.confirmedSpend,0);assert.equal(ps.manualConfirmations[0].estimatedCost,null);
+  assert.deepEqual(ps.planChanges,out.planChanges);assert.equal(val(progressed,spend),val(active,spend));
+  if(k==="xanax"||k==="ecstasy")assert.equal(ps.drugUntil,base+16000+(k==="xanax"?28800000:14400000));
+  if(k==="candy"||k==="dvd")assert.equal(ps.boosterUntil,base+16000+(86400+(k==="candy"?1800:21600))*1000);
+  if(k==="refill")assert.equal(ps.refillDay,Math.floor((base+16000)/86400000));
+  c=decision(progressed,base+27000,0);await assert.rejects(()=>prep("confirm"),/Fresh scheduler review/);
+  const a=review.decision.remaining[1],freshState={...a.before,refillUsed:k==="refill"};
+  c={playerId:id,record:progressed,journalPending:false,decision:{kind:"schedule",started:base,index:1,at:base+29000,reason:"Fresh gym review",attestedNoAdditionalActions:true,remaining:[a],cycleSpend:null,sample:sample(base+28000,freshState),policy:policy(base+28000)}};
+  const next=(await prep("schedule")).after,ns=JSON.parse(val(next,sess));
+  assert.equal(ns.cycleSpend,900);assert.deepEqual(ns.planChanges[0],out.planChanges[0]);
+  c=decision(next,base+30000,0);const complete=(await prep("confirm")).after;
+  const rc={playerId:id,record:complete,journalPending:false},retired=(await retire.prepare(id,rc,true,()=>rc,yes,options)).after;
+  assert.deepEqual(JSON.parse(rows(retired,hist)[0].retirement.sessionRaw).planChanges,ns.planChanges);
+  assert.equal(rows(retired,spend).at(-1).cost,900);
+  for(const mutate of [v=>v.planChanges[0].scheduler.resources.source="cache",v=>v.planChanges[0].scheduler.resources.kind="train",
+    v=>v.planChanges[0].scheduler.resources.sources=Object.fromEntries(Object.keys(v.planChanges[0].scheduler.resources.sources).map(k=>[k,1])),
+    v=>v.planChanges[0].after.remaining[0].quantity=2]){
+    const x=copy(ps);mutate(x);assert.equal(recovery.validSession(x),false);
+  }
+  if(k==="xanax"||k==="ecstasy"){const x=copy(ps);x.drugUntil--;assert.equal(recovery.validSession(x),false);}
+  if(k==="candy"||k==="dvd"){const x=copy(ps);x.boosterUntil--;assert.equal(recovery.validSession(x),false);}
+ }
+ const review=make("xanax"),d=review.decision,res=d.resources;
+ for(const patch of [{resources:{...res,item:{...res.item,owned:0}}},{resources:{...res,drugAllowed:false}},
+  {resources:{...res,reserveXanax:5}},{resources:{...res,playerId:"456"}},
+  {resources:{...res,sources:{...res.sources,inventory:d.at-120001}}},
+  {resources:{...res,item:{...res.item,name:"Ecstasy"}}},{resources:{...res,points:30}},
+  {sample:sample(base+14000,{drug:1})},{remaining:[{...d.remaining[0],quantity:2},d.remaining[1]]},
+  {remaining:[d.remaining[0],d.remaining[0]]},{remaining:[{...d.remaining[0],after:{...d.remaining[0].after,energy:351}},d.remaining[1]]},
+  {policy:policy(base+14000,{reservations:[{id:"trip",kind:"travel",start:Date.now()+600000,end:Date.now()+660000}]})},
+  {policy:policy(base+14000,{war:{start:Date.now()+72*3600000,end:null}}),resources:{...res,item:{...res.item,owned:4}}}]){
+   c={...review,decision:{...d,...patch}};await assert.rejects(()=>prep("schedule"),/resource|review|inventory|policy|state|projection|deadline|consumable|cooldown|owned item/i);
+ }
+ const candy=make("candy"),cr=candy.decision.resources;
+ for(const patch of [{resources:{...cr,item:{...cr.item,happyGain:35}}},{resources:{...cr,item:{...cr.item,name:"Unknown candy"}}},
+  {resources:{...cr,boosterCap:172800}},{resources:{...cr,unitSeconds:900}},
+  {remaining:[{...candy.decision.remaining[0],reason:"Manual Max Candy; quantity unverified"}]},
+  {sample:sample(base+14000,{booster:86000})}]){
+   c={...candy,decision:{...candy.decision,...patch}};await assert.rejects(()=>prep("schedule"),/resource|review|capacity|state|consumable|booster/i);
+ }
+ const refillReview=make("refill"),rr=refillReview.decision.resources;
+ for(const patch of [{resources:{...rr,points:29}},{resources:{...rr,points:null}},
+  {sample:sample(base+14000,{refillUsed:true})},{sample:sample(base+14000,{energy:150})}]){
+   c={...refillReview,decision:{...refillReview.decision,...patch}};await assert.rejects(()=>prep("schedule"),/refill|state|review/i);
+ }
+ c=review;await assert.rejects(()=>prep("schedule",review,false),/review/);
+ c={...review,journalPending:true};await assert.rejects(()=>prep("schedule"),/hold/);
+ c=review;guard=()=>false;await assert.rejects(()=>prep("schedule"),/epoch/);guard=yes;
+ // A retained conservative cooldown survives the first paid action and
+ // must be respected even when a later supplied sample says zero.
+ c=review;const planned=(await prep("schedule")).after;
+ c=decision(planned,base+16000,null);const progressed=(await prep("confirm")).after;
+ c=make("xanax",progressed,base+28000);
+ await assert.rejects(()=>prep("schedule"),/cooldown/);
+ const fake=fakeDatabase(active),db=await g.open({indexedDB:fake.indexedDB});
+ c=review;const invoke=()=>db.reviewTrainingSchedule(id,copy(c),true,()=>c,guard,options);
+ fake.afterPut(()=>{c={...review,journalPending:true}});await assert.rejects(()=>invoke(),/hold/);assert.deepEqual(fake.current,active);
+ c=review;fake.afterPut(null);fake.quota(true);await assert.rejects(()=>invoke(),/Quota/);assert.deepEqual(fake.current,active);
+ fake.quota(false);assert.equal((await invoke()).status,"committed");const durable=fake.current;
+ assert.equal((await invoke()).status,"stale");assert.deepEqual(fake.current,durable);db.close();
 }
 module.exports=run;
 if(require.main===module)run().catch(e=>{console.error(e);process.exitCode=1;});
