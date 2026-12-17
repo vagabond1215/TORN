@@ -50,3 +50,8 @@ New native mode uses disposable synthetic sessions in separate same-origin pages
 ## Remaining work
 
 Next: reviewed held-session recovery with exact original stage envelope and owner-bound evidence, no silent runnable activation; design compatible handling of legacy unattributed prefixes, unknown times and uncertain quantities. Gym-only checkpoint is not full historical reconciliation. Mixed/paid or ambiguous history, missing baselines, variable batches and actual receipt attribution need separate reviewed evidence paths. Then fresh scheduler/deadline reconciliation, rehab early-return, portable lineage-aware backup/recovery, durable migration, older-client isolation and explicit activation/rollback. Full native and authenticated acceptance, inherited faction/war failures, legacy storage fork, real UI contention, older/suspended clients, account/inventory Restock and combined #60/#61/persistence acceptance remain HOLD gates. Expanded schema/byte capacity and compatibility remain unresolved; never strip evidence to permit old-client use.
+
+
+### Reviewed held-session recovery · 16 December 2026
+
+See [reviewed held training-session recovery](training-held-recovery-transaction-20261216.md) for the dormant explicit unchanged-state release, exact original stage envelope, untouched legacy versus attributed typed evidence, fresh owner-bound state compatibility, 816 adapted assertions and unexecuted native held-recovery mode. Changed-state held sessions, unattributed legacy progress, repeated restoration and scheduler/deadline reconciliation remain pending. All production activation and independent PR gates remain HOLD.

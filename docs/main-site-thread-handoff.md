@@ -116,3 +116,8 @@ See [transactional remaining-plan reconciliation](training-replan-transaction-20
 ### Reviewed historical checkpoint reconciliation · 16 December 2026
 
 See [reviewed historical checkpoint reconciliation](training-checkpoint-transaction-20261216.md) for the dormant gym-only grouped recovery boundary, explicit unknown event times/quantities/cost, historical scope preservation across replan, 751 adapted assertions and unexecuted native checkpoint mode. Missing baseline, mixed/paid or ambiguous prefixes and held-session recovery remain pending. All production activation and independent PR gates remain HOLD.
+
+
+### Reviewed held-session recovery · 16 December 2026
+
+See [reviewed held training-session recovery](training-held-recovery-transaction-20261216.md) for the dormant explicit unchanged-state release, exact original stage envelope, untouched legacy versus attributed typed evidence, fresh owner-bound state compatibility, 816 adapted assertions and unexecuted native held-recovery mode. Changed-state held sessions, unattributed legacy progress, repeated restoration and scheduler/deadline reconciliation remain pending. All production activation and independent PR gates remain HOLD.

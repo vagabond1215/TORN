@@ -141,6 +141,7 @@ async function run(options={}){
  await observedRun(options);
  await replanRun(options);
  await checkpointRun(options);
+ await heldRun(options);
  console.log("PASS reviewed training creation, manual and observed prefix, estimates, stale/held/epoch, timing, retirement lineage and controlled transaction failures.");
 }
 async function observedRun(options){
@@ -387,6 +388,89 @@ async function checkpointRun(options){
  fake.quota(false);assert.equal((await invoke()).status,"committed");const durable=fake.current;
  assert.equal((await invoke()).status,"stale");assert.deepEqual(fake.current,durable);
  assert.deepEqual(JSON.parse(val(durable,sess)).checkpointConfirmations,out.checkpointConfirmations);db.close();
+}
+async function heldRun(options){
+ const initial=await fixture(options),s=copy(session);
+ const midnight=Math.floor((started+55000)/86400000)*86400000;
+ s.started=started<midnight?started-55000:started;
+ const asHeld=async(record,stored,stageAt=s.started+2000)=>{
+  const records=record.bundle.records.filter(e=>e.section!==sess);
+  records.push({section:sess,value:JSON.stringify(stored)});records.sort((a,b)=>a.section.localeCompare(b.section));
+  const manifest=await r.observe(JSON.parse(record.bundle.manifestRaw),{records,omitted:[],deleted:record.bundle.markers},id,options);
+  return {...record,bundle:{...record.bundle,records,manifestRaw:JSON.stringify(manifest)},
+    trainingState:{kind:"held",stageRaw:recovery.stageValue(id,stored,stageAt-1000,stageAt)}};
+ };
+ const held=await asHeld(initial.record,s);
+ const sample=(at,patch={})=>({playerId:id,source:"API",statKey:"strength",sample:{at,barAt:at,cdAt:at+100,statAt:at+200,refillAt:at+300,energy:150,cap:150,happy:5000,maxHappy:5000,drug:0,booster:0,stat:1000,refillUsed:false,...patch}});
+ const decisionFor=(record,stored,at,obs)=>({playerId:id,record,journalPending:false,decision:{kind:"resume",started:stored.started,index:stored.index,at,reason:"Reviewed restored plan",attestedNoAdditionalActions:true,sample:obs}});
+ const review=decisionFor(held,s,s.started+10000,sample(s.started+9000));
+ let c=review,guard=yes;
+ const prep=(mode,reviewed=c,approved=true)=>t.prepare(id,reviewed,approved,()=>c,guard,mode,options);
+ const released=(await prep("resume")).after,out=JSON.parse(val(released,sess));
+ assert.equal(released.generation,held.generation+1);
+ assert.deepEqual(released.trainingState,{kind:"active",stageRaw:null});
+ assert.deepEqual(out.actions,s.actions);assert.deepEqual(out.manualConfirmations,{});assert.equal(out.index,0);
+ assert.equal(out.heldRecovery.stageRaw,held.trainingState.stageRaw);
+ assert.deepEqual(out.heldRecovery.sample,review.decision.sample);assert.equal(out.heldRecovery.at,review.decision.at);
+ assert.equal(out.confirmedSpend,0);assert.equal(out.cycleSpend,s.cycleSpend);assert.equal(out.notBefore,s.notBefore);
+ assert.equal(out.drugUntil,review.decision.sample.sample.cdAt);assert.equal(out.boosterUntil,out.drugUntil);
+ for(const row of held.bundle.records.filter(e=>e.section!==sess))assert.equal(val(released,row.section),row.value);
+ assert.equal(released.bundle.lineageRaw,held.bundle.lineageRaw);
+ assert.equal(recovery.validSession(out,Date.now(),"456"),false);
+ for(const patch of [{attestedNoAdditionalActions:false},{index:1},{started:s.started+1},{at:s.started+1000},{reason:""},
+  {sample:{...review.decision.sample,playerId:"456"}},{sample:sample(s.started+1000)},{sample:sample(s.started+9000,{energy:149})},
+  {sample:sample(s.started+9000,{drug:1})},{sample:sample(s.started+9000,{stat:1001})},{sample:sample(s.started+9000,{refillUsed:true})}]){
+  c={...review,decision:{...review.decision,...patch}};await assert.rejects(()=>prep("resume"),/review|remaining state|coherent|schedule/i);
+ }
+ c=review;await assert.rejects(()=>prep("resume",review,false),/review/);
+ c={...review,journalPending:true};await assert.rejects(()=>prep("resume"),/hold/);
+ c=review;guard=()=>false;await assert.rejects(()=>prep("resume"),/epoch/);guard=yes;
+ c={...review,record:released};await assert.rejects(()=>prep("resume"),/held training/);
+ c=decision(held,s.started+12000,100);await assert.rejects(()=>prep("confirm"),/Held training/);
+ for(const mutate of [v=>v.heldRecovery.stageRaw="{}",v=>v.heldRecovery.sample.sample.energy=149,v=>v.heldRecovery.attestedNoAdditionalActions=false,v=>v.actions[0].quantity=2,v=>v.drugUntil=0]){
+  const v=copy(out);mutate(v);assert.equal(recovery.validSession(v),false);
+ }
+ c=decision(released,review.decision.at,100);await assert.rejects(()=>prep("confirm"),/time/);
+ c=decision(released,s.started+12000,100);const progressed=(await prep("confirm")).after,ps=JSON.parse(val(progressed,sess));
+ assert.deepEqual(ps.heldRecovery,out.heldRecovery);assert.equal(ps.index,1);assert.equal(ps.confirmedSpend,100);
+ const next={...train,at:35,end:35};
+ c={playerId:id,record:progressed,journalPending:false,decision:{kind:"replan",started:s.started,index:1,at:s.started+26000,reason:"Reviewed remaining plan",attestedNoAdditionalActions:true,remaining:[next],deadline:null,cycleSpend:1000}};
+ const replanned=(await prep("replan")).after,rs=JSON.parse(val(replanned,sess));
+ assert.deepEqual(rs.heldRecovery,out.heldRecovery);assert.equal(rs.cycleSpend,1000);
+ c=decision(replanned,s.started+35000,0);const complete=(await prep("confirm")).after;
+ const rc={playerId:id,record:complete,journalPending:false};
+ const retired=(await retire.prepare(id,rc,true,()=>rc,yes,options)).after;
+ assert.equal(rows(retired,spend).at(-1).cost,1000);
+ assert.deepEqual(JSON.parse(rows(retired,hist)[0].retirement.sessionRaw).heldRecovery,out.heldRecovery);
+ // Typed progressed session may be resumed without upgrading legacy
+ // provenance; all prior exact confirmations must remain unchanged.
+ c={...initial,decision:{kind:"create",session:s}};const active=(await prep("create")).after;
+ c=decision(active,s.started+100,100);const first=(await prep("confirm")).after,typed=JSON.parse(val(first,sess));
+ const typedHeld=await asHeld(first,typed,s.started+2000);
+ const typedReview=decisionFor(typedHeld,typed,s.started+20000,sample(s.started+19000,{energy:400,drug:1000}));
+ c=typedReview;const typedReleased=(await prep("resume")).after,ts=JSON.parse(val(typedReleased,sess));
+ assert.deepEqual(ts.manualConfirmations,typed.manualConfirmations);assert.deepEqual(ts.completed,typed.completed);
+ assert.equal(ts.confirmedSpend,100);assert.equal(ts.index,1);
+ const legacy={...typed};delete legacy.manualConfirmations;
+ const legacyHeld=await asHeld(first,legacy,s.started+2000);
+ c=decisionFor(legacyHeld,legacy,s.started+20000,typedReview.decision.sample);await assert.rejects(()=>prep("resume"),/Legacy confirmed progress/);
+ const nestedHeld=await asHeld(typedReleased,ts,s.started+24000);
+ c=decisionFor(nestedHeld,ts,s.started+30000,sample(s.started+29000,{energy:400,drug:1000}));
+ await assert.rejects(()=>prep("resume"),/Previously released/);
+ const armed={...typed,observationBaseline:sample(s.started+12000,{energy:400,drug:1000})};
+ const armedHeld=await asHeld(first,armed,s.started+15000);
+ c=decisionFor(armedHeld,armed,s.started+20000,typedReview.decision.sample);
+ await assert.rejects(()=>prep("resume"),/Unresolved held evidence/);
+ const overlap=await fixture(options,{ledger:[{started:s.started-1,at:s.started+1,cost:50}]});
+ const overlapping=await asHeld(overlap.record,s);c=decisionFor(overlapping,s,review.decision.at,review.decision.sample);
+ await assert.rejects(()=>prep("resume"),/overlaps/);
+ const fake=fakeDatabase(held),db=await g.open({indexedDB:fake.indexedDB});
+ c=review;const invoke=()=>db.resumeHeldTraining(id,copy(c),true,()=>c,guard,options);
+ fake.afterPut(()=>{c={...review,journalPending:true}});await assert.rejects(()=>invoke(),/hold/);assert.deepEqual(fake.current,held);
+ c=review;fake.afterPut(null);fake.quota(true);await assert.rejects(()=>invoke(),/Quota/);assert.deepEqual(fake.current,held);
+ fake.quota(false);assert.equal((await invoke()).status,"committed");const durable=fake.current;
+ assert.equal((await invoke()).status,"stale");assert.deepEqual(fake.current,durable);
+ assert.equal(JSON.parse(val(durable,sess)).heldRecovery.stageRaw,held.trainingState.stageRaw);db.close();
 }
 module.exports=run;
 if(require.main===module)run().catch(e=>{console.error(e);process.exitCode=1;});

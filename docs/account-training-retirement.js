@@ -43,7 +43,7 @@ const tornTrainingRetirement=(()=>{
     if(before.generation===Number.MAX_SAFE_INTEGER)throw Error("Account generation exhausted");
     const proof={playerId:id,kind:before.trainingState.kind,sessionRaw:value(b,sessionSection),stageRaw:before.trainingState.stageRaw};
     const now=Date.now(),session=tornTrainingRecovery.retirementSession(proof,id,now);
-    if(Math.max(session.lastConfirmed??session.started,tornTrainingRecovery.replanWatermark(session),session.observationBaseline?tornTrainingRecovery.observationHigh(session.observationBaseline):0)>now||!session.index&&session.confirmedSpend!==0)throw Error("Incomplete or inconsistent confirmed training evidence");
+    if(Math.max(session.lastConfirmed??session.started,tornTrainingRecovery.reviewWatermark(session),session.observationBaseline?tornTrainingRecovery.observationHigh(session.observationBaseline):0)>now||!session.index&&session.confirmedSpend!==0)throw Error("Incomplete or inconsistent confirmed training evidence");
     for(const section of [historySection,spendSection]){
       if(b.markers.includes(section)||prior.entries.some(e=>e.section===section&&e.digest===null))throw Error("Deleted training history requires review");
     }
