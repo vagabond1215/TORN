@@ -1032,3 +1032,8 @@ See [training lifecycle transaction](training-lifecycle-transaction-20261216.md)
 ### Reviewed observed progression · 16 December 2026
 
 See [transactional observed training progression](training-observed-transaction-20261216.md) for the persisted baseline, paired evidence and mixed prefix authority, unknown event time, receipt attribution and 635 adapted assertions across nine fixtures. The native observed mode is unexecuted. Legacy recovered checkpoint/replan remains pending; all activation and independent PR gates remain HOLD.
+
+
+### Reviewed remaining-plan reconciliation · 16 December 2026
+
+See [transactional remaining-plan reconciliation](training-replan-transaction-20261216.md) for dormant reviewed suffix replacement, retained baseline and plan evidence, monotonic review history, conservative expenditure reserve, 696 adapted assertions and unexecuted native replan probe. Historical checkpoint reconciliation and held recovery remain pending. All production activation and independent PR gates remain HOLD.

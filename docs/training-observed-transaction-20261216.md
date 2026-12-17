@@ -50,3 +50,8 @@ New observed mode uses synthetic samples (not actual API) and disposable same-or
 ## Next bounded work
 
 Reviewed generation-bound remaining-plan/reconciliation path: allow explicitly reviewed release/replacement of expired or ambiguous baselines without discarding evidence, preserve immutable manual/observed prefix and exact historical plan identity, retain uncertainty for recovered checkpoint evidence (not implemented here), distinguish quantity-unverified manual batches and model changes, prevent ledger duplication. Existing checkpoint inference is heuristic and must not become exact proof; don't assign invented action times or costs. Implement reviewed replan and held-session recovery, then rehab early-return, portable lineage-aware backup/recovery, durable migration and old-client isolation, explicit activation and rollback rehearsal. Expanded evidence can exhaust byte limits and older clients won't understand it. Full native/regression, inherited four faction/war failures, legacy storage fork, authenticated account/inventory Restock, actual UI contention, older/suspended tabs and combined integration remain release gates. Never auto-execute game actions or introduce new API polling.
+
+
+### Reviewed remaining-plan reconciliation · 16 December 2026
+
+See [transactional remaining-plan reconciliation](training-replan-transaction-20261216.md) for dormant reviewed suffix replacement, retained baseline and plan evidence, monotonic review history, conservative expenditure reserve, 696 adapted assertions and unexecuted native replan probe. Historical checkpoint reconciliation and held recovery remain pending. All production activation and independent PR gates remain HOLD.

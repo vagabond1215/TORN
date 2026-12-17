@@ -31,7 +31,7 @@ const tornTrainingLifecycle=(()=>{
     if(!exact(d,["kind","session"])||d.kind!=="create")throw Error("Exact creation decision required");
     const s=d.session;
     if(!tornTrainingRecovery.validSession(s,now)||!fresh(s.started,now)||s.index!==0||s.confirmedSpend!==0||s.notBefore!==0||
-       ["recovered","lastConfirmed","drugUntil","boosterUntil","refillDay","statCheckpoint","manualConfirmations","observedConfirmations","observationBaseline"].some(k=>Object.hasOwn(s,k))||
+       ["recovered","lastConfirmed","drugUntil","boosterUntil","refillDay","statCheckpoint","manualConfirmations","observedConfirmations","observationBaseline","planChanges"].some(k=>Object.hasOwn(s,k))||
        (s.watch&&(s.watch.sample!==null||Object.hasOwn(s.watch,"issue"))))throw Error("Fresh unstarted training plan required");
     if(s.deadline!=null&&s.deadline<=now)throw Error("Reviewed training deadline expired");
     availableStart(s,historyRows,receipts);
@@ -69,7 +69,7 @@ const tornTrainingLifecycle=(()=>{
     if(!Object.hasOwn(s,"manualConfirmations"))throw Error("Existing session needs separate progression review");
     if(!exact(d,["kind","started","index","action","at","estimatedCost"])||d.kind!=="confirm"||
        d.started!==s.started||d.index!==s.index||s.index>=s.actions.length||!same(d.action,s.actions[s.index]))throw Error("Exact next training action required");
-    if(!fresh(d.at,now)||d.at<s.started||d.at<=(s.lastConfirmed??s.started-1)||d.at<s.notBefore||
+    if(!fresh(d.at,now)||d.at<s.started||d.at<=Math.max(s.lastConfirmed??s.started-1,tornTrainingRecovery.replanWatermark(s))||d.at<s.notBefore||
        s.observationBaseline&&d.at<=tornTrainingRecovery.observationHigh(s.observationBaseline)||
        (s.deadline!=null&&d.at>=s.deadline))throw Error("Confirmation time conflicts with reviewed training schedule");
     if(d.estimatedCost!==null&&(!Number.isSafeInteger(d.estimatedCost)||d.estimatedCost<0)||
@@ -111,7 +111,7 @@ const tornTrainingLifecycle=(()=>{
     exactStep(d,s,["kind","started","index","action","sample"],"baseline");
     sample(d.sample,s,id,now);
     if(s.observationBaseline)throw Error("Existing observation baseline requires manual review");
-    if(low(d.sample)<=Math.max(s.started-1,s.lastConfirmed??0)||low(d.sample)<s.notBefore||
+    if(low(d.sample)<=Math.max(s.started-1,s.lastConfirmed??0,tornTrainingRecovery.replanWatermark(s))||low(d.sample)<s.notBefore||
       s.deadline!=null&&high(d.sample)>=s.deadline)throw Error("Observation baseline conflicts with reviewed schedule");
     // Do not arm an unsupported or clearly ambiguous action.
     const step=s.actions[s.index],timing=s.timing;
@@ -147,9 +147,45 @@ const tornTrainingLifecycle=(()=>{
     if(next?.midnightRefill)out.notBefore=Math.max(out.notBefore,(day(at)+1)*86400000);
     return out;
   }
+  // Same-cycle, same-stat/gym/timing suffix replacement only. Do not
+  // reconcile an uncertain action by discarding it or asserting completion.
+  function replan(d,s,historyRows,receipts,now){
+    if(!Object.hasOwn(s,"manualConfirmations")||!exact(d,["kind","started","index","at","reason","attestedNoAdditionalActions","remaining","deadline","cycleSpend"])||
+      d.kind!=="replan"||d.started!==s.started||d.index!==s.index||s.index>=s.actions.length||
+      d.attestedNoAdditionalActions!==true||typeof d.reason!=="string"||!d.reason.trim()||d.reason.length>300||
+      !Array.isArray(d.remaining)||!d.remaining.length)throw Error("Explicit remaining-plan review and no-additional-action attestation required");
+    if(!fresh(d.at,now)||d.at<=Math.max(s.lastConfirmed??s.started-1,tornTrainingRecovery.replanWatermark(s),s.observationBaseline?high(s.observationBaseline):0))
+      throw Error("Replan review time conflicts with retained evidence");
+    if((s.planChanges?.length??0)>=12)throw Error("Training plan review history full");
+    if(d.deadline!==null&&(!Number.isSafeInteger(d.deadline)||d.deadline<=now)||s.deadline!=null&&(d.deadline===null||d.deadline>s.deadline))
+      throw Error("Cannot remove or extend retained deadline without separate policy review");
+    if(d.cycleSpend!==null&&(!Number.isFinite(d.cycleSpend)||d.cycleSpend<0||d.cycleSpend>Number.MAX_SAFE_INTEGER))
+      throw Error("Invalid reviewed cycle estimate");
+    availableStart(s,historyRows,receipts);
+    const reserve=s.cycleSpend===null?d.cycleSpend:d.cycleSpend===null?s.cycleSpend:Math.max(s.cycleSpend,d.cycleSpend);
+    if(receipts.length>=2000&&Math.max(reserve??0,s.confirmedSpend)>0)throw Error("Training estimate ledger full");
+    const notBefore=Math.max(s.notBefore,d.at+1,Math.ceil(s.started+d.remaining[0]?.at*1000));
+    const prior={remaining:s.actions.slice(s.index),deadline:s.deadline??null,cycleSpend:s.cycleSpend,
+      periods:s.periods,sequence:s.sequence??null,notBefore:s.notBefore};
+    const next={remaining:d.remaining,deadline:d.deadline,cycleSpend:reserve,notBefore};
+    if(!s.observationBaseline&&same(prior.remaining,next.remaining)&&prior.deadline===next.deadline&&prior.cycleSpend===next.cycleSpend)
+      throw Error("No reviewed remaining-plan change");
+    if(next.deadline!==null&&(!Number.isFinite(notBefore)||d.remaining.some(a=>notBefore+(a?.end-d.remaining[0]?.at)*1000>=next.deadline)))
+      throw Error("Remaining plan conflicts with reviewed deadline");
+    const actions=[...s.actions.slice(0,s.index),...d.remaining];
+    const out={...s,actions,deadline:d.deadline,cycleSpend:reserve,notBefore,periods:tornTrainingRecovery.unknownPeriods(),
+      drugRisk:actions.some(a=>["xanax","ecstasy"].includes(a?.type)),
+      planChanges:[...s.planChanges??[],{index:s.index,at:d.at,reason:d.reason,attestedNoAdditionalActions:true,before:prior,after:next,baseline:s.observationBaseline??null}]};
+    delete out.sequence;delete out.observationBaseline;delete out.watch;delete out.statCheckpoint;
+    // Keep exact prior estimates and cooldowns. No payment/refund or
+    // historical action inference; only a reviewed remaining plan.
+    if(!tornTrainingRecovery.validSession(out,now))throw Error("Invalid reviewed remaining plan or retained evidence");
+    if(JSON.stringify(historyRows).length+JSON.stringify(JSON.stringify(out)).length>=500000)throw Error("Training archive byte capacity requires review");
+    return out;
+  }
   async function prepare(playerId,reviewed,approved,read,guard,mode,options={}){
     const id=tornAccountStorage.owner(playerId);
-    if(approved!==true||typeof read!=="function"||!["create","confirm","baseline","observe"].includes(mode))throw Error("Explicit training review required");
+    if(approved!==true||typeof read!=="function"||!["create","confirm","baseline","observe","replan"].includes(mode))throw Error("Explicit training review required");
     const c=context(id,read,guard);
     if(!same(c,reviewed))throw Error("Training context changed; review again");
     const before=c.record,b=before.bundle;
@@ -165,7 +201,7 @@ const tornTrainingLifecycle=(()=>{
     }
     const {historyRows,receipts}=ledgerRows(b,prior),now=Date.now();
     const session=mode==="create"?create(c.decision,historyRows,receipts,now):mode==="confirm"?confirm(c.decision,s,historyRows,receipts,now):
-      mode==="baseline"?baseline(c.decision,s,id,now):observe(c.decision,s,id,historyRows,receipts,now);
+      mode==="baseline"?baseline(c.decision,s,id,now):mode==="observe"?observe(c.decision,s,id,historyRows,receipts,now):replan(c.decision,s,historyRows,receipts,now);
     if(!tornTrainingRecovery.validSession(session,now,id))throw Error("Invalid resulting training session");
     const records=b.records.filter(r=>r.section!==section);
     records.push({section,value:JSON.stringify(session)});
@@ -182,7 +218,7 @@ const tornTrainingLifecycle=(()=>{
       if(!same(context(id,read,guard),c))throw Error("Training context changed; review again");
       const now=Date.now(),stamp=mode==="create"?c.decision.session.started:c.decision.at;
       if(mode==="baseline"||mode==="observe")sample(c.decision.sample,session,id,now);
-      else if(!fresh(stamp,now)||(mode==="create"&&session.deadline!=null&&session.deadline<=now))throw Error("Training review expired");
+      else if(!fresh(stamp,now)||(["create","replan"].includes(mode)&&session.deadline!=null&&session.deadline<=now))throw Error("Training review expired");
     };
     assertCurrent();
     return {before,after,assertCurrent,started:session.started,index:session.index};

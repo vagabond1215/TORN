@@ -139,6 +139,7 @@ async function run(options={}){
  alive=true;fake.afterCommit(null);const durable=fake.current;assert.equal((await invoke("confirm")).status,"stale");assert.deepEqual(fake.current,durable);
  assert.deepEqual((await db.readTrainingRetirement(id,yes,options)).record,durable);db.close();
  await observedRun(options);
+ await replanRun(options);
  console.log("PASS reviewed training creation, manual and observed prefix, estimates, stale/held/epoch, timing, retirement lineage and controlled transaction failures.");
 }
 async function observedRun(options){
@@ -242,6 +243,83 @@ async function observedRun(options){
  fake.quota(false);assert.equal((await invoke()).status,"committed");const durable=fake.current;
  assert.equal((await invoke()).status,"stale");assert.deepEqual(fake.current,durable);
  assert.equal(JSON.parse(val(durable,sess)).completed[0],null);db.close();
+}
+async function replanRun(options){
+ const initial=await fixture(options),s=copy(session);
+ const midnight=Math.floor((started+40000)/86400000)*86400000;
+ s.started=started<midnight?started-45000:started;
+ let c={...initial,decision:{kind:"create",session:s}},guard=yes;
+ const prep=(mode,review=c,approved=true)=>t.prepare(id,review,approved,()=>c,guard,mode,options);
+ const active=(await prep("create")).after;
+ c=decision(active,s.started+100,100);const confirmed=(await prep("confirm")).after;
+ const before=JSON.parse(val(confirmed,sess));
+ const stamp=s.started+12000,baseline={playerId:id,source:"API",statKey:"strength",sample:{at:stamp,barAt:stamp,cdAt:stamp+100,statAt:stamp+200,refillAt:stamp+300,energy:400,cap:150,happy:5000,maxHappy:5000,drug:988,booster:0,stat:1000,refillUsed:false}};
+ c={playerId:id,record:confirmed,journalPending:false,decision:{kind:"baseline",started:s.started,index:1,action:s.actions[1],sample:baseline}};
+ const armed=(await prep("baseline")).after;
+ const changedTrain={...train,at:30,end:30,energy:20,after:{...train.after,energy:380,stat:1020}};
+ const reviewed={playerId:id,record:armed,journalPending:false,decision:{kind:"replan",started:s.started,index:1,at:s.started+20000,reason:"Reviewed Energy change",attestedNoAdditionalActions:true,remaining:[changedTrain],deadline:null,cycleSpend:500}};
+ c=reviewed;const next=(await prep("replan")).after,out=JSON.parse(val(next,sess));
+ assert.equal(next.generation,armed.generation+1);assert.equal(out.started,s.started);assert.equal(out.index,1);
+ assert.deepEqual(out.actions,[s.actions[0],changedTrain]);assert.deepEqual(out.completed,before.completed);
+ assert.deepEqual(out.manualConfirmations,before.manualConfirmations);assert.equal(out.confirmedSpend,100);
+ assert.equal(out.cycleSpend,900);assert.equal(out.notBefore,s.started+30000);
+ assert.equal(out.observationBaseline,undefined);assert.deepEqual(out.planChanges[0].baseline,baseline);
+ assert.deepEqual(out.planChanges[0].before.remaining,[s.actions[1]]);
+ assert.deepEqual(out.planChanges[0].after.remaining,[changedTrain]);assert.deepEqual(out.periods,recovery.unknownPeriods());
+ assert.equal(out.drugUntil,before.drugUntil);assert.equal(val(next,spend),val(armed,spend));
+ assert.equal(val(next,"activity-spend"),val(armed,"activity-spend"));assert.equal(next.bundle.lineageRaw,armed.bundle.lineageRaw);
+ assert.equal(recovery.validSession(out,Date.now(),"456"),false);
+ for(const patch of [{attestedNoAdditionalActions:false},{index:0},{started:s.started-1},{at:stamp},{reason:""},{remaining:[]},{cycleSpend:-1},{deadline:s.started+100}]){
+  c={...reviewed,decision:{...reviewed.decision,...patch}};await assert.rejects(()=>prep("replan"),/review|deadline|estimate|evidence/i);
+ }
+ c=reviewed;await assert.rejects(()=>prep("replan",reviewed,false),/review/);
+ c={...reviewed,journalPending:true};await assert.rejects(()=>prep("replan"),/hold/);
+ c=reviewed;guard=()=>false;await assert.rejects(()=>prep("replan"),/epoch/);guard=yes;
+ // Cannot confirm a removed action or backdate to before replan.
+ c=decision(next,s.started+30000,0);c.decision.action=s.actions[1];await assert.rejects(()=>prep("confirm"),/Exact next/);
+ c=decision(next,s.started+20000,0);await assert.rejects(()=>prep("confirm"),/time/);
+ const tamper=copy(out);tamper.planChanges[0].after.remaining[0].energy=10;assert.equal(recovery.validSession(tamper),false);
+ const bad=copy(out);bad.planChanges[0].index=0;assert.equal(recovery.validSession(bad),false);
+ const changedAgain={...changedTrain,at:35,end:35};
+ c={...reviewed,record:next,decision:{...reviewed.decision,at:s.started+25000,remaining:[changedAgain],deadline:Date.now()+60000,cycleSpend:1100}};
+ const second=(await prep("replan")).after,secondSession=JSON.parse(val(second,sess));
+ assert.equal(secondSession.cycleSpend,1100);assert.equal(secondSession.planChanges.length,2);
+ assert.deepEqual(secondSession.planChanges[1].before.remaining,[changedTrain]);assert.deepEqual(secondSession.planChanges[0],out.planChanges[0]);
+ c={...c,record:second,decision:{...c.decision,at:s.started+26000,deadline:null}};await assert.rejects(()=>prep("replan"),/deadline/);
+ const secondReview={...reviewed,record:second,decision:{...reviewed.decision,at:s.started+26000,remaining:[changedAgain],deadline:secondSession.deadline,cycleSpend:1100}};
+ c=secondReview;await assert.rejects(()=>prep("replan"),/No reviewed/);
+ // Explicit baseline-only release: keep the original action, no confirmation.
+ c={...reviewed,decision:{...reviewed.decision,remaining:[s.actions[1]],cycleSpend:null}};
+ const released=(await prep("replan")).after,release=JSON.parse(val(released,sess));
+ assert.deepEqual(release.actions,s.actions);assert.equal(release.index,1);assert.deepEqual(release.planChanges[0].baseline,baseline);
+ assert.equal(release.observationBaseline,undefined);assert.equal(release.cycleSpend,900);
+ // The released sample must not become evidence for the new review.
+ c={playerId:id,record:released,journalPending:false,decision:{kind:"baseline",started:s.started,index:1,action:s.actions[1],sample:baseline}};
+ await assert.rejects(()=>prep("baseline"),/schedule/);
+ // Reject a malformed plan, removed prefix, and a later nominal plan that
+ // would overrun the deadline when rebased on the retained wait.
+ c={...reviewed,decision:{...reviewed.decision,remaining:[{...changedTrain,at:0,end:0}]}};
+ // Equal first-action offsets are structurally legal only when no prefix
+ // overlap exists; use a malformed duration to exercise validation.
+ c={...c,decision:{...c.decision,remaining:[{...changedTrain,end:1}]}};
+ await assert.rejects(()=>prep("replan"),/Invalid reviewed/);
+ c={...reviewed,decision:{...reviewed.decision,remaining:[{...changedTrain,at:30,end:600}],deadline:Date.now()+30000}};
+ await assert.rejects(()=>prep("replan"),/deadline/);
+ const altered=copy(secondSession);altered.planChanges[1].before.notBefore--;
+ assert.equal(recovery.validSession(altered),false);
+ c=decision(second,s.started+35000,0);const complete=(await prep("confirm")).after;
+ const final=JSON.parse(val(complete,sess));assert.equal(final.index,2);assert.deepEqual(final.planChanges,secondSession.planChanges);
+ const rc={playerId:id,record:complete,journalPending:false};
+ const retired=(await retire.prepare(id,rc,true,()=>rc,yes,options)).after;
+ assert.equal(rows(retired,spend).at(-1).cost,1100);assert.deepEqual(JSON.parse(rows(retired,hist)[0].retirement.sessionRaw).planChanges,final.planChanges);
+ // CAS: abort on hold, quota, epoch; stale old replan cannot rewrite.
+ const fake=fakeDatabase(armed),db=await g.open({indexedDB:fake.indexedDB});
+ c=reviewed;const invoke=()=>db.replanTraining(id,copy(c),true,()=>c,guard,options);
+ fake.afterPut(()=>{c={...reviewed,journalPending:true}});await assert.rejects(()=>invoke(),/hold/);assert.deepEqual(fake.current,armed);
+ c=reviewed;fake.afterPut(null);fake.quota(true);await assert.rejects(()=>invoke(),/Quota/);assert.deepEqual(fake.current,armed);
+ fake.quota(false);assert.equal((await invoke()).status,"committed");const durable=fake.current;
+ assert.equal((await invoke()).status,"stale");assert.deepEqual(fake.current,durable);
+ assert.deepEqual(JSON.parse(val(durable,sess)).planChanges,out.planChanges);db.close();
 }
 module.exports=run;
 if(require.main===module)run().catch(e=>{console.error(e);process.exitCode=1;});

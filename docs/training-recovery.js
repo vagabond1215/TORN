@@ -107,9 +107,63 @@ const tornTrainingRecovery=(()=>{
       Number.isInteger(step.energy/gymCost)&&-energy===step.energy&&happy<=25;
     return false;
   }
+  const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+  const unknownPeriods=()=>[1,7,28].map(days=>({days,gain:null,value:null,energy:null,costs:null}));
+  const replanWatermark=s=>s.planChanges?.at(-1)?.at??s.started-1;
+  const planPeriods=p=>Array.isArray(p)&&p.length===3&&p.every(period)&&new Set(p.map(v=>v.days)).size===3;
+  const deadlineOK=(before,after)=>nullable(after,date)&&(before===null||after!==null&&after<=before);
+  const reserveOK=(before,after)=>nullable(after,amount)&&(before===null||after!==null&&after>=before);
+  function planActions(actions,x){
+    return rows(actions)&&actions.length>0&&!actions.some(a=>a.type==="dvd"&&x.label!==templates.jump||a.type==="externalHappy"&&x.label!==templates.maxhappy);
+  }
+  // Reverse the suffix replacement chain. Prior plans are retained without
+  // recursive copies of whole sessions. A change never alters a confirmed
+  // action or its evidence, or counts a removed action as executed.
+  function validPlanChanges(x,now,playerId){
+    const changes=x.planChanges;
+    if(!Array.isArray(changes)||!changes.length||changes.length>12||!own(x,"manualConfirmations")||
+      own(x,"sequence")||!same(x.periods,unknownPeriods()))return false;
+    let actions=x.actions,deadline=x.deadline??null,reserve=x.cycleSpend,periods=x.periods,seq=null;
+    const confirmedAt=i=>i<0?x.started-1:x.manualConfirmations[i]?.at??high(x.observedConfirmations[i].after);
+    const evidenceStart=i=>x.manualConfirmations[i]?x.manualConfirmations[i].baseline?low(x.manualConfirmations[i].baseline):x.manualConfirmations[i].at:low(x.observedConfirmations[i].baseline);
+    for(let j=changes.length-1;j>=0;j--){
+      const c=changes[j];
+      if(!shape(c,["index","at","reason","attestedNoAdditionalActions","before","after","baseline"])||
+        !int(c.index,0,x.index)||!observed(c.at,now)||c.at>now||c.at<=confirmedAt(c.index-1)||
+        c.index<x.index&&c.at>=evidenceStart(c.index)||!str(c.reason,300)||c.attestedNoAdditionalActions!==true||
+        (j>0&&(c.index<changes[j-1].index||c.at<=changes[j-1].at))||
+        !shape(c.before,["remaining","deadline","cycleSpend","periods","sequence","notBefore"])||
+        !shape(c.after,["remaining","deadline","cycleSpend","notBefore"])||
+        !Array.isArray(c.before.remaining)||!c.before.remaining.length||!Array.isArray(c.after.remaining)||!c.after.remaining.length||
+        !nullable(c.before.deadline,date)||!nullable(c.before.cycleSpend,amount)||!planPeriods(c.before.periods)||
+        !nullable(c.before.sequence,sequence)||c.before.sequence&&templates[c.before.sequence[0].id]!==x.label||
+        !deadlineOK(c.before.deadline,c.after.deadline)||!reserveOK(c.before.cycleSpend,c.after.cycleSpend)||
+        !date(c.before.notBefore)||!date(c.after.notBefore)||c.after.notBefore<Math.max(c.before.notBefore,c.at+1,
+          Math.ceil(x.started+c.after.remaining[0].at*1000))||
+        c.after.deadline!==null&&(c.after.notBefore>=c.after.deadline||
+          c.after.remaining.some(a=>c.after.notBefore+(a.end-c.after.remaining[0].at)*1000>=c.after.deadline))||
+        (j>0&&c.index===changes[j-1].index&&c.before.notBefore!==changes[j-1].after.notBefore)||
+        !same(actions.slice(c.index),c.after.remaining)||deadline!==c.after.deadline||reserve!==c.after.cycleSpend||
+        !same(periods,unknownPeriods())||seq!==null)return false;
+      if(c.baseline===null&&same(c.before.remaining,c.after.remaining)&&c.before.deadline===c.after.deadline&&
+        c.before.cycleSpend===c.after.cycleSpend)return false;
+      if(c.baseline!==null){
+        if(!observation(c.baseline,playerId,x.statKey,now)||low(c.baseline)<=Math.max(confirmedAt(c.index-1),j?changes[j-1].at:0)||
+           high(c.baseline)>=c.at||low(c.baseline)<c.before.notBefore||
+           c.before.deadline!==null&&high(c.baseline)>=c.before.deadline)return false;
+      }
+      actions=[...actions.slice(0,c.index),...c.before.remaining];
+      if(!planActions(actions,x))return false;
+      deadline=c.before.deadline;reserve=c.before.cycleSpend;periods=c.before.periods;seq=c.before.sequence;
+    }
+    const last=changes.at(-1);
+    if(last.index===x.index&&(x.notBefore!==last.after.notBefore||
+      x.observationBaseline&&low(x.observationBaseline)<=last.at))return false;
+    return true;
+  }
   function validSession(x,now=Date.now(),playerId=null){
     const required=["version","label","source","stat","statKey","budget","excludeOwned","confirmedSpend","periods","drugRisk","started","index","actions","cycleSpend","notBefore","completed","timing","gym","maxEnergy"];
-    const keys=[...required,"sequence","deadline","recovered","lastConfirmed","drugUntil","boosterUntil","refillDay","statCheckpoint","watch","manualConfirmations","observedConfirmations","observationBaseline"];
+    const keys=[...required,"sequence","deadline","recovered","lastConfirmed","drugUntil","boosterUntil","refillDay","statCheckpoint","watch","manualConfirmations","observedConfirmations","observationBaseline","planChanges"];
     if(!shape(x,keys,required)||x.version!==1||!Object.values(templates).includes(x.label)||!["natural","optimal-budget"].includes(x.source)||!own(names,x.statKey)||names[x.statKey]!==x.stat||!nullable(x.budget,amount)||!bool(x.excludeOwned)||!amount(x.confirmedSpend)||!bool(x.drugRisk)||!observed(x.started,now)||!rows(x.actions)||!x.actions.length||!int(x.index,0,x.actions.length)||!nullable(x.cycleSpend,amount)||!date(x.notBefore)||!timing(x.timing)||!shape(x.gym,["name","energy","estimated"],["name","energy"])||!str(x.gym.name,120)||!int(x.gym.energy,1,1000)||!opt(x.gym.estimated,bool)||!int(x.maxEnergy,1,10000))return false;
     if(!Array.isArray(x.periods)||x.periods.length!==3||!x.periods.every(period)||new Set(x.periods.map(p=>p.days)).size!==3||!opt(x.sequence,sequence)||!opt(x.deadline,v=>nullable(v,date)))return false;
     if(x.sequence&&templates[x.sequence[0].id]!==x.label)return false;
@@ -165,6 +219,9 @@ const tornTrainingRecovery=(()=>{
           low(b)<x.notBefore||x.deadline!=null&&high(b)>=x.deadline)return false;
       }
     }
+    if(own(x,"planChanges")){
+      try{if(!validPlanChanges(x,now,playerId))return false;}catch{return false;}
+    }
     return true;
   }
   // Exact retirement proof is dormant until transactional session writers
@@ -193,7 +250,7 @@ const tornTrainingRecovery=(()=>{
       return e.reason==="Energy review"&&e.started===s.started&&e.label===s.label&&
         same(e.confirmed,s.actions.slice(0,s.index))&&same(e.completed,s.completed)&&
         e.confirmedSpend===s.confirmedSpend&&e.reservedSpend===s.cycleSpend&&
-        (s.lastConfirmed??s.started)<=e.ended&&(!s.index?s.confirmedSpend===0:true)&&
+        Math.max(s.lastConfirmed??s.started,replanWatermark(s),s.observationBaseline?high(s.observationBaseline):0)<=e.ended&&(!s.index?s.confirmedSpend===0:true)&&
         (e.retirement.kind!=="held"||parseStage(e.retirement.stageRaw,e.retirement.playerId,now).restoredAt<=e.ended);
     }catch{return false;}
   }
@@ -280,5 +337,5 @@ const tornTrainingRecovery=(()=>{
     if(!num(result.gain)||!num(result.used))throw Error("Invalid remaining projection");
     return {savedConfirmed:review.savedConfirmed,reviewedConfirmed:review.reviewedConfirmed,remaining:result.actions,generatedAt:result.generatedAt,gain:result.gain,used:result.used,complete:expected.length===0};
   }
-  return {validSession,validHistory,retirementSession,prepareReview,reviewKey,stageValue,parseStage,readStage,held,journalHeld,discardStage,evidenceReport,reviewPrefix,validatePreview,observation,observedMatch,observationLow:low,observationHigh:high};
+  return {validSession,validHistory,retirementSession,prepareReview,reviewKey,stageValue,parseStage,readStage,held,journalHeld,discardStage,evidenceReport,reviewPrefix,validatePreview,observation,observedMatch,observationLow:low,observationHigh:high,replanWatermark,unknownPeriods};
 })();
