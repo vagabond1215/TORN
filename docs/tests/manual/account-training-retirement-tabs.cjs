@@ -22,15 +22,16 @@ async function page(context,origin,name,id){
   let epoch=0,db=await tornAccountTransactionStore.open({name});
   const lease=()=>{const captured=epoch;return ()=>epoch===captured;};
   window.fixture={
-   seed:async({held=false,many=false,resumable=false}={})=>{
+   seed:async({held=false,many=false,resumable=false,heldResources=false}={})=>{
     const now=Date.now(),started=now-60000,initial={energy:150,happy:5000,drug:0,booster:0,stat:1000};
     const boosted={...initial,energy:400,drug:1000};
     const train=(at)=>({type:"train",at,end:at,quantity:1,energy:10,before:boosted,after:{...boosted,energy:390,stat:1010},reason:null});
     const actions=[{type:"xanax",at:0,end:0,quantity:1,energy:null,before:initial,after:boosted,reason:null},...Array.from({length:many?399:1},(_,i)=>train(i+1))];
     const index=resumable?0:many?actions.length:1,completed=Object.fromEntries(Array.from({length:index},(_,i)=>[i,held?null:started+100+i]));
     const session={version:1,label:"Maximum Energy",source:"optimal-budget",stat:"Strength",statKey:"strength",budget:900,excludeOwned:true,confirmedSpend:held?0:100,periods:[1,7,28].map(days=>({days,gain:null,value:null,energy:null,costs:null})),drugRisk:true,started,index,actions,cycleSpend:held?null:900,notBefore:0,completed,timing:{xanaxCD:1000,ecstasyCD:1000,boosterCap:86400,candyCD:100,dvdCD:100},gym:{name:"Gym",energy:10},maxEnergy:150,...(resumable?{}:held?{recovered:{0:true}}:{lastConfirmed:started+100+index-1})};
+    if(heldResources)session.timing.candyCD=1800;
     if(!tornTrainingRecovery.validSession(session))throw Error("Invalid synthetic session");
-    const trainingState={kind:held?"held":"active",stageRaw:held?tornTrainingRecovery.stageValue(id,session,now-2000,now-1000):null};
+    const trainingState={kind:held?"held":"active",stageRaw:held?tornTrainingRecovery.stageValue(id,session,now-(heldResources?6000:2000),now-(heldResources?5000:1000)):null};
     const old={started:started-100*86400000,at:started-100*86400000+10,cost:50};
     const records=[{section:"activity-spend",value:JSON.stringify([{id:"manual-old",kind:"war",at:old.at,cost:123,source:"Manual confirmation"}])},{section:"calendar-events",value:"[]"},{section:"notes:gym",value:"keep"},{section:"training-session-review",value:JSON.stringify(session)},{section:"training-spend-estimates",value:JSON.stringify([old])}].sort((a,b)=>a.section.localeCompare(b.section));
     const omitted=[],manifest=await tornAccountRevisions.observe(tornAccountRevisions.empty(id),{records,omitted},id),lineage=await tornCalendarLineage.initialize({records,omitted,manifest},id);
@@ -387,14 +388,14 @@ async function lifecycle(context,origin,observedMode=false,replanMode=false,chec
   assert.equal((await a.evaluate(()=>fixture.otherOwner())).status,"absent");
  }finally{await Promise.all([a.close(),b.close()]);}
 }
-async function heldRecoveryScenario(context,origin,changed=false){
+async function heldRecoveryScenario(context,origin,changed=false,resource=false){
  const name="torn-held-recovery:"+randomUUID(),id="999999913",a=await page(context,origin,name,id),b=await page(context,origin,name,id);
  try{
-  const held=await a.evaluate(()=>fixture.seed({held:true,resumable:true}));
+  const held=await a.evaluate(resource=>fixture.seed({held:true,resumable:true,heldResources:resource}),resource);
   const s=JSON.parse(val(held,"training-session-review")),stage=JSON.parse(held.trainingState.stageRaw);
   // Synthetic stage restore is one second before seed; all channel
   // timestamps must be subsequent to it, but not in the future.
-  const stamp=Date.now()-500;
+  const stamp=Date.now()-(resource?3500:500);
   const sample={playerId:id,source:"API",statKey:s.statKey,sample:{at:stamp,barAt:stamp,cdAt:stamp+100,statAt:stamp+200,refillAt:stamp+300,energy:150,cap:150,happy:5000,maxHappy:5000,drug:0,booster:0,stat:1000,refillUsed:false}};
   assert.ok(stamp>stage.restoredAt);
   const decision={kind:"resume",started:s.started,index:s.index,at:stamp+400,reason:"Reviewed restored plan",attestedNoAdditionalActions:true,sample};
@@ -430,8 +431,34 @@ async function heldRecoveryScenario(context,origin,changed=false){
    assert.equal(rs.confirmedSpend,0);assert.equal(rs.cycleSpend,null);
   }
   await a.evaluate(()=>fixture.reopen());assert.deepEqual((await a.evaluate(()=>fixture.read())).record,released);
+  let nextSession=rs,nextRecord=released;
+  if(resource){
+   const stamp2=Date.now()-500,at=stamp2+400;
+   const before={energy:150,happy:5000,drug:0,booster:0,stat:1000},after={...before,happy:5025,booster:1800};
+   const candy={type:"candy",at:0,end:0,quantity:1,energy:null,before,after,reason:null};
+   const fresh={...sample,sample:{...sample.sample,...before,at:stamp2,barAt:stamp2,cdAt:stamp2+100,statAt:stamp2+200,refillAt:stamp2+300}};
+   const policy={playerId:id,source:"API",sources:Object.fromEntries(["profile","travel","races","factionWars","gym","education","icons"].map(k=>[k,stamp2])),homeReady:true,racingIdle:true,war:null,reservations:[]};
+   const resources={playerId:id,source:"API",kind:"candy",sources:{inventory:stamp2,itemCatalog:stamp2,perks:stamp2},item:{id:1234,name:"Lollipop",category:"Candy",owned:5,happyGain:25},points:null,drugAllowed:null,reserveXanax:null,boosterCap:86400,unitSeconds:1800};
+   const reviewDecision={kind:"schedule",started:s.started,index:0,at,reason:"Fresh resource review after held release",attestedNoAdditionalActions:true,remaining:[candy],cycleSpend:null,sample:fresh,policy,resources};
+   for(const interrupt of ["hold","epoch","close"]){
+    const reviewed=await a.evaluate(()=>fixture.review());
+    await assert.rejects(()=>a.evaluate(args=>fixture.lifecycle(args),{review:reviewed,decision:reviewDecision,interrupt}),/hold|epoch|closed|abort/i);
+    assert.deepEqual((await b.evaluate(()=>fixture.read())).record,released);
+    if(interrupt==="close")await a.evaluate(()=>fixture.reopen());
+   }
+   const [ar2,br2]=await Promise.all([a.evaluate(()=>fixture.review()),b.evaluate(()=>fixture.review())]);
+   const raced=await Promise.all([a.evaluate(args=>fixture.lifecycle(args),{review:ar2,decision:reviewDecision}),b.evaluate(args=>fixture.lifecycle(args),{review:br2,decision:reviewDecision})]);
+   assert.deepEqual(raced.map(x=>x.status).sort(),["committed","stale"]);
+   nextRecord=(await b.evaluate(()=>fixture.read())).record;nextSession=JSON.parse(val(nextRecord,"training-session-review"));
+   assert.deepEqual(nextSession.heldRecovery,rs.heldRecovery);
+   assert.deepEqual(nextSession.planChanges.at(-1).scheduler.savedBounds,{drugUntil:rs.drugUntil,boosterUntil:rs.boosterUntil});
+   assert.deepEqual(nextSession.planChanges.at(-1).scheduler.resources,resources);
+   await a.evaluate(()=>fixture.reopen());assert.deepEqual((await a.evaluate(()=>fixture.read())).record,nextRecord);
+   const reviewed=await a.evaluate(()=>fixture.review());
+   await assert.rejects(()=>a.evaluate(args=>fixture.lifecycle(args),{review:reviewed,decision:{kind:"confirm",started:s.started,index:0,action:candy,at:Date.now(),estimatedCost:100}}),/cost must remain unknown/);
+  }
   const review=await a.evaluate(()=>fixture.review());
-  const confirm={kind:"confirm",started:s.started,index:0,action:rs.actions[0],at:Date.now(),estimatedCost:changed?null:100};
+  const confirm={kind:"confirm",started:s.started,index:0,action:nextSession.actions[0],at:Date.now(),estimatedCost:changed||resource?null:100};
   assert.equal((await a.evaluate(args=>fixture.lifecycle(args),{review,decision:confirm})).status,"committed");
   const progressed=(await b.evaluate(()=>fixture.read())).record;
   assert.deepEqual(JSON.parse(val(progressed,"training-session-review")).heldRecovery,rs.heldRecovery);
@@ -440,11 +467,12 @@ async function heldRecoveryScenario(context,origin,changed=false){
   const final=(await a.evaluate(()=>fixture.ordinaryRead())).record;check(progressed,final,false);
   const archived=JSON.parse(JSON.parse(val(final,"training-cycle-history"))[0].retirement.sessionRaw);
   assert.equal(archived.heldRecovery.stageRaw,held.trainingState.stageRaw);
-  if(changed)assert.deepEqual(archived.planChanges,rs.planChanges);
+  if(changed||resource)assert.deepEqual(archived.planChanges,nextSession.planChanges);
+  if(resource)assert.equal(archived.boosterUntil,confirm.at+(86400+1800)*1000);
  }finally{await Promise.all([a.close(),b.close()]);}
 }
 async function main(){
- const arg=process.argv[2]??"10",quota=arg==="--quota",uncertainMode=arg==="--uncertain-retirement",observedMode=arg==="--observed",replanMode=arg==="--replan",checkpointMode=arg==="--checkpoint",changedHeldMode=arg==="--changed-held",heldMode=arg==="--held-recovery"||changedHeldMode,unresolvedMode=arg==="--unresolved-resources",historicalResourceMode=arg==="--historical-resources",resourceMode=arg==="--resources"||historicalResourceMode||unresolvedMode,schedulerMode=arg==="--scheduler"||resourceMode,lifecycleMode=arg==="--lifecycle"||observedMode||replanMode||checkpointMode||heldMode||schedulerMode,trials=quota?1:(lifecycleMode||uncertainMode)?Number(process.argv[3]??"10"):Number(arg);
+ const arg=process.argv[2]??"10",quota=arg==="--quota",uncertainMode=arg==="--uncertain-retirement",observedMode=arg==="--observed",replanMode=arg==="--replan",checkpointMode=arg==="--checkpoint",changedHeldMode=arg==="--changed-held",heldResourceMode=arg==="--held-resources",heldMode=arg==="--held-recovery"||changedHeldMode||heldResourceMode,unresolvedMode=arg==="--unresolved-resources",historicalResourceMode=arg==="--historical-resources",resourceMode=arg==="--resources"||historicalResourceMode||unresolvedMode,schedulerMode=arg==="--scheduler"||resourceMode,lifecycleMode=arg==="--lifecycle"||observedMode||replanMode||checkpointMode||heldMode||schedulerMode,trials=quota?1:(lifecycleMode||uncertainMode)?Number(process.argv[3]??"10"):Number(arg);
  assert.ok(Number.isInteger(trials)&&trials>=1&&trials<=100);
  let browser;
  try{
@@ -453,7 +481,7 @@ async function main(){
   browser=await chromium.launch({channel:"chrome",ignoreDefaultArgs:["--no-sandbox"]});
   for(let i=0;i<trials;i++){
    const context=await browser.newContext();
-   try{if(heldMode)await heldRecoveryScenario(context,origin,changedHeldMode);else if(lifecycleMode)await lifecycle(context,origin,observedMode,replanMode,checkpointMode,schedulerMode,resourceMode,historicalResourceMode,unresolvedMode);else if(uncertainMode){await scenario(context,origin,false,false,true);await scenario(context,origin,true,false,true);}else{await scenario(context,origin,false,quota);if(!quota)await scenario(context,origin,true);await completedEpoch(context,origin);}}
+   try{if(heldMode)await heldRecoveryScenario(context,origin,changedHeldMode,heldResourceMode);else if(lifecycleMode)await lifecycle(context,origin,observedMode,replanMode,checkpointMode,schedulerMode,resourceMode,historicalResourceMode,unresolvedMode);else if(uncertainMode){await scenario(context,origin,false,false,true);await scenario(context,origin,true,false,true);}else{await scenario(context,origin,false,quota);if(!quota)await scenario(context,origin,true);await completedEpoch(context,origin);}}
    finally{await context.close();}
    console.log("PASS "+(lifecycleMode?"lifecycle":"retirement")+" trial "+(i+1));
   }

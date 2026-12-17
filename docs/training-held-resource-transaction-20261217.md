@@ -1,0 +1,34 @@
+# Held-origin owned-resource scheduler eligibility — 17 December 2026
+
+**HOLD. Dormant implementation candidate.** Repository `vagabond1215/TORN`, branch `codex/account-persistence-safety-1216`, parent `ba1020d9b632d703c355f2ecc5e3d8e567cbb113`, scope `docs/`. See [current continuation](main-site-persistence-continuation-20261217.md), [held recovery](training-held-recovery-transaction-20261216.md), [changed-state reconciliation](training-changed-held-transaction-20261216.md), [resource scheduler](training-resource-scheduler-transaction-20261216.md) and [historical resource reconciliation](training-historical-resource-transaction-20261217.md).
+
+## Implemented boundary
+
+- Extend existing resource-backed `reviewTrainingSchedule` after an explicitly reviewed compatible held release or changed-state gym-only scheduler release. No new storage API or authority. The release itself is not authorization of a paid action. `resumeHeldTrainingSchedule` remains gym-only; the linked first scheduler review at its release time must not contain resources. A later distinct review is required, with coherent fresh owner/stat/policy/resource evidence, all resource source timestamps strictly later than original release and previous review/confirmation watermark. Existing single-owned-action head plus projected gym-only tail, expiry, activity deadline, inventory/points, cooldown, war reserve and cost-unknown restrictions remain.
+- Historical replay starts from exact `heldBounds`: max of original saved absolute drug/booster bounds and original held-release observation absolute bounds. Once a new resource review is present, all newly added plan reviews must be scheduler reviews beginning at the original restored index, retaining exact prior review prefix. A plain compatible release that advanced through an unscheduled manual action before scheduler enrollment is intentionally ineligible for this extension. No new resource review at release timestamp. Unsupported legacy prefixes, nested held restorations, observation baselines, unresolved resources and ambiguous historical disposition remain held or explicitly retired under existing rules.
+- Reconstruct conservative post-release bounds per new review in order. Each resource review's savedBounds must equal the reconstructed floors, not just be greater than a later confirmation floor. Only the last review at each completed index counts. A confirmed resource updates exact floors using the existing conservative paidBounds; historical recovery also includes the absolute observed cooldowns, with unknown execution timestamp/quantity/cost. Gym-only steps preserve bounds. Final retained bounds must match the exact replay result, so tampering with either the stored resource snapshot's floors or the final cooldowns is rejected. Preserve exact stageRaw, original session identity, previous review chain and attributed prefix. Prior scheduler history retains existing validation. For sessions with no new resource review, existing held-bound checks remain unchanged.
+- Correct a general historical resource replay flaw: observed cooldown floors must not be replaced by smaller projected floors computed before including observed values. Take maximum instead. This strengthens validation; no new permission or source trust.
+- No new inventory purchases, future inventory assumptions, paid multi-action authorization, actual expenditure inference, automated actions, extra API reads, or production storage/UI activation. A subsequent action still needs its own fresh review. Explicit uncertain archival disposition remains a terminal archive, not a route back into an active session. Trusted adapter must verify owner/lease, catalog, actual inventory/points, fresh noncached/nonerrored policy and resource sources, changed restrictions and review-to-commit context.
+
+## Validation
+
+Actual native checkout attempt: Node v22.16.0; git ls-remote failed "Could not resolve host: github.com". Exact staged sources fetched through authenticated connector. Three changed JS/CJS files compiled using V8 Function. Nine actual fixture bodies passed in adapted strict assertion/fs harness with deterministic digest/random substitutes where applicable. This is not native Node/Chrome, true IndexedDB contention or authenticated API acceptance.
+
+| Fixture | Adapted assertions |
+|---|---:|
+| account-training-lifecycle | 1208 |
+| account-training-retirement | 132 |
+| account-transaction-store | 22 |
+| account-expense-transaction | 21 |
+| account-calendar-transaction | 36 |
+| account-storage | 54 |
+| account-revisions | 91 |
+| account-ledger-preservation | 54 |
+| training-recovery | 114 |
+| Total | 1732 |
+
+286 additional assertions: all five resource types after compatible and changed-state releases, preserved original backup and review chain, exact saved/final bounds, resource evidence freshness and tamper rejection, conservative reserve, unknown expenditure, separate manual confirmation, required fresh gym review, retirement, blocked drug/booster floors, prohibited initial paid release, pre-scheduler manual progression refusal, delayed historical candy recovery, controlled hold/quota/stale replay. Initial delayed candy fixture used a post booster duration 26 seconds above the retained interval's expected end and failed; corrected synthetic duration to 1874 seconds (no validator relaxation) and reran all nine. Original fixture assertions retained. New native `--held-resources` mode exercises compatible release followed by separately reviewed owned candy, competing requests, hold/epoch/close, reopen, rejection of non-null cost and exact retirement. Syntax checked only; not executed. Changed-state and all five resource variants are covered by adapted fixtures, not native browser tests.
+
+## Next bounded work
+
+Extend mixed multi-consumable *planning* only: a bounded advisory suffix may include multiple projected resource actions, while the exact current head alone receives resource-backed review. Preserve future stock/points/cooldown uncertainty; no automatic execution, no speculative purchases or guaranteed future eligibility. A fresh authenticated per-index review remains mandatory, and historical replay must validate exact reviewed head and retain each projected suffix without treating tail as observed/authorized. Consider narrow plan limits, current resource budget and no assumed regeneration. If safe generalization cannot be established, restrict suffix shape and retain the existing one-action boundary. Then rehab early-return transactional reconciliation, portable lineage-aware backups, durable migration authority, older-client isolation, full native/authenticated acceptance and explicit activation/rollback. Mixed historical inference, unsupported legacy attribution and changed capacity/refill/deadline policy remain unresolved. All release gates remain HOLD.

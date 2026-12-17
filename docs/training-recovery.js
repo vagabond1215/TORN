@@ -244,9 +244,8 @@ const tornTrainingRecovery=(()=>{
   function paidPlan(e,s,at,id,remaining,notBefore,deadline){
     const a=remaining[0],k=a.type,v=e.sample.sample,r=e.resources,b=e.savedBounds;
     if(!paidKinds.includes(k)||remaining.slice(1).some(x=>x.type!=="train")||
-      a.quantity!==1||a.reason==="Manual Max Candy; quantity unverified"||a.midnightRefill||
-      s.heldRecovery&&s.heldRecovery.at<=at)
-      throw Error("Single reviewed consumable head required; held-origin paid extension unavailable");
+      a.quantity!==1||a.reason==="Manual Max Candy; quantity unverified"||a.midnightRefill)
+      throw Error("Single reviewed consumable head required");
     const sourceKeys=k==="refill"?["money"]:["inventory","itemCatalog","perks"];
     if(!shape(r,["playerId","source","kind","sources","item","points","drugAllowed","reserveXanax","boosterCap","unitSeconds"])||
       r.playerId!==id||r.source!=="API"||r.kind!==k||!shape(r.sources,sourceKeys)||
@@ -498,7 +497,7 @@ const tornTrainingRecovery=(()=>{
             drugFloor=Math.max(drugFloor,Math.ceil(o.after.sample.cdAt+o.after.sample.drug*1000));
             boosterFloor=Math.max(boosterFloor,Math.ceil(o.after.sample.cdAt+o.after.sample.booster*1000));
           }
-          drugFloor=bounds.drugUntil??drugFloor;boosterFloor=bounds.boosterUntil??boosterFloor;
+          drugFloor=Math.max(drugFloor,bounds.drugUntil??0);boosterFloor=Math.max(boosterFloor,bounds.boosterUntil??0);
         }
       }
       if((x.drugUntil??0)<drugFloor||(x.boosterUntil??0)<boosterFloor)return false;
@@ -559,6 +558,32 @@ const tornTrainingRecovery=(()=>{
     return {drugUntil:Math.max(s.drugUntil??0,Math.ceil(v.cdAt+v.drug*1000)),
       boosterUntil:Math.max(s.boosterUntil??0,Math.ceil(v.cdAt+v.booster*1000))};
   }
+  // Resource reviews after release must start from the exact recovered
+  // cooldown floors, not from caller-provided zeroes or today's sample.
+  // A reviewed gym-only release is still separate from a paid review.
+  function heldResourceBounds(x,s,h,added,id,now){
+    let bounds=heldBounds(s,h);
+    if(!added.length||added[0].index!==s.index||added.some(c=>!c.scheduler))return null;
+    for(let j=0;j<added.length;j++){
+      const c=added[j],e=c.scheduler;
+      if(!own(e,"resources"))continue;
+      const previous=Math.max(h.at,j?added[j-1].at:0,evidenceEnd(x,c.index-1));
+      if(c.at<=h.at||!same(e.savedBounds,bounds)||
+        Object.values(e.resources.sources).some(at=>at<=previous))return null;
+      if(c.index>=x.index||added[j+1]?.index===c.index)continue;
+      const k=c.after.remaining[0].type,m=x.manualConfirmations[c.index],o=x.observedConfirmations?.[c.index];
+      if(o?.historical){
+        if(!historicalResourceMatch(x,c,o,id,now))return null;
+        const next=paidBounds({...bounds,timing:s.timing},k,o.historical.at,e);
+        bounds={drugUntil:Math.max(bounds.drugUntil,next.drugUntil??0,Math.ceil(o.after.sample.cdAt+o.after.sample.drug*1000)),
+          boosterUntil:Math.max(bounds.boosterUntil,next.boosterUntil??0,Math.ceil(o.after.sample.cdAt+o.after.sample.booster*1000))};
+      }else{
+        if(!m||m.estimatedCost!==null)return null;
+        bounds={...bounds,...paidBounds({...bounds,timing:s.timing},k,m.at,e)};
+      }
+    }
+    return bounds;
+  }
   function validHeldRecovery(x,now,playerId){
     const h=x.heldRecovery;
     if(!shape(h,["stageRaw","at","reason","attestedNoAdditionalActions","sample","mode"],["stageRaw","at","reason","attestedNoAdditionalActions","sample"])||
@@ -581,11 +606,13 @@ const tornTrainingRecovery=(()=>{
       const c=added[0];
       // One atomic release and suffix review, not two independently
       // reusable reviews. Both retained copies must agree exactly.
-      if(!c?.scheduler||c.index!==s.index||c.at!==h.at||c.reason!==h.reason||
+      if(!c?.scheduler||own(c.scheduler,"resources")||c.index!==s.index||c.at!==h.at||c.reason!==h.reason||
         c.attestedNoAdditionalActions!==h.attestedNoAdditionalActions||!same(c.scheduler.sample,h.sample)||
         c.before.notBefore!==s.notBefore||added.slice(1).some(v=>v.at<=h.at||v.index<s.index))return false;
-      if(x.drugUntil!==heldBounds(s,h).drugUntil||x.boosterUntil!==heldBounds(s,h).boosterUntil)return false;
     }else if(added.some(c=>c.at<=h.at||c.index<s.index))return false;
+    const paid=added.some(c=>c.scheduler&&own(c.scheduler,"resources"));
+    const bounds=paid?heldResourceBounds(x,s,h,added,id,now):heldBounds(s,h);
+    if(!bounds||((reconciled||paid)&&(x.drugUntil!==bounds.drugUntil||x.boosterUntil!==bounds.boosterUntil)))return false;
     let actions=x.actions,deadline=x.deadline??null,reserve=x.cycleSpend,periods=x.periods,seq=x.sequence??null;
     for(const c of changes.slice(prior.length).reverse()){
       actions=[...actions.slice(0,c.index),...c.before.remaining];
@@ -595,7 +622,6 @@ const tornTrainingRecovery=(()=>{
       !same(periods,s.periods)||!same(seq,s.sequence??null))return false;
     if(x.index>s.index&&evidenceStart(x,s.index)<=h.at)return false;
     if(x.index===s.index){
-      const bounds=heldBounds(s,h);
       if(x.lastConfirmed!==s.lastConfirmed||x.confirmedSpend!==s.confirmedSpend||x.refillDay!==s.refillDay||
         x.drugUntil!==bounds.drugUntil||x.boosterUntil!==bounds.boosterUntil||
         x.notBefore!==(changes.length>prior.length?changes.at(-1).after.notBefore:s.notBefore)||

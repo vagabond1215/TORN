@@ -1,5 +1,7 @@
 # Reviewed resource-backed training scheduler — 16 December 2026 (US Eastern)
 
+> Current successor: [held-origin owned-resource scheduler](training-held-resource-transaction-20261217.md) and [continuation](main-site-persistence-continuation-20261217.md). Historical checkpoint below.
+
 **HOLD. Dormant implementation candidate.** Canonical repository `vagabond1215/TORN`, branch `codex/account-persistence-safety-1216`, scope `docs/`, parent `5d27cbb6aed6efa65b1ff186dc78986b53a02a76`. Continues [changed-state held reconciliation](training-changed-held-transaction-20261216.md), [scheduler/deadline reconciliation](training-scheduler-transaction-20261216.md) and prior lifecycle/replan/retirement boundaries. No live API request, UI writer, enrollment, migration, deployment, purchases, gameplay or account data changed.
 
 ## Implemented boundary
@@ -59,3 +61,8 @@ Historical consumable/ambiguous-prefix reconciliation: preserve evidence without
 ### Reviewed historical resource reconciliation · 17 December 2026
 
 See [reviewed historical resource reconciliation](training-historical-resource-transaction-20261217.md) for the dormant single reviewed owned-resource action after a disconnected interval, exact before/post evidence, unknown event time/quantity/cost, retained deadline and reserve, 1,326 adapted assertions and unexecuted native historical-resources mode. Explicit unresolved evidence persistence, mixed/legacy attribution and paid held-origin reviews remain pending. All production activation and independent PR gates remain HOLD.
+
+
+### Held-origin owned-resource eligibility · 17 December 2026
+
+See [held resource scheduler contract](training-held-resource-transaction-20261217.md) and [current continuation](main-site-persistence-continuation-20261217.md). Separate resource review after compatible or gym-only changed-state release, exact original backup/review and reconstructed cooldown floors; 1,732 adapted assertions, native probe unexecuted. Next: bounded multi-consumable advisory suffix planning without authorizing the tail. All activation and independent PR gates remain HOLD.

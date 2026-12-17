@@ -1,5 +1,7 @@
 # Explicit uncertain historical retirement — 17 December 2026
 
+> Current successor: [held-origin owned-resource scheduler](training-held-resource-transaction-20261217.md) and [continuation](main-site-persistence-continuation-20261217.md). Historical checkpoint below.
+
 **HOLD. Dormant candidate.** Repository `vagabond1215/TORN`, branch `codex/account-persistence-safety-1216`, parent `96501876f24dc9193eef305f41634d3d33c258ac`, scope `docs/`. Current work order: [continuation](main-site-persistence-continuation-20261217.md).
 
 ## Implemented boundary
@@ -33,3 +35,8 @@ Native attempt this turn: Node v22.16.0; git ls-remote failed DNS ("Could not re
 ## Next bounded work
 
 Extend held-origin resource eligibility with exact provenance and conservative cooldown/resource reservations, starting with one owned-resource action after a compatible held recovery. Inspect heldRecovery validation and historical scheduler reverse reconstruction, preserve original stage/prefix and every prior review, refuse ambiguous disposition or baseline and unsupported legacy attribution. Do not promote unresolved mixed prefixes or clear evidence; those remain explicitly archived or held pending separately justified evidence policy. Then bounded multi-resource plan review, rehab early-return, portable transactional backup, durable migration authority, old-client isolation, explicit activation/rollback. Trusted production adapter, native/browser/authenticated acceptance and integration remain HOLD.
+
+
+### Held-origin owned-resource eligibility · 17 December 2026
+
+See [held resource scheduler contract](training-held-resource-transaction-20261217.md) and [current continuation](main-site-persistence-continuation-20261217.md). Separate resource review after compatible or gym-only changed-state release, exact original backup/review and reconstructed cooldown floors; 1,732 adapted assertions, native probe unexecuted. Next: bounded multi-consumable advisory suffix planning without authorizing the tail. All activation and independent PR gates remain HOLD.

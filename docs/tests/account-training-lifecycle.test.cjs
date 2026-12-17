@@ -146,6 +146,7 @@ async function run(options={}){
  await changedHeldRun(options);
  await resourceRun(options);
  await historicalResourceRun(options);
+ await heldResourceRun(options);
  console.log("PASS reviewed training creation, manual and observed prefix, estimates, stale/held/epoch, timing, retirement lineage and controlled transaction failures.");
 }
 async function observedRun(options){
@@ -942,6 +943,110 @@ async function historicalResourceRun(options){
  f2.quota(false);assert.equal((await save()).status,"committed");const saved=f2.current;
  assert.equal((await save()).status,"stale");assert.deepEqual(f2.current,saved);db2.close();
  }finally{Date.now=originalNow;}
+}
+async function heldResourceRun(options){
+ const realNow=Date.now,base=Math.floor(realNow()/86400000)*86400000-86400000+3600000;
+ let clock=base+20000;Date.now=()=>clock;
+ try{
+ const initial=await fixture(options),original=copy(session);
+ original.started=base;original.label="Happy jump";
+ original.timing={...original.timing,xanaxCD:25200,ecstasyCD:12900,candyCD:1800,dvdCD:21600};
+ const asHeld=async(record,stored,stageAt=base+2000)=>{
+  const records=record.bundle.records.filter(e=>e.section!==sess);
+  records.push({section:sess,value:JSON.stringify(stored)});records.sort((a,b)=>a.section.localeCompare(b.section));
+  const manifest=await r.observe(JSON.parse(record.bundle.manifestRaw),{records,omitted:[],deleted:record.bundle.markers},id,options);
+  return {...record,bundle:{...record.bundle,records,manifestRaw:JSON.stringify(manifest)},trainingState:{kind:"held",stageRaw:recovery.stageValue(id,stored,stageAt-1000,stageAt)}};
+ };
+ const held=await asHeld(initial.record,original);
+ const sample=(at,patch={})=>({playerId:id,source:"API",statKey:"strength",sample:{at,barAt:at,cdAt:at+100,statAt:at+200,refillAt:at+300,energy:150,cap:150,happy:5000,maxHappy:5000,drug:0,booster:0,stat:1000,refillUsed:false,...patch}});
+ const policy=(at,patch={})=>({playerId:id,source:"API",sources:Object.fromEntries(["profile","travel","races","factionWars","gym","education","icons"].map(k=>[k,at])),homeReady:true,racingIdle:true,war:null,reservations:[],...patch});
+ let c,guard=yes;
+ const prep=(mode,review=c,approved=true)=>t.prepare(id,review,approved,()=>c,guard,mode,options);
+ const plain={playerId:id,record:held,journalPending:false,decision:{kind:"resume",started:base,index:0,at:base+10000,reason:"Compatible restoration",attestedNoAdditionalActions:true,sample:sample(base+9000)}};
+ c=plain;const released=(await prep("resume")).after,rs=JSON.parse(val(released,sess));
+ const before={energy:120,happy:4200,drug:0,booster:300,stat:1005};
+ const gym={...train,at:0,end:0,before,after:{...before,energy:110,stat:1015}};
+ const changed={...plain,decision:{...plain.decision,kind:"resumeSchedule",remaining:[gym],cycleSpend:900,sample:sample(base+9000,before),policy:policy(base+9000)}};
+ c=changed;const reconciled=(await prep("resumeSchedule")).after,cs=JSON.parse(val(reconciled,sess));
+ const effects={xanax:{energy:370,happy:4275,drug:25200},ecstasy:{happy:8400,drug:12900},candy:{happy:4225,booster:2100},dvd:{happy:6700,booster:21900},refill:{energy:150}};
+ const make=(record,k,stamp=base+14000,patch={})=>{
+  const saved=JSON.parse(val(record,sess)),after={...before,...effects[k]};
+  const step={type:k,at:0,end:0,quantity:1,energy:null,before,after,reason:null};
+  const tail={...train,at:10,end:10,before:after,after:{...after,energy:after.energy-10,stat:1015}};
+  const resources={playerId:id,source:"API",kind:k,sources:k==="refill"?{money:stamp}:{inventory:stamp,itemCatalog:stamp,perks:stamp},
+   item:k==="refill"?null:{id:1234,name:{xanax:"Xanax",ecstasy:"Ecstasy",candy:"Lollipop",dvd:"Erotic DVD"}[k],category:["xanax","ecstasy"].includes(k)?"Drug":k==="candy"?"Candy":"Booster",owned:5,happyGain:k==="candy"?25:k==="dvd"?2500:null},
+   points:k==="refill"?45:null,drugAllowed:["xanax","ecstasy"].includes(k)?true:null,reserveXanax:k==="xanax"?0:null,
+   boosterCap:["candy","dvd"].includes(k)?86400:null,unitSeconds:k==="candy"?1800:k==="dvd"?21600:null};
+  return {playerId:id,record,journalPending:false,decision:{kind:"schedule",started:base,index:saved.index,at:stamp+1000,reason:"Fresh owned-resource review after release",attestedNoAdditionalActions:true,remaining:[step,tail],cycleSpend:500,sample:sample(stamp,before),policy:policy(stamp),resources,...patch}};
+ };
+ for(const record of [released,reconciled])for(const k of Object.keys(effects)){
+  clock=base+20000;
+  const previous=JSON.parse(val(record,sess)),review=make(record,k),d=review.decision;c=review;
+  const scheduled=(await prep("schedule")).after,out=JSON.parse(val(scheduled,sess)),entry=out.planChanges.at(-1);
+  assert.deepEqual(out.heldRecovery,previous.heldRecovery);assert.deepEqual(entry.scheduler.savedBounds,{drugUntil:previous.drugUntil,boosterUntil:previous.boosterUntil});
+  assert.deepEqual(entry.scheduler.resources,d.resources);assert.equal(out.cycleSpend,900);assert.equal(out.index,0);
+  assert.deepEqual(out.planChanges.slice(0,-1),previous.planChanges??[]);
+  assert.equal(val(scheduled,spend),val(record,spend));
+  for(const mutate of [v=>v.planChanges.at(-1).scheduler.savedBounds.drugUntil--,v=>v.planChanges.at(-1).scheduler.savedBounds.boosterUntil--,
+    v=>v.planChanges.at(-1).scheduler.savedBounds.drugUntil++,v=>v.planChanges.at(-1).scheduler.resources.sources[Object.keys(d.resources.sources)[0]]=base+9000,
+    v=>v.heldRecovery.stageRaw="{}",v=>v.heldRecovery.attestedNoAdditionalActions=false]){
+    const x=copy(out);mutate(x);assert.equal(recovery.validSession(x,clock,id),false);
+  }
+  c=decision(scheduled,base+16000,100);await assert.rejects(()=>prep("confirm"),/cost must remain unknown/);
+  c=decision(scheduled,base+16000,null);const progressed=(await prep("confirm")).after,ps=JSON.parse(val(progressed,sess));
+  assert.equal(ps.index,1);assert.equal(ps.confirmedSpend,0);assert.deepEqual(ps.heldRecovery,previous.heldRecovery);
+  const bounds={drugUntil:previous.drugUntil,boosterUntil:previous.boosterUntil};
+  if(k==="xanax"||k==="ecstasy")bounds.drugUntil=base+16000+(k==="xanax"?28800000:14400000);
+  if(k==="candy"||k==="dvd")bounds.boosterUntil=base+16000+(86400+(k==="candy"?1800:21600))*1000;
+  assert.equal(ps.drugUntil,bounds.drugUntil);assert.equal(ps.boosterUntil,bounds.boosterUntil);
+  for(const key of ["drugUntil","boosterUntil"]){const x=copy(ps);x[key]--;assert.equal(recovery.validSession(x,clock,id),false);}
+  clock=base+32000;c=decision(progressed,base+30000,0);await assert.rejects(()=>prep("confirm"),/Fresh scheduler review/);
+  const tail=d.remaining[1],after=tail.before;
+  c={...review,record:progressed,decision:{kind:"schedule",started:base,index:1,at:base+31000,reason:"Fresh gym review",attestedNoAdditionalActions:true,remaining:[tail],cycleSpend:null,sample:sample(base+30000,{...after,refillUsed:k==="refill"}),policy:policy(base+30000)}};
+  const next=(await prep("schedule")).after;clock=base+33000;c=decision(next,clock,0);const completed=(await prep("confirm")).after;
+  const rc={playerId:id,record:completed,journalPending:false},retired=(await retire.prepare(id,rc,true,()=>rc,yes,options)).after,archive=JSON.parse(rows(retired,hist)[0].retirement.sessionRaw);
+  assert.deepEqual(archive.heldRecovery,previous.heldRecovery);assert.equal(archive.drugUntil,bounds.drugUntil);assert.equal(archive.boosterUntil,bounds.boosterUntil);
+  assert.deepEqual(archive.planChanges.at(-2),entry);assert.equal(rows(retired,spend).at(-1).cost,900);
+ }
+ // No approval of resources as part of the initial release.
+ clock=base+20000;
+ const candyReview=make(reconciled,"candy"),d=candyReview.decision;
+ c={...changed,decision:{...changed.decision,resources:d.resources}};await assert.rejects(()=>prep("resumeSchedule"),/review/);
+ c={...candyReview,decision:{...d,resources:{...d.resources,sources:{...d.resources.sources,inventory:base+9000}}}};
+ await assert.rejects(()=>prep("schedule"),/retained evidence|reviewed remaining plan/);
+ const blocked=copy(original);blocked.drugUntil=base+3600000;
+ // An untouched legacy record cannot claim saved cooldown bounds; seed
+ // a genuinely typed original with no confirmed actions instead.
+ blocked.manualConfirmations={};
+ const typedHeld=await asHeld(initial.record,blocked);
+ c={...plain,record:typedHeld};const boundRelease=(await prep("resume")).after;
+ c=make(boundRelease,"xanax");await assert.rejects(()=>prep("schedule"),/cooldown/);
+ const boosted=copy(original);boosted.manualConfirmations={};boosted.boosterUntil=base+86400000;
+ const boosterHeld=await asHeld(initial.record,boosted);
+ c={...plain,record:boosterHeld};const boosterRelease=(await prep("resume")).after;
+ c=make(boosterRelease,"candy");await assert.rejects(()=>prep("schedule"),/capacity/);
+ // Plain release with a pre-scheduler manual action has no exact
+ // post-release resource provenance; keep that path ineligible.
+ c=decision(released,base+12000,100);const unscheduled=(await prep("confirm")).after;
+ c=make(unscheduled,"candy");await assert.rejects(()=>prep("schedule"),/retained evidence|reviewed remaining plan/);
+ // Historical matching after a compatible release preserves both
+ // independent sources of evidence and keeps execution time unknown.
+ c=candyReview;const planned=(await prep("schedule")).after;
+ clock=base+241000;const postAt=base+240000,item=d.resources.item;
+ const observed={...d.remaining[0].after,booster:1874};
+ const post={playerId:id,source:"API",kind:"candy",at:postAt+200,item:{id:item.id,name:item.name,category:item.category,owned:4},points:null};
+ c={...candyReview,record:planned,decision:{kind:"recoverResource",started:base,index:0,action:d.remaining[0],at:clock,reason:"Reviewed historical held-origin evidence",attestedExactAction:true,attestedNoOtherActions:true,sample:sample(postAt,observed),post}};
+ const recovered=(await prep("recoverResource")).after,hs=JSON.parse(val(recovered,sess));
+ assert.deepEqual(hs.heldRecovery,cs.heldRecovery);assert.equal(hs.completed[0],null);assert.equal(hs.observedConfirmations[0].estimatedCost,null);
+ assert.equal(hs.boosterUntil,clock+(86400+1800)*1000);
+ // Atomic schedule write failure and replay.
+ clock=base+20000;c=candyReview;const fake=fakeDatabase(reconciled),db=await g.open({indexedDB:fake.indexedDB});
+ const invoke=()=>db.reviewTrainingSchedule(id,copy(c),true,()=>c,guard,options);
+ fake.afterPut(()=>{c={...candyReview,journalPending:true}});await assert.rejects(()=>invoke(),/hold/);assert.deepEqual(fake.current,reconciled);
+ c=candyReview;fake.afterPut(null);fake.quota(true);await assert.rejects(()=>invoke(),/Quota/);assert.deepEqual(fake.current,reconciled);
+ fake.quota(false);assert.equal((await invoke()).status,"committed");const durable=fake.current;
+ assert.equal((await invoke()).status,"stale");assert.deepEqual(fake.current,durable);db.close();
+ }finally{Date.now=realNow;}
 }
 module.exports=run;
 if(require.main===module)run().catch(e=>{console.error(e);process.exitCode=1;});

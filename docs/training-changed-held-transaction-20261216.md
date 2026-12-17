@@ -1,5 +1,7 @@
 # Reviewed changed-state held reconciliation — 16 December 2026 (US Eastern)
 
+> Current successor: [held-origin owned-resource scheduler](training-held-resource-transaction-20261217.md) and [continuation](main-site-persistence-continuation-20261217.md). Historical checkpoint below.
+
 **HOLD. Dormant implementation candidate.** Canonical repository `vagabond1215/TORN`, branch `codex/account-persistence-safety-1216`, scope `docs/`, parent `23bf9d473e5a4d94200ec38f766d1900c91c481f`. Continues [scheduler/deadline reconciliation](training-scheduler-transaction-20261216.md), [held recovery](training-held-recovery-transaction-20261216.md) and prior lifecycle/replan/checkpoint boundaries. No live API request, UI writer, enrollment, migration, deployment, gameplay or account data changed.
 
 ## Implemented boundary
@@ -57,3 +59,8 @@ Extend reviewed scheduler eligibility for mixed training plans, first designing 
 ### Reviewed resource-backed scheduler · 16 December 2026
 
 See [reviewed resource-backed scheduler](training-resource-scheduler-transaction-20261216.md) for the dormant owned-resource single-action head plus projected gym tail, exact source and cooldown evidence, conservative war/refill restrictions, one-use review, unknown expenditure, 1,124 adapted assertions and unexecuted native resources mode. Historical consumable/ambiguous attribution, paid held-origin reviews, future purchases and full mixed scheduling remain pending. All production activation and independent PR gates remain HOLD.
+
+
+### Held-origin owned-resource eligibility · 17 December 2026
+
+See [held resource scheduler contract](training-held-resource-transaction-20261217.md) and [current continuation](main-site-persistence-continuation-20261217.md). Separate resource review after compatible or gym-only changed-state release, exact original backup/review and reconstructed cooldown floors; 1,732 adapted assertions, native probe unexecuted. Next: bounded multi-consumable advisory suffix planning without authorizing the tail. All activation and independent PR gates remain HOLD.

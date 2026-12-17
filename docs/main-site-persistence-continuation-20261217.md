@@ -5,7 +5,7 @@
 ## Repository and exact scope
 
 - Read root [AGENTS.md](../AGENTS.md) first. Canonical repository https://github.com/vagabond1215/TORN, mutations confined to `docs/`.
-- Continue existing branch [codex/account-persistence-safety-1216](https://github.com/vagabond1215/TORN/tree/codex/account-persistence-safety-1216). Last independently verified prior remote checkpoint `96501876f24dc9193eef305f41634d3d33c258ac`; this document accompanies the explicit uncertain historical retirement commit. Read actual remote branch tip and compare to parent before work; do not reset to the historical SHA. Verify exact changed paths and ancestry; non-force bounded commits only. No merge, deployment, cutover, account data deletion or additional API polling.
+- Continue existing branch [codex/account-persistence-safety-1216](https://github.com/vagabond1215/TORN/tree/codex/account-persistence-safety-1216). Last independently verified prior remote checkpoint `ba1020d9b632d703c355f2ecc5e3d8e567cbb113`; this document accompanies the held-origin owned-resource scheduler commit. Read actual remote branch tip and compare to parent before work; do not reset to the historical SHA. Verify exact changed paths and ancestry; non-force bounded commits only. No merge, deployment, cutover, account data deletion or additional API polling.
 - Main last verified `3da23aaa01ef2ef60b7e93d3ed9aeb7971e4eaf4`; Pages https://vagabond1215.github.io/TORN/. Independent draft PR #60 `feature/center-selector-docking` at `638cb006ebadeac7b5e45b01cc516c52d0f9d5bb`, #61 `feature/adaptive-training-opportunities` at `7c39f80eaf9e435af614cfa9ea7d80cec9e5ff66`. Recheck remote, do not modify/merge/rebase/amend them from this work order. Travel PR #44/#46 and faction #23–27, Faction Ledger/ and RainMeter Projects/Travel Assistant/ remain separate. Read only if specifically needed. Never work in another repo.
 
 ## Current implementation state (dormant, not shipped)
@@ -25,18 +25,21 @@
 | Single historical resource | [historical](training-historical-resource-transaction-20261217.md) |
 | Persistent unresolved observations | [unresolved](training-unresolved-resource-transaction-20261217.md) |
 | Explicit mixed/legacy uncertain retirement | [disposition](training-uncertain-retirement-transaction-20261217.md) |
+| Held-origin owned-resource eligibility | [held resources](training-held-resource-transaction-20261217.md) |
 
 Existing reviewed IDB generation/full-record CAS, exact lineage, owner/epoch, journal and completion acknowledgement are the storage foundation. Normal reads/writers refuse active/held sessions. New transaction modules are not wired into live gameplay or production storage. Keep observed/manual/projected/unknown evidence distinct. All gameplay remains manual. Training estimates are reserves, not verified purchases. No fabricated forecasts or API authority.
 
 ## Current validation and blocker
 
-1,446 adapted assertions across nine fixtures; eight changed JS/CJS files compiled; +64 assertions in this checkpoint (one midnight-sensitive assertion conditional). Actual Node v22.16.0 git checkout failed DNS resolution for github.com. No claim of native Node/Chrome, true IndexedDB contention or authenticated source acceptance for these new stages. Earlier native baseline is documented in [native adaptive audit](native-adaptive-20261216.md), [native validation](native-validation-2026-11-27.md) and safety audit; inherited four faction/war regression failures and legacy localStorage sibling-revision race remain open. Do not use delays, timestamp overwrite or auto retry to conceal a fork.
+1,732 adapted assertions across nine fixtures; three changed JS/CJS files compiled; +286 assertions in this checkpoint. Actual Node v22.16.0 git checkout failed DNS resolution for github.com. No claim of native Node/Chrome, true IndexedDB contention or authenticated source acceptance for these new stages. Earlier native baseline is documented in [native adaptive audit](native-adaptive-20261216.md), [native validation](native-validation-2026-11-27.md) and safety audit; inherited four faction/war regression failures and legacy localStorage sibling-revision race remain open. Do not use delays, timestamp overwrite or auto retry to conceal a fork.
 
 Native run from authorized exact branch checkout:
 ```sh
 node docs/tests/account-training-lifecycle.test.cjs
 node docs/tests/account-training-retirement.test.cjs
 node docs/run-regression.cjs
+node docs/tests/manual/account-training-retirement-tabs.cjs --held-resources 10
+node docs/tests/manual/account-training-retirement-tabs.cjs --held-resources 100
 node docs/tests/manual/account-training-retirement-tabs.cjs --uncertain-retirement 10
 node docs/tests/manual/account-training-retirement-tabs.cjs --uncertain-retirement 100
 node docs/tests/manual/account-training-retirement-tabs.cjs --unresolved-resources 10
@@ -57,8 +60,8 @@ Record actual command, branch SHA, runtime/browser versions, pass/fail, inherite
 
 ## Next work in order
 
-1. Extend held-origin resource eligibility with exact original recovery provenance, fresh resource review and conservative cooldown bounds; start with one owned-resource action after compatible held recovery. Inspect training-recovery.js, account-training-lifecycle.js, account-training-retirement.js, account-transaction-store.js and tests. Refuse unresolved or unattributed prefixes; retain every prior review and exact stage. Do not weaken gym/paid/held paths. The explicit mixed/legacy uncertain retirement is implemented; in-place promotion or general mixed historical inference remains unsupported.
-2. Extend bounded multi-consumable planning and trusted adapter/resource identity/stock/points, cooldown provenance and reservations, changed capacity/refill/deadline policy. No speculative purchases or future stock; no inferred consumption.
+1. Bounded multi-consumable advisory suffix planning: inspect training-recovery.js, account-training-lifecycle.js, account-training-retirement.js, account-transaction-store.js and tests. Separate currently reviewed resource head from hypothetical tail; enforce fresh per-index review, no assumed inventory/points, purchase or future eligibility, conservative resource/cooldown/war reservations and historical replay. Keep existing one-action boundary if broader shape cannot be validated. Held-origin single-resource eligibility is now implemented with strict original-stage/cooldown provenance; no paid action at release itself and no unscheduled post-release prefix.
+2. Trusted adapter/resource identity/stock/points, cooldown provenance and reservations, changed capacity/refill/deadline policy. General mixed historical inference and unresolved/legacy promotion remain unsupported. No speculative purchases or future stock; no inferred consumption.
 3. Rehab early-return transactional reconciliation, including counter attribution and conflicting travel/current cooldown; no automatic financial posting.
 4. Portable lineage-aware transactional backups and restore; durable migration authority, owner-bound schema/build/generation/fingerprint/phase receipts and restart/divergence handling; old/suspended-client isolation and rollback. New lock/flag cannot make legacy tabs obey; evaluate separate origin and encrypted transfer if needed. No live migration without approved rehearsed plan.
 5. Full native and authenticated acceptance of production adapters, #60/#61 integration and independent release review, explicit activation and rollback approval. Preserve unrelated branches. After safe persistence gating, resume adaptive activity balancing and broader site roadmap.
