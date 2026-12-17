@@ -8,7 +8,7 @@ const {createServer}=require("node:http");
 const {join}=require("node:path");
 const {setTimeout:delay}=require("node:timers/promises");
 const {chromium}=require("playwright-core");
-const modules=["training-recovery","account-storage","account-revisions","account-calendar-lineage","account-transaction-store","account-training-retirement"];
+const modules=["training-recovery","account-storage","account-revisions","account-calendar-lineage","account-transaction-store","account-training-retirement","account-training-lifecycle"];
 const server=createServer(async(req,res)=>{
  if(req.url==="/"){res.writeHead(200,{"Content-Type":"text/html"}).end("<!doctype html><title>Training retirement fixture</title>");return;}
  const name=modules.find(n=>req.url==="/"+n+".js");
@@ -46,7 +46,37 @@ async function page(context,origin,name,id){
     });
     return record;
    },
+   seedIdle:async()=>{
+    const now=Date.now(),old={started:now-100*86400000,at:now-100*86400000+10,cost:50},p="torn-city-guide:";
+    const m=new Map([[p+"activity-events:"+id,"[]"],[p+"activity-spend-ledger:"+id,JSON.stringify([{id:"manual-old",kind:"war",at:old.at,cost:123,source:"Manual confirmation"}])],[p+"training-spend:"+id,JSON.stringify([old])],[p+"v1:profile:"+id+":notes:gym","keep"]]);
+    const source={get length(){return m.size},key:i=>[...m.keys()][i]??null,getItem:k=>m.get(k)??null,setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k)};
+    const snap=tornAccountStorage.snapshot(source,id),manifest=await tornAccountRevisions.observe(tornAccountRevisions.empty(id),snap,id);
+    source.setItem(tornAccountRevisions.key(id),JSON.stringify(manifest));
+    source.setItem(p+"calendar-lineage:v1:"+id,JSON.stringify(await tornCalendarLineage.initialize({...snap,manifest},id)));
+    const guard=lease(),review=await tornAccountTransactionStore.reviewLegacy(source,id,guard);
+    return db.initialize(source,id,review,true,guard);
+   },
    review:async()=>{const captured=epoch;return {record:(await db.readTrainingRetirement(id,lease())).record,epoch:captured};},
+   lifecycle:async({review,decision,interrupt=null})=>{
+    let evidence={playerId:id,record:review.record,journalPending:false,decision};
+    const guard=()=>epoch===review.epoch,original=IDBObjectStore.prototype.put,transaction=IDBDatabase.prototype.transaction;
+    if(interrupt==="completed-epoch")IDBDatabase.prototype.transaction=function(...args){
+     const tx=transaction.apply(this,args);
+     if(tx.mode==="readwrite")tx.addEventListener("complete",()=>{epoch++;},{once:true});
+     return tx;
+    };
+    else if(interrupt)IDBObjectStore.prototype.put=function(...args){
+     const req=original.apply(this,args);
+     req.addEventListener("success",()=>{
+      if(interrupt==="epoch")fixture.rotate();
+      else if(interrupt==="hold")evidence={...evidence,journalPending:true};
+      else if(interrupt==="close")db.close();
+     },{once:true});
+     return req;
+    };
+    try{return await db[decision.kind==="create"?"createTraining":"confirmTrainingAction"](id,evidence,true,()=>evidence,guard);}
+    finally{IDBObjectStore.prototype.put=original;IDBDatabase.prototype.transaction=transaction;}
+   },
    read:()=>db.readTrainingRetirement(id,lease()),
    ordinaryRead:()=>db.read(id,lease()),
    otherOwner:()=>db.readTrainingRetirement("999999914",lease()),
@@ -142,8 +172,65 @@ async function completedEpoch(context,origin){
   await assert.rejects(()=>a.evaluate(review=>fixture.retire({review}),review),/epoch/);
  }finally{await Promise.all([a.close(),b.close()]);}
 }
+async function lifecycle(context,origin){
+ const name="torn-lifecycle-fixture:"+randomUUID(),id="999999913",a=await page(context,origin,name,id),b=await page(context,origin,name,id);
+ try{
+  assert.equal((await a.evaluate(()=>fixture.seedIdle())).status,"committed");
+  const idle=(await a.evaluate(()=>fixture.ordinaryRead())).record,started=Date.now()-60000;
+  const state={energy:150,happy:5000,drug:0,booster:0,stat:1000},boost={...state,energy:400,drug:1000};
+  const actions=[{type:"xanax",at:0,end:0,quantity:1,energy:null,before:state,after:boost,reason:null},
+   {type:"train",at:10,end:10,quantity:1,energy:10,before:boost,after:{...boost,energy:390,stat:1010},reason:null}];
+  const session={version:1,label:"Maximum Energy",source:"optimal-budget",stat:"Strength",statKey:"strength",budget:900,excludeOwned:true,confirmedSpend:0,periods:[1,7,28].map(days=>({days,gain:null,value:null,energy:null,costs:null})),drugRisk:true,started,index:0,actions,cycleSpend:900,notBefore:0,completed:{},timing:{xanaxCD:1000,ecstasyCD:1000,boosterCap:86400,candyCD:100,dvdCD:100},gym:{name:"Gym",energy:10},maxEnergy:150};
+  const create={kind:"create",session};
+  const first=await a.evaluate(()=>fixture.review());
+  for(const interrupt of ["hold","epoch","close"]){
+   const review=await a.evaluate(()=>fixture.review());
+   await assert.rejects(()=>a.evaluate(args=>fixture.lifecycle(args),{review,decision:create,interrupt}),/hold|epoch|closed|abort/i);
+   assert.deepEqual((await b.evaluate(()=>fixture.ordinaryRead())).record,idle);
+   if(interrupt==="close")await a.evaluate(()=>fixture.reopen());
+  }
+  await assert.rejects(()=>a.evaluate(args=>fixture.lifecycle(args),{review:first,decision:create}),/epoch/);
+  const race=async decision=>{
+   const [ar,br]=await Promise.all([a.evaluate(()=>fixture.review()),b.evaluate(()=>fixture.review())]);
+   const out=await Promise.all([a.evaluate(args=>fixture.lifecycle(args),{review:ar,decision}),b.evaluate(args=>fixture.lifecycle(args),{review:br,decision})]);
+   assert.deepEqual(out.map(x=>x.status).sort(),["committed","stale"]);
+   assert.equal((await a.evaluate(args=>fixture.lifecycle(args),{review:ar,decision})).status,"stale");
+   const record=(await a.evaluate(()=>fixture.read())).record;
+   assert.deepEqual((await b.evaluate(()=>fixture.read())).record,record);
+   return record;
+  };
+  const created=await race(create);assert.equal(created.generation,2);
+  assert.deepEqual(created.trainingState,{kind:"active",stageRaw:null});
+  await assert.rejects(()=>a.evaluate(()=>fixture.ordinaryRead()),/authoritative/);
+  const confirm={kind:"confirm",started,index:0,action:actions[0],at:started+100,estimatedCost:100};
+  for(const interrupt of ["hold","epoch","close"]){
+   const review=await a.evaluate(()=>fixture.review());
+   await assert.rejects(()=>a.evaluate(args=>fixture.lifecycle(args),{review,decision:confirm,interrupt}),/hold|epoch|closed|abort/i);
+   assert.deepEqual((await b.evaluate(()=>fixture.read())).record,created);
+   if(interrupt==="close")await a.evaluate(()=>fixture.reopen());
+  }
+  const confirmed=await race(confirm),s=JSON.parse(val(confirmed,"training-session-review"));
+  assert.equal(confirmed.generation,3);assert.equal(s.index,1);assert.equal(s.confirmedSpend,100);
+  assert.deepEqual(s.manualConfirmations,{0:{at:started+100,estimatedCost:100}});
+  assert.deepEqual(s.actions,actions);assert.equal(val(confirmed,"activity-spend"),val(idle,"activity-spend"));
+  assert.equal(val(confirmed,"training-spend-estimates"),val(idle,"training-spend-estimates"));
+  const next={kind:"confirm",started,index:1,action:actions[1],at:started+10100,estimatedCost:null},review=await a.evaluate(()=>fixture.review());
+  const out=await a.evaluate(args=>fixture.lifecycle(args),{review,decision:next,interrupt:"completed-epoch"});
+  assert.equal(out.status,"committed");assert.equal(out.current,false);
+  await assert.rejects(()=>a.evaluate(args=>fixture.lifecycle(args),{review,decision:next}),/epoch/);
+  const complete=(await b.evaluate(()=>fixture.read())).record;
+  assert.equal(complete.generation,4);assert.equal(JSON.parse(val(complete,"training-session-review")).index,2);
+  const retirement=await b.evaluate(()=>fixture.review());
+  assert.equal((await b.evaluate(review=>fixture.retire({review}),retirement)).status,"committed");
+  const final=(await a.evaluate(()=>fixture.ordinaryRead())).record;check(complete,final,false);
+  assert.equal(final.generation,5);
+  assert.deepEqual(JSON.parse(JSON.parse(val(final,"training-cycle-history"))[0].retirement.sessionRaw).manualConfirmations,{0:{at:started+100,estimatedCost:100},1:{at:started+10100,estimatedCost:null}});
+  await b.evaluate(()=>fixture.reopen());assert.deepEqual((await b.evaluate(()=>fixture.ordinaryRead())).record,final);
+  assert.equal((await a.evaluate(()=>fixture.otherOwner())).status,"absent");
+ }finally{await Promise.all([a.close(),b.close()]);}
+}
 async function main(){
- const arg=process.argv[2]??"10",quota=arg==="--quota",trials=quota?1:Number(arg);
+ const arg=process.argv[2]??"10",quota=arg==="--quota",lifecycleMode=arg==="--lifecycle",trials=quota?1:lifecycleMode?Number(process.argv[3]??"10"):Number(arg);
  assert.ok(Number.isInteger(trials)&&trials>=1&&trials<=100);
  let browser;
  try{
@@ -152,11 +239,11 @@ async function main(){
   browser=await chromium.launch({channel:"chrome",ignoreDefaultArgs:["--no-sandbox"]});
   for(let i=0;i<trials;i++){
    const context=await browser.newContext();
-   try{await scenario(context,origin,false,quota);if(!quota)await scenario(context,origin,true);await completedEpoch(context,origin);}
+   try{if(lifecycleMode)await lifecycle(context,origin);else{await scenario(context,origin,false,quota);if(!quota)await scenario(context,origin,true);await completedEpoch(context,origin);}}
    finally{await context.close();}
-   console.log("PASS retirement trial "+(i+1));
+   console.log("PASS "+(lifecycleMode?"lifecycle":"retirement")+" trial "+(i+1));
   }
-  console.log("Chrome "+browser.version()+": "+trials+"/"+trials+" retirement trials passed"+(quota?" (native quota override)":""));
+  console.log("Chrome "+browser.version()+": "+trials+"/"+trials+(lifecycleMode?" lifecycle":" retirement")+" trials passed"+(quota?" (native quota override)":""));
  }finally{try{await browser?.close();}finally{await new Promise(resolve=>server.close(resolve));}}
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

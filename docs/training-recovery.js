@@ -58,7 +58,7 @@ const tornTrainingRecovery=(()=>{
   }
   function validSession(x,now=Date.now()){
     const required=["version","label","source","stat","statKey","budget","excludeOwned","confirmedSpend","periods","drugRisk","started","index","actions","cycleSpend","notBefore","completed","timing","gym","maxEnergy"];
-    const keys=[...required,"sequence","deadline","recovered","lastConfirmed","drugUntil","boosterUntil","refillDay","statCheckpoint","watch"];
+    const keys=[...required,"sequence","deadline","recovered","lastConfirmed","drugUntil","boosterUntil","refillDay","statCheckpoint","watch","manualConfirmations"];
     if(!shape(x,keys,required)||x.version!==1||!Object.values(templates).includes(x.label)||!["natural","optimal-budget"].includes(x.source)||!own(names,x.statKey)||names[x.statKey]!==x.stat||!nullable(x.budget,amount)||!bool(x.excludeOwned)||!amount(x.confirmedSpend)||!bool(x.drugRisk)||!observed(x.started,now)||!rows(x.actions)||!x.actions.length||!int(x.index,0,x.actions.length)||!nullable(x.cycleSpend,amount)||!date(x.notBefore)||!timing(x.timing)||!shape(x.gym,["name","energy","estimated"],["name","energy"])||!str(x.gym.name,120)||!int(x.gym.energy,1,1000)||!opt(x.gym.estimated,bool)||!int(x.maxEnergy,1,10000))return false;
     if(!Array.isArray(x.periods)||x.periods.length!==3||!x.periods.every(period)||new Set(x.periods.map(p=>p.days)).size!==3||!opt(x.sequence,sequence)||!opt(x.deadline,v=>nullable(v,date)))return false;
     if(x.sequence&&templates[x.sequence[0].id]!==x.label)return false;
@@ -67,6 +67,28 @@ const tornTrainingRecovery=(()=>{
     if(!prefixValid(x.completed,x.recovered,x.index,x.started,now))return false;
     if(!opt(x.lastConfirmed,v=>observed(v,now)&&v>=x.started)||!opt(x.drugUntil,date)||!opt(x.boosterUntil,date)||!opt(x.refillDay,v=>int(v,0,Math.floor(now/86400000)))||!opt(x.statCheckpoint,v=>shape(v,["actual","projected"])&&stat(v.actual)&&stat(v.projected))||!opt(x.watch,v=>watch(v,x.index,now)))return false;
     if(Object.values(x.completed).some(t=>t!==null&&(x.lastConfirmed===undefined||t>x.lastConfirmed)))return false;
+    // Dormant manual-only transactional lifecycle: each confirmed action
+    // has exact attestation time and a known estimate or explicit unknown.
+    // Legacy sessions lack this map; they retain their prior validation.
+    if(own(x,"manualConfirmations")){
+      const m=x.manualConfirmations;
+      if(own(x,"recovered")||!mapOf(m,x.index,(v,i)=>shape(v,["at","estimatedCost"])&&
+        v.at===x.completed[i]&&observed(v.at,now)&&nullable(v.estimatedCost,n=>int(n))&&
+        (x.actions[i].type!=="train"||v.estimatedCost===0||v.estimatedCost===null),true))return false;
+      let total=0,previous=x.started-1,refillDay=null;
+      for(let i=0;i<x.index;i++){
+        if(m[i].at<=previous)return false;
+        previous=m[i].at;total+=m[i].estimatedCost??0;
+        if(!Number.isSafeInteger(total))return false;
+        if(x.actions[i].type==="refill"){
+          const day=Math.floor(m[i].at/86400000);
+          if(day===refillDay)return false;
+          refillDay=day;
+        }
+      }
+      if(total!==x.confirmedSpend||(x.index?x.lastConfirmed!==previous:own(x,"lastConfirmed"))||
+         (refillDay===null?own(x,"refillDay"):x.refillDay!==refillDay))return false;
+    }
     return true;
   }
   // Exact retirement proof is dormant until transactional session writers

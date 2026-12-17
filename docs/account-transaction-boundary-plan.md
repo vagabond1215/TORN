@@ -56,3 +56,8 @@ Baseline `322cee3` matched main; no intervening Codex changes. Added `account-ca
 ### Atomic training retirement candidate · 16 December 2026
 
 See [atomic training-session retirement](training-retirement-transaction-20261216.md) for the exact dormant record shape, reviewed CAS, archive/receipt reconciliation, 465 adapted assertions across eight fixtures, native Chrome contention/quota commands (not executed), capacity and portable compatibility gates. Production remains disabled. Next: reviewed session creation and exact active/held progression; preserve the independent #60/#61 drafts and all other projects.
+
+
+### Reviewed transactional training creation and manual progression · 16 December 2026
+
+See [training lifecycle transaction](training-lifecycle-transaction-20261216.md) for the new dormant create/confirm authority, exact prefix and estimate evidence, cooldown/refill restrictions, retirement integration, 563 adapted assertions across nine fixtures and the unexecuted native lifecycle probe. This supersedes the earlier statement that no isolated creation route exists, not the production activation gates. Next: reviewed observed progression, attribution and replan; no production changes or independent PR updates.

@@ -3,9 +3,9 @@
  * One IDB record per verified owner, one readwrite transaction for CAS.
  * Explicit reviewed initialization, allowlisted preference edits and
  * V4/V5 calendar, V7 planning, V6 completion and reviewed manual
- * expense appends. No localStorage mirror,
- * downgrade, automatic migration, general expense authority,
- * deletion/reset, API request or session activation.
+ * expense appends and reviewed dormant training lifecycle. No localStorage
+ * mirror, downgrade, automatic migration, general expense authority,
+ * deletion/reset, API request or production activation.
  */
 const tornAccountTransactionStore=(()=>{
   const DB_NAME="torn-city-guide:account-state",VERSION=1,STORE="accounts";
@@ -258,8 +258,8 @@ const tornAccountTransactionStore=(()=>{
         });
       });
     }
-    // Dedicated reviewed session read/retirement. There is intentionally no
-    // creation/import/migration/activation route for session-bearing records.
+    // Dedicated reviewed session read/lifecycle. There is intentionally no
+    // import/migration/held-session activation route for these records.
     async function readTrainingRetirement(playerId,guard,options={}){
       const id=owner(playerId),out=await run(id,"readonly",guard,(value,store,on,done)=>done({status:value?"ready":"absent",record:value}),true);
       if(!out.current)throw Error("Verified account epoch changed");
@@ -283,10 +283,28 @@ const tornAccountTransactionStore=(()=>{
         });
       },true);
     }
+    // Only two explicit lifecycle decisions; no generic replacement,
+    // inferred action, watch mutation or caller-supplied after-state.
+    async function trainingMutation(playerId,reviewed,approved,readContext,guard,options,mode){
+      const id=owner(playerId);checkLive(guard);
+      if(typeof tornTrainingLifecycle==="undefined")throw Error("Training lifecycle adapter unavailable");
+      const candidate=await tornTrainingLifecycle.prepare(id,reviewed,approved,readContext,guard,mode,options);
+      const {before,after}=candidate;
+      return run(id,"readwrite",guard,(current,store,on,done)=>{
+        if(!current||!same(current,before)){done({status:"stale",generation:current?.generation??null});return;}
+        candidate.assertCurrent();
+        on(store.put(after),()=>{
+          candidate.assertCurrent();
+          done({status:"committed",generation:after.generation,started:candidate.started,index:candidate.index});
+        });
+      },true);
+    }
+    const createTraining=(id,review,approved,read,guard,options={})=>trainingMutation(id,review,approved,read,guard,options,"create");
+    const confirmTrainingAction=(id,review,approved,read,guard,options={})=>trainingMutation(id,review,approved,read,guard,options,"confirm");
     const appendManualSpend=(id,review,approved,read,guard)=>appendExpense(id,review,approved,read,guard,"activity-spend");
     const appendTrainingEstimate=(id,review,approved,read,guard)=>appendExpense(id,review,approved,read,guard,"training-spend-estimates");
     return Object.freeze({read,initialize,inspectCopy,editPreference,planRehab,completeRehab,mutateCalendar,mutateOperationalCalendar,
-      appendManualSpend,appendTrainingEstimate,readTrainingRetirement,retireTraining,abortPending,close});
+      appendManualSpend,appendTrainingEstimate,readTrainingRetirement,createTraining,confirmTrainingAction,retireTraining,abortPending,close});
   }
   return Object.freeze({open,reviewLegacy,verify,verifyTrainingRecord,preparePreference,DB_NAME,VERSION});
 })();

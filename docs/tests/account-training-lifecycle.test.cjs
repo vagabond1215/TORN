@@ -1,0 +1,144 @@
+"use strict";
+const assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path");
+const read=n=>fs.readFileSync(path.join(__dirname,"..",n+".js"),"utf8");
+const {r,l,g,t,retire,recovery}=new Function(["training-recovery","account-storage","account-revisions","account-calendar-lineage","account-transaction-store","account-training-retirement","account-training-lifecycle"].map(read).join("\n")+"\nreturn {r:tornAccountRevisions,l:tornCalendarLineage,g:tornAccountTransactionStore,t:tornTrainingLifecycle,retire:tornTrainingRetirement,recovery:tornTrainingRecovery};")();
+const id="123",now=Date.now(),started=now-60000,yes=()=>true,copy=x=>JSON.parse(JSON.stringify(x));
+const sess="training-session-review",hist="training-cycle-history",spend="training-spend-estimates";
+const old={started:started-100*86400000,at:started-100*86400000+10,cost:50};
+const actual={id:"manual-old",kind:"war",at:old.at,cost:123,source:"Manual confirmation"};
+const state={energy:150,happy:5000,drug:0,booster:0,stat:1000},boost={...state,energy:400,drug:1000};
+const xanax={type:"xanax",at:0,end:0,quantity:1,energy:null,before:state,after:boost,reason:null};
+const train={type:"train",at:10,end:10,quantity:1,energy:10,before:boost,after:{...boost,energy:390,stat:1010},reason:null};
+const refill={...xanax,type:"refill",after:{...boost,drug:0}};
+const session={version:1,label:"Maximum Energy",source:"optimal-budget",stat:"Strength",statKey:"strength",budget:900,excludeOwned:true,confirmedSpend:0,periods:[1,7,28].map(days=>({days,gain:null,value:null,energy:null,costs:null})),drugRisk:true,started,index:0,actions:[xanax,train],cycleSpend:900,notBefore:0,completed:{},timing:{xanaxCD:1000,ecstasyCD:1000,boosterCap:86400,candyCD:100,dvdCD:100},gym:{name:"Gym",energy:10},maxEnergy:150};
+const val=(record,section)=>record.bundle.records.find(x=>x.section===section)?.value;
+const rows=(record,section)=>JSON.parse(val(record,section)??"[]");
+async function fixture(options,{ledger=[old],history=[],markers=[],generation=1,held=false}={}){
+ const records=[{section:"activity-spend",value:JSON.stringify([actual])},{section:"calendar-events",value:"[]"},{section:"notes:gym",value:"keep"},{section:spend,value:JSON.stringify(ledger)},{section:hist,value:JSON.stringify(history)},...(held?[{section:sess,value:JSON.stringify(session)}]:[])].sort((a,b)=>a.section.localeCompare(b.section));
+ const omitted=[],manifest=await r.observe(r.empty(id),{records,omitted,deleted:markers},id,options),lineage=await l.initialize({records,omitted,manifest},id,options);
+ const record={version:1,playerId:id,generation,bundle:{records,omitted,markers,manifestRaw:JSON.stringify(manifest),lineageRaw:JSON.stringify(lineage)},...(held?{trainingState:{kind:"held",stageRaw:recovery.stageValue(id,session,now-1000,now)}}:{})};
+ return {playerId:id,record,journalPending:false,decision:{kind:"create",session:copy(session)}};
+}
+function decision(record,at=started+100,estimatedCost=100){
+ const s=JSON.parse(val(record,sess));
+ return {playerId:id,record,journalPending:false,decision:{kind:"confirm",started:s.started,index:s.index,action:s.actions[s.index],at,estimatedCost}};
+}
+// Controlled callbacks: not a native contention or quota test.
+function fakeDatabase(initial){
+ let current=copy(initial),afterPut=null,afterCommit=null,quota=false;
+ const micro=fn=>Promise.resolve().then(fn);
+ const db={close(){},transaction(){
+  let staged=copy(current),aborted=false,wrote=false;
+  const finish=()=>micro(()=>{if(!aborted){current=staged;if(wrote&&afterCommit)afterCommit();transaction.oncomplete?.();}});
+  const request=(result,write=false)=>{const req={result};micro(()=>{if(aborted)return;if(write&&quota){transaction.error=Error("QuotaExceededError");transaction.abort();return;}
+    if(write&&afterPut)afterPut();req.onsuccess?.();if(!aborted&&(write||!wrote))finish();});return req;};
+  const transaction={objectStore:()=>({get:()=>request(staged),put:v=>{wrote=true;staged=copy(v);return request(undefined,true);}}),abort(){if(aborted)return;aborted=true;micro(()=>transaction.onabort?.());}};
+  return transaction;
+ }};
+ return {indexedDB:{open(){const q={result:db};micro(()=>q.onsuccess?.());return q;}},get current(){return copy(current)},afterPut:fn=>afterPut=fn,afterCommit:fn=>afterCommit=fn,quota:v=>quota=v};
+}
+async function run(options={}){
+ let c=await fixture(options),initial=copy(c),guard=yes;
+ const prep=(mode="create",review=c,approved=true)=>t.prepare(id,review,approved,()=>c,guard,mode,options);
+ const first=await prep(),active=first.after,s0=JSON.parse(val(active,sess));
+ assert.deepEqual(c,initial);assert.equal(active.generation,2);assert.deepEqual(active.trainingState,{kind:"active",stageRaw:null});
+ assert.deepEqual(s0.actions,session.actions);assert.deepEqual(s0.manualConfirmations,{});assert.equal(s0.index,0);assert.equal(s0.confirmedSpend,0);
+ assert.equal(s0.notBefore,started);assert.equal(active.bundle.lineageRaw,initial.record.bundle.lineageRaw);
+ for(const row of initial.record.bundle.records)assert.equal(val(active,row.section),row.value);
+ const prior=JSON.parse(initial.record.bundle.manifestRaw).entries,after=JSON.parse(active.bundle.manifestRaw).entries;
+ for(const e of prior)assert.deepEqual(after.find(x=>x.section===e.section),e);
+ await assert.rejects(()=>prep("create",c,false),/review/);
+ await assert.rejects(()=>prep("create",{...c,decision:{...c.decision,session:{...session,budget:901}}}),/context changed/);
+ c={...initial,journalPending:true};await assert.rejects(()=>prep(),/hold/);
+ c={...initial,playerId:"456"};await assert.rejects(()=>prep(),/owner/);
+ c=initial;guard=()=>false;await assert.rejects(()=>prep(),/epoch/);guard=yes;
+ for(const patch of [{index:1,completed:{0:started+100},lastConfirmed:started+100},{confirmedSpend:1},{started:now+1000},{started:now-600000},{watch:{index:0,sample:null,issue:"hold"}},{manualConfirmations:{}},{deadline:now-1}]){
+  c={...initial,decision:{kind:"create",session:{...session,...patch}}};await assert.rejects(()=>prep(),/unstarted|deadline/);
+ }
+ c=await fixture(options,{generation:Number.MAX_SAFE_INTEGER});await assert.rejects(()=>prep(),/exhausted/);
+ c=await fixture(options,{markers:[spend]});await assert.rejects(()=>prep(),/Deleted training history/);
+ c=await fixture(options,{ledger:[old,{started:started-100,at:started,cost:20}]});await assert.rejects(()=>prep(),/overlaps/);
+ const fullLedger=Array.from({length:2000},(_,i)=>({started:started-100000-i,at:started-90000-i,cost:1}));
+ c=await fixture(options,{ledger:fullLedger});await assert.rejects(()=>prep(),/ledger full/);
+ const past=Array.from({length:30},(_,i)=>({started:started-100000-i,ended:started-90000-i,reason:"Energy review",label:"Maximum Energy",confirmed:[],completed:{},confirmedSpend:0,reservedSpend:null}));
+ c=await fixture(options,{history:past});await assert.rejects(()=>prep(),/archive full/);
+ c=await fixture(options,{held:true});await assert.rejects(()=>prep(),/Active or held/);c={...c,decision:decision(c.record).decision};await assert.rejects(()=>prep("confirm"),/Held/);
+ c={...initial,record:active};await assert.rejects(()=>prep(),/Active or held/);
+ c=decision(active);const second=await prep("confirm"),s1=JSON.parse(val(second.after,sess));
+ assert.equal(second.after.generation,3);assert.equal(s1.index,1);assert.equal(s1.confirmedSpend,100);
+ assert.deepEqual(s1.completed,{0:started+100});assert.deepEqual(s1.manualConfirmations,{0:{at:started+100,estimatedCost:100}});
+ assert.equal(s1.drugUntil,started+100+1000000);assert.equal(s1.notBefore,started+10100);assert.deepEqual(s1.actions,s0.actions);
+ c={...initial,decision:{kind:"create",session:{...session,actions:[xanax,{...xanax,at:1,end:1}]}}};
+ const drugPlan=await prep();c=decision(drugPlan.after,started+100,null);const drugOne=await prep("confirm");
+ c=decision(drugOne.after,started+1100,null);await assert.rejects(()=>prep("confirm"),/Drug cooldown/);
+ const candy={...xanax,type:"candy",quantity:2,after:{...boost,drug:0,booster:200}};
+ c={...initial,decision:{kind:"create",session:{...session,drugRisk:false,actions:[candy,{...candy,at:1,end:1}]}}};
+ const candyPlan=await prep();c=decision(candyPlan.after,started+100,null);const candyOne=await prep("confirm");
+ assert.equal(JSON.parse(val(candyOne.after,sess)).boosterUntil,started+100+86500000);
+ c=decision(candyOne.after,started+1100,0);await assert.rejects(()=>prep("confirm"),/Booster cooldown/);
+ c=decision(active);
+ assert.equal(val(second.after,spend),val(active,spend));assert.equal(val(second.after,"activity-spend"),val(active,"activity-spend"));
+ assert.equal(JSON.parse(second.after.bundle.manifestRaw).entries.find(e=>e.section===sess).ancestors[0],after.find(e=>e.section===sess).revision);
+ for(const patch of [{started:started-1},{index:1},{action:train},{at:started-1},{at:now+1e6},{estimatedCost:-1},{estimatedCost:0.5}]){
+  c={...decision(active),decision:{...decision(active).decision,...patch}};await assert.rejects(()=>prep("confirm"),/Exact next|time|estimate/);
+ }
+ c=decision(second.after,started+100,0);await assert.rejects(()=>prep("confirm"),/time/);
+ c=decision(second.after,started+10100,5);await assert.rejects(()=>prep("confirm"),/estimate/);
+ c=decision(second.after,started+10100,null);const third=await prep("confirm"),s2=JSON.parse(val(third.after,sess));
+ assert.equal(s2.index,2);assert.equal(s2.confirmedSpend,100);assert.deepEqual(s2.manualConfirmations,{...s1.manualConfirmations,1:{at:started+10100,estimatedCost:null}});
+ assert.deepEqual(s2.completed,{0:started+100,1:started+10100});assert.equal(s2.notBefore,0);
+ assert.equal(recovery.validSession({...s2,confirmedSpend:101}),false);
+ assert.equal(recovery.validSession({...s2,manualConfirmations:{...s2.manualConfirmations,0:{at:started+99,estimatedCost:100}}}),false);
+ assert.equal(recovery.validSession({...s2,manualConfirmations:{0:s2.manualConfirmations[0]}}),false);
+ assert.equal(recovery.validSession({...s2,recovered:{0:true}}),false);
+ const rc={playerId:id,record:third.after,journalPending:false};
+ const retired=await retire.prepare(id,rc,true,()=>rc,yes,options);
+ assert.equal(retired.after.generation,5);assert.equal(rows(retired.after,spend).at(-1).cost,900);
+ assert.deepEqual(JSON.parse(rows(retired.after,hist)[0].retirement.sessionRaw).manualConfirmations,s2.manualConfirmations);
+ assert.equal(val(retired.after,"activity-spend"),val(initial.record,"activity-spend"));
+ c={...initial,record:retired.after};await assert.rejects(()=>prep(),/overlaps/);
+ // Recreate against a reviewed tombstone with a distinct historical end,
+ // without waiting for the wall clock or modifying the real retired record.
+ const archived=rows(retired.after,hist)[0];
+ const historical={...archived,ended:started+20000};
+ const oldRows=rows(retired.after,spend).map(e=>e.started===started?{...e,at:historical.ended}:e);
+ const b=retired.after.bundle,records=b.records.map(e=>e.section===hist?{...e,value:JSON.stringify([historical])}:e.section===spend?{...e,value:JSON.stringify(oldRows)}:e);
+ const historicalManifest=await r.observe(JSON.parse(b.manifestRaw),{records,omitted:[],deleted:b.markers},id,options);
+ const historicalRecord={...retired.after,generation:retired.after.generation+1,bundle:{...b,records,manifestRaw:JSON.stringify(historicalManifest)}};
+ c={...initial,record:historicalRecord,decision:{kind:"create",session:{...session,started:started+30000}}};const recreated=await prep();
+ assert.ok(recreated.after.bundle.markers.includes(sess));
+ assert.equal(JSON.parse(recreated.after.bundle.manifestRaw).entries.find(e=>e.section===sess).ancestors[0],JSON.parse(retired.after.bundle.manifestRaw).entries.find(e=>e.section===sess).revision);
+ // Same-day repeat refill: exact prefix, but not two daily confirmations.
+ const midnight=Math.floor((started+1100)/86400000)*86400000;
+ const refillStart=started+100<midnight?started-2000:started;
+ c={...initial,decision:{kind:"create",session:{...session,started:refillStart,drugRisk:false,actions:[refill,{...refill,at:1,end:1}]}}};
+ const re=await prep();c=decision(re.after,refillStart+100,null);const one=await prep("confirm");
+ c=decision(one.after,refillStart+1100,0);await assert.rejects(()=>prep("confirm"),/Refill already/);
+ const invalidRefill=JSON.parse(val(one.after,sess));assert.equal(recovery.validSession({...invalidRefill,refillDay:invalidRefill.refillDay-1}),false);
+  // A prior whole-cycle receipt on the same UTC day is also ambiguous.
+ const historicalStart=refillStart-3000;
+ const overlapDay=Math.floor((historicalStart+100)/86400000)===Math.floor((historicalStart-100)/86400000)?historicalStart:historicalStart-2000;
+ const previous={started:overlapDay-200,at:overlapDay-100,cost:20};
+ c=await fixture(options,{ledger:[old,previous]});
+ c={...c,decision:{kind:"create",session:{...session,started:overlapDay,drugRisk:false,actions:[refill]}}};
+ const priorRefillPlan=await prep();c=decision(priorRefillPlan.after,overlapDay+100,0);await assert.rejects(()=>prep("confirm"),/Prior refill/);
+ c=await fixture(options,{ledger:[old,{...previous,action:"refill",source:"Observed action estimate"}]});
+ c={...c,decision:{kind:"create",session:{...session,started:overlapDay,drugRisk:false,actions:[refill]}}};
+ const rollingRefillPlan=await prep();c=decision(rollingRefillPlan.after,overlapDay+100,null);await assert.rejects(()=>prep("confirm"),/Prior refill/);
+ // Controlled transaction boundaries and stale reviewed generation.
+ c=initial;const fake=fakeDatabase(initial.record),db=await g.open({indexedDB:fake.indexedDB});
+ const invoke=mode=>db[mode==="create"?"createTraining":"confirmTrainingAction"](id,copy(c),true,()=>c,guard,options);
+ fake.afterPut(()=>{c={...initial,journalPending:true};});await assert.rejects(()=>invoke("create"),/hold/);assert.deepEqual(fake.current,initial.record);
+ c=initial;fake.afterPut(null);fake.quota(true);await assert.rejects(()=>invoke("create"),/Quota/);assert.deepEqual(fake.current,initial.record);
+ fake.quota(false);assert.equal((await invoke("create")).status,"committed");const saved=fake.current;
+ assert.equal((await invoke("create")).status,"stale");assert.deepEqual(fake.current,saved);
+ await assert.rejects(()=>db.read(id,yes,options),/authoritative/);
+ c=decision(saved);let alive=true;guard=()=>alive;fake.afterPut(()=>{alive=false;});await assert.rejects(()=>invoke("confirm"),/epoch/);assert.deepEqual(fake.current,saved);
+ alive=true;fake.afterPut(null);fake.afterCommit(()=>{alive=false;});const committed=await invoke("confirm");
+ assert.equal(committed.status,"committed");assert.equal(committed.current,false);assert.equal(committed.index,1);
+ alive=true;fake.afterCommit(null);const durable=fake.current;assert.equal((await invoke("confirm")).status,"stale");assert.deepEqual(fake.current,durable);
+ assert.deepEqual((await db.readTrainingRetirement(id,yes,options)).record,durable);db.close();
+ console.log("PASS reviewed training creation, exact manual prefix and estimates, stale/held/epoch, timing, retirement lineage and controlled transaction failures.");
+}
+module.exports=run;
+if(require.main===module)run().catch(e=>{console.error(e);process.exitCode=1;});
