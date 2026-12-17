@@ -67,3 +67,8 @@ Baseline `f60b883`; remote main exactly matched previous checkpoint with no inte
 ### Portable transactional backup V4, read-only boundary (17 December 2026)
 
 See [transactional backup contract](account-transaction-backup-20261217.md). Exact generation-bound reviewed read, owner and complete record verification, separate encrypted V4 codec preserving active/held state, raw manifest, lineage, markers and retirement evidence. Legacy V1–V3 APIs cannot decode V4; no downgrade or restore route. 47 adapted validation assertions, four JS/CJS syntax parses; native V4 Web Crypto fixture added but not run (checkout DNS failed again). Next: explicit empty-destination guarded restore, then migration authority and older-client isolation. Release HOLD.
+
+
+### Guarded idle V4 restoration (17 December 2026)
+
+See [transactional restore contract](account-transaction-restore-20261217.md). Authenticated V4 codec, immutable single-use exact review, entirely empty supplied legacy storage, authoritative absence CAS with insert-only add, preserves original record/generation/lineage/tombstones. Active and held import refused. 97 adapted assertions (50 restore, 47 backup), two changed JS/CJS syntax parses. Restore fixture used test-only decoder stand-in, not native crypto; real authority/empty destination proof, native crypto/browser and old-client isolation remain pending. Next: durable migration authority. Release HOLD.

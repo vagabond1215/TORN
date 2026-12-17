@@ -425,6 +425,81 @@ const tornAccountTransactionStore=(()=>{
       checkLive(guard);
       return {playerId:id,record:clone(out.record)};
     }
+    // Dormant, intentionally restrictive recovery into a fresh destination.
+    // Actual browser authority and old-client isolation are separate gates.
+    function portableRestoration(store,guard,options={}){
+      if(typeof tornAccountBackup==="undefined"||!store||typeof store.getItem!=="function"||typeof store.key!=="function")
+        throw Error("Transactional backup codec and fresh legacy storage required");
+      checkLive(guard);
+      const codec=tornAccountBackup.createTransactionalCodec(),reviews=new WeakMap(),now=options.now??Date.now;
+      const clock=()=>{const t=now();if(!Number.isSafeInteger(t)||t<=0)throw Error("Invalid restore clock");return t;};
+      const freeze=v=>{if(v&&typeof v==="object"){Object.values(v).forEach(freeze);Object.freeze(v);}return v;};
+      const emptyLegacy=id=>{
+        checkLive(guard);
+        // First slice refuses even unrelated legacy keys; absence of
+        // registered sections alone cannot establish a fresh destination.
+        if(store.length!==0||store.key(0)!==null||tornAccountStorage.journalPending(store,id)||
+          tornAccountStorage.snapshot(store,id).records.length||
+          tornAccountStorage.deletionMarkers(store,id).length||
+          store.getItem(tornAccountRevisions.key(id))!==null||
+          store.getItem("torn-city-guide:calendar-lineage:v1:"+id)!==null||
+          store.getItem("torn-guide:workspace:v1:events:"+id)!==null||
+          store.getItem("torn-guide:workspace:v1:inventory-reserves:"+id)!==null)
+          throw Error("Fresh empty legacy destination required; existing data or recovery history");
+        checkLive(guard);
+      };
+      async function preview(playerId,text,secret){
+        const id=owner(playerId);
+        emptyLegacy(id);
+        const before=await readTrainingRetirement(id,guard,options);
+        if(before.record!==null)throw Error("Authoritative destination already occupied");
+        const decoded=await codec.decrypt(text,id,secret);
+        checkLive(guard);
+        if(!exact(decoded,["playerId","createdAt","record"])||decoded.playerId!==id||
+          !Number.isSafeInteger(decoded.createdAt)||decoded.createdAt<0||decoded.createdAt>clock()+1000)
+          throw Error("Invalid authenticated restore envelope");
+        const proposed=await verifyPortableRecord(decoded.record,id,options);
+        if(proposed.trainingState)throw Error("Active or held backup requires separate recovery review");
+        emptyLegacy(id);
+        const after=await readTrainingRetirement(id,guard,options);
+        if(after.record!==null)throw Error("Authoritative destination already occupied");
+        emptyLegacy(id);
+        const at=clock(),expiresAt=at+120000;
+        if(!Number.isSafeInteger(expiresAt))throw Error("Restore clock exhausted");
+        // This is the exact immutable authenticated record the user reviews.
+        const display=freeze({playerId:id,createdAt:decoded.createdAt,record:clone(proposed),
+          destination:"empty",reviewedAt:at,expiresAt});
+        reviews.set(display,{id,proposed:clone(proposed),at,expiresAt});
+        return display;
+      }
+      async function commit(review,approved){
+        if(approved!==true||!review||typeof review!=="object"||!reviews.has(review))
+          throw Error("Explicit exact portable restore approval required");
+        const c=reviews.get(review);reviews.delete(review);
+        const start=clock(),limit=Math.min(c.expiresAt,start+5000);
+        const currentGuard=()=>{
+          checkLive(guard);
+          const t=clock();
+          if(t<c.at||t<start||t>=limit)throw Error("Portable restore review expired");
+          emptyLegacy(c.id);return true;
+        };
+        currentGuard();
+        // Revalidate before opening the short-lived write transaction.
+        await verifyPortableRecord(c.proposed,c.id,options);
+        currentGuard();
+        return run(c.id,"readwrite",currentGuard,(current,dest,on,done)=>{
+          currentGuard();
+          if(current!==null){done({status:"stale",generation:current.generation});return;}
+          // add, never put: even a same-generation or identical existing
+          // record is an occupied destination. Preserve all source bytes.
+          on(dest.add(c.proposed),()=>{
+            currentGuard();
+            done({status:"committed",generation:c.proposed.generation});
+          });
+        },true);
+      }
+      return Object.freeze({preview,commit});
+    }
     async function retireTraining(playerId,reviewed,approved,readContext,guard,options={},uncertain=false){
       const id=owner(playerId);checkLive(guard);
       if(typeof tornTrainingRetirement==="undefined")throw Error("Training retirement adapter unavailable");
@@ -477,7 +552,7 @@ const tornAccountTransactionStore=(()=>{
     const appendManualSpend=(id,review,approved,read,guard)=>appendExpense(id,review,approved,read,guard,"activity-spend");
     const appendTrainingEstimate=(id,review,approved,read,guard)=>appendExpense(id,review,approved,read,guard,"training-spend-estimates");
     return Object.freeze({read,initialize,inspectCopy,editPreference,editInventoryReserves,reviewActivityCommitments,planRehab,completeRehab,completeEarlyRehab,mutateCalendar,mutateOperationalCalendar,
-      appendManualSpend,appendTrainingEstimate,readTrainingRetirement,readPortableBackup,createTraining,confirmTrainingAction,armTrainingObservation,confirmObservedTrainingAction,replanTraining,recoverTrainingCheckpoint,resumeHeldTraining,reviewTrainingSchedule,guardedTrainingReviews,resumeHeldTrainingSchedule,recoverTrainingResource,retainUnresolvedTrainingResource,retireTraining,retireUncertainTraining,abortPending,close});
+      appendManualSpend,appendTrainingEstimate,readTrainingRetirement,readPortableBackup,portableRestoration,createTraining,confirmTrainingAction,armTrainingObservation,confirmObservedTrainingAction,replanTraining,recoverTrainingCheckpoint,resumeHeldTraining,reviewTrainingSchedule,guardedTrainingReviews,resumeHeldTrainingSchedule,recoverTrainingResource,retainUnresolvedTrainingResource,retireTraining,retireUncertainTraining,abortPending,close});
   }
   return Object.freeze({open,reviewLegacy,verify,verifyTrainingRecord,verifyPortableRecord,preparePreference,prepareInventoryReserves,prepareActivityCommitments,activityReviewBasis,DB_NAME,VERSION});
 })();
