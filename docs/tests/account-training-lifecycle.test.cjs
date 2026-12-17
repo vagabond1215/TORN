@@ -851,6 +851,31 @@ async function historicalResourceRun(options){
   {sample:sample(base+240000,{...d.sample.sample,booster:0})}]){
   c={...review,decision:{...d,...patch}};await assert.rejects(()=>prep("recoverResource"),/exact next|review|evidence|observation/i);
  }
+ // Raw observations and eligibility balances are different. Preserve
+ // both and require a raw post-action delta rather than a reserve delta.
+ for(const k of ["candy","refill","xanax"]){
+  const {review:prior,historical}=plans[k],r0=prior.decision.resources;
+  const rawBalance=k==="refill"?{observed:75,reserved:30}:k==="xanax"?{observed:5,reserved:2}:{observed:7,reserved:2};
+  const resources={...r0,rawBalance,...(k==="xanax"?{reserveXanax:2}:{})};
+  clock=base+20000;
+  c={...prior,decision:{...prior.decision,resources:{...resources,rawBalance:{...rawBalance,observed:rawBalance.observed+1}}}};
+  await assert.rejects(()=>prep("schedule"),/balance/);
+  c={...prior,decision:{...prior.decision,resources}};
+  const scheduled=(await prep("schedule")).after;
+  clock=base+241000;
+  const p=historical.decision.post,post=k==="refill"?{...p,points:45}:{...p,item:{...p.item,owned:rawBalance.observed-1}};
+  if(k!=="xanax"){
+   c={...historical,record:scheduled};await assert.rejects(()=>prep("recoverResource"),/evidence/);
+  }
+  c={...historical,record:scheduled,decision:{...historical.decision,post}};
+  const recovered=(await prep("recoverResource")).after,saved=JSON.parse(val(recovered,sess));
+  assert.equal(saved.index,1);assert.equal(saved.confirmedSpend,0);
+  assert.deepEqual(saved.planChanges[0].scheduler.resources.rawBalance,rawBalance);
+  assert.deepEqual(saved.observedConfirmations[0].historical.post,post);
+  const corrupted=copy(saved);corrupted.planChanges[0].scheduler.resources.rawBalance.reserved++;
+  assert.equal(recovery.validSession(corrupted,clock,id),false);
+ }
+ clock=base+241000;
  const refill=plans.refill.historical;
  c={...refill,decision:{...refill.decision,post:{...refill.decision.post,points:16}}};await assert.rejects(()=>prep("recoverResource"),/evidence/);
  c={...refill,decision:{...refill.decision,sample:{...refill.decision.sample,sample:{...refill.decision.sample.sample,refillUsed:false}}}};await assert.rejects(()=>prep("recoverResource"),/evidence/);

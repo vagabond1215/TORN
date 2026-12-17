@@ -203,9 +203,9 @@ const tornGuideApi=(()=>{
   }
   // Training evidence covers precise fields, not entire selections or a
   // complete training policy. Do not infer missing values from UI defaults.
-  const trainingSelectionKeys=new Set(["bars","cooldowns","battlestats","refills","money","profile","inventory:Candy","inventory:Drug","inventory:Booster"]);
+  const trainingSelectionKeys=new Set(["bars","cooldowns","battlestats","refills","money","profile","inventory:Candy","inventory:Drug","inventory:Booster","itemCatalog","gym","gymCatalog","travel","races","factionWars"]);
   const trainingValue=name=>name.startsWith("inventory:")?state.inventory[name.slice(10)]:state.data[name];
-  function noteTrainingReceipt(name){
+  function noteTrainingReceipt(name,mode="single"){
     if(!trainingSelectionKeys.has(name))return;
     trainingReceipts.delete(name);
     try{
@@ -214,7 +214,7 @@ const tornGuideApi=(()=>{
         name.startsWith("inventory:")&&info.coverage!=="page-end")return;
       const raw=JSON.stringify(trainingValue(name));
       if(typeof raw!=="string"||raw.length>1000000)return;
-      trainingReceipts.set(name,{owner:scope.playerId,epoch,at:info.at,raw});
+      trainingReceipts.set(name,{owner:scope.playerId,epoch,at:info.at,raw,mode});
     }catch{} // evidence failure must not interfere with ordinary refresh
   }
   // Read-only lease, no requests or credential exposure. A restored
@@ -223,13 +223,9 @@ const tornGuideApi=(()=>{
     const scope=idleLogSession();
     if(!scope?.isVerified())return null;
     const isCurrent=()=>scope.isCurrent()&&scope.isVerified();
-    function read(kind,qualifier=null){
+    function verified(name){
       if(!isCurrent())throw Error("Training evidence account epoch changed");
-      const name=kind==="battleStats"?"battlestats":kind==="refill"?"refills":
-        kind==="inventory"?"inventory:"+qualifier:kind;
       if(!trainingSelectionKeys.has(name))throw Error("Training evidence source not mapped");
-      if(kind==="inventory"&&!["Candy","Drug","Booster"].includes(qualifier)||
-        kind!=="inventory"&&kind!=="battleStats"&&qualifier!==null)throw Error("Invalid training evidence scope");
       const receipt=trainingReceipts.get(name),info=sourceInfo(name),at=now();
       if(!receipt||receipt.owner!==scope.playerId||receipt.epoch!==epoch||receipt.at!==info.at||
         !Number.isSafeInteger(info.at)||info.at<=0||info.at>at||at-info.at>120000||
@@ -237,7 +233,33 @@ const tornGuideApi=(()=>{
         name==="bars"&&state.bridge&&Number(state.bridge.timestamp)>=info.at||
         name.startsWith("inventory:")&&info.coverage!=="page-end"||
         JSON.stringify(trainingValue(name))!==receipt.raw)throw Error("Fresh verified API receipt required");
-      const raw=JSON.parse(receipt.raw),integer=(v,min=0)=>Number.isSafeInteger(v)&&v>=min;
+      return {raw:JSON.parse(receipt.raw),info,receipt,at};
+    }
+    function read(kind,qualifier=null){
+      const name=kind==="battleStats"?"battlestats":kind==="refill"?"refills":
+        kind==="inventory"?"inventory:"+qualifier:kind;
+      if(!trainingSelectionKeys.has(name)||kind==="gymCatalog")throw Error("Training evidence source not mapped");
+      if(kind==="inventory"&&!["Candy","Drug","Booster"].includes(qualifier)||
+        kind!=="inventory"&&kind!=="battleStats"&&qualifier!==null)throw Error("Invalid training evidence scope");
+      const {raw,info,receipt,at}=verified(name),integer=(v,min=0)=>Number.isSafeInteger(v)&&v>=min;
+      let sourceAt=info.at;
+      const object=v=>v!==null&&typeof v==="object"&&!Array.isArray(v);
+      // Refuse partial catalog pages, conflicting key/ID and duplicate
+      // identities. Never fill missing data using offline UI references.
+      function catalogRows(payload,key){
+        const collection=payload[key],meta=payload._metadata;
+        if((!Array.isArray(collection)&&!object(collection))||meta?.links?.next)
+          throw Error("Incomplete API catalog");
+        const rows=Array.isArray(collection)?collection:Object.entries(collection).map(([id,x])=>{
+          if(!object(x)||!/^[1-9][0-9]*$/.test(id)||!integer(Number(id),1)||x.id!==undefined&&x.id!==Number(id))
+            throw Error("Conflicting catalog identity");
+          return {...x,id:Number(id)};
+        });
+        if(!rows.length||rows.length>10000||meta?.total!==undefined&&meta.total!==rows.length||
+          rows.some(x=>!object(x)||!integer(x.id,1)||typeof x.name!=="string"||!x.name.trim())||
+          new Set(rows.map(x=>x.id)).size!==rows.length)throw Error("Invalid or duplicate catalog identity");
+        return rows;
+      }
       const number=v=>typeof v==="number"&&Number.isFinite(v)&&v>=0&&v<=1e24;
       const finite=v=>typeof v==="number"&&Number.isFinite(v)&&v>=0&&v<=30*86400;
       let data;
@@ -273,9 +295,58 @@ const tornGuideApi=(()=>{
         if(!Array.isArray(raw)||raw.length!==info.count||info.total!==undefined&&raw.length!==info.total)
           throw Error("Incomplete API inventory category");
         data={category:qualifier,rows:raw};
+      }else if(kind==="itemCatalog"){
+        const rows=catalogRows(raw,"items").map(x=>{
+          const category=x.type??x.category;
+          if(typeof category!=="string"||!category||x.type!==undefined&&x.category!==undefined&&x.type!==x.category)
+            throw Error("Unresolved catalog category");
+          return {id:x.id,name:x.name,type:category};
+        });
+        data={rows};
+      }else if(kind==="gym"){
+        const catalog=verified("gymCatalog"),rows=catalogRows(catalog.raw,"gyms"),g=raw.gym;
+        if(!object(g))throw Error("Incomplete API gym membership");
+        const active=g.active_gym??g.id??g.name;
+        const id=object(active)?active.id:typeof active==="number"?active:null;
+        const name=object(active)?active.name:typeof active==="string"?active:null;
+        if(id!=null&&!integer(id,1)||name!=null&&(typeof name!=="string"||!name.trim())||id==null&&name==null)
+          throw Error("Unresolved active gym identity");
+        const found=rows.filter(x=>(id==null||x.id===id)&&(name==null||x.name===name));
+        if(found.length!==1)throw Error("Unresolved active gym catalog match");
+        const item=found[0],costs=[item.energy_cost,item.energy_per_train,item.energy,item.cost_energy].filter(x=>x!==undefined);
+        if(!costs.length||costs.some(x=>!integer(x,1)||x!==costs[0]))throw Error("Unresolved gym Energy cost");
+        sourceAt=Math.min(sourceAt,catalog.info.at);
+        data={name:item.name,energy:costs[0]};
+      }else if(kind==="travel"){
+        const t=raw.travel,destination=typeof t?.destination==="string"?t.destination:t?.destination?.name;
+        const remaining=[t?.time_left,t?.remaining,t?.remaining_seconds].filter(x=>x!==undefined);
+        if(typeof destination!=="string"||!destination.trim()||!remaining.length||
+          remaining.some(x=>!finite(x)||x!==remaining[0]))throw Error("Unresolved travel status");
+        // An elapsed foreign flight never proves arrival at home.
+        data={home:destination.trim().toLowerCase()==="torn"&&remaining[0]===0};
+      }else if(kind==="races"){
+        // Composite response strips pagination metadata. It cannot prove
+        // the complete head used by commitment() for a confirmed idle.
+        if(receipt.mode!=="single"||typeof tornRacingModel==="undefined")throw Error("Complete individual racing observation required");
+        const result=tornRacingModel.commitment(raw,{now:at,observedAt:info.at});
+        if(!result.known)throw Error("Race commitment unresolved");
+        data={idle:result.race===null};
+      }else if(kind==="factionWars"){
+        const wars=raw.wars;
+        if(!object(wars)||!Object.hasOwn(wars,"ranked"))throw Error("Unresolved ranked war status");
+        // Explicit null only; malformed or elapsed/contradictory rows
+        // must not be silently cleared as no current war.
+        const w=wars.ranked;
+        if(w===null)data={ranked:null};
+        else{
+          if(!object(w)||!integer(w.start,1)||!integer(w.end)||w.end!==0&&w.end<=w.start||
+            !integer(w.start*1000,1)||!integer(w.end*1000)||w.winner!==undefined&&(!integer(w.winner)||w.winner!==0)||
+            w.end!==0&&w.end*1000<=at)throw Error("Unresolved ranked war interval");
+          data={ranked:{start:w.start*1000,end:w.end===0?null:w.end*1000}};
+        }
       }else throw Error("Training evidence source not mapped");
       if(!isCurrent())throw Error("Training evidence account epoch changed");
-      return {playerId:scope.playerId,at:info.at,origin:"API",cached:false,error:false,failure:false,coverage:"complete",data};
+      return {playerId:scope.playerId,at:sourceAt,origin:"API",cached:false,error:false,failure:false,coverage:"complete",data};
     }
     return Object.freeze({playerId:scope.playerId,isCurrent,read});
   }
@@ -1482,7 +1553,7 @@ const tornGuideApi=(()=>{
               if(present.includes(name)){
                 state.fetchedAt[name]=now();noteSourceSuccess(name,state.fetchedAt[name],value);delete state.failedAt[name];delete state.cachedSources[name];
                 state.data[name]={[responseField(name)]:value[responseField(name)]};
-                delete state.errors[name];noteTrainingReceipt(name);succeeded++;
+                delete state.errors[name];noteTrainingReceipt(name,"multi");succeeded++;
               }else jobs.push({name,run:()=>request(endpoint(name),currentKey)});
             }
           }else{

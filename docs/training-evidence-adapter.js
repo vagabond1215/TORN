@@ -86,7 +86,7 @@ const tornTrainingEvidence=(()=>{
         const money=data("money");
         if(!exact(money,["points"])||!integer(money.points)||money.points-r.points<30||intent.itemId!==null)
           throw Error("Insufficient unreserved verified points");
-        resources={playerId:id,source:"API",kind:k,sources:{money:stamp("money")},item:null,points:money.points-r.points,
+        resources={playerId:id,source:"API",kind:k,sources:{money:stamp("money")},item:null,points:money.points-r.points,rawBalance:{observed:money.points,reserved:r.points},
           drugAllowed:null,reserveXanax:null,boosterCap:null,unitSeconds:null};
       }else if(paid.includes(k)){
         const inventory=data("inventory"),catalog=data("itemCatalog"),perks=data("perks");
@@ -113,7 +113,7 @@ const tornTrainingEvidence=(()=>{
         // existing validator; other kinds use only unreserved quantity.
         resources={playerId:id,source:"API",kind:k,sources:Object.fromEntries(resourceKeys.map(key=>[key,stamp(key)])),
           item:{id:item.id,name:item.name,category:item.category,owned:k==="xanax"?observed.quantity:observed.quantity-reserved,happyGain:effect?.happyGain??null},
-          points:null,drugAllowed:drug(k)?education.drugAllowed&&icons.drugAllowed&&perks.drugAllowed:null,
+          points:null,rawBalance:{observed:observed.quantity,reserved},drugAllowed:drug(k)?education.drugAllowed&&icons.drugAllowed&&perks.drugAllowed:null,
           reserveXanax:k==="xanax"?reserved:null,boosterCap:boost(k)?perks.boosterCap:null,
           unitSeconds:k==="candy"?perks.candySeconds:k==="dvd"?perks.dvdSeconds:null};
       }else if(intent.itemId!==null)throw Error("Unexpected resource for gym review");

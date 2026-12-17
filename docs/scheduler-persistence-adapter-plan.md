@@ -78,3 +78,8 @@ See [training evidence adapter](training-evidence-adapter-20261217.md). Independ
 ### Coordinator-owned training source receipts — 17 December 2026
 
 See [coordinator evidence contract](training-coordinator-evidence-20261217.md). Dormant verified-epoch receipt lease and narrow actual API field normalization, rejecting restored/companion/mutable/partial evidence. 48 adapted assertions passed. Full policy, item effect/catalog and reserve mapping and guarded transaction integration remain pending. Release HOLD; no new API requests or storage writers.
+
+
+### Coordinator policy subset and raw resource attribution — 17 December 2026
+
+See [policy and balance contract](training-policy-balance-20261217.md). Added strict catalog, gym, travel, individual-race and explicit ranked-war source mappings; composite racing responses cannot prove idle. Persist raw and reserved quantities separately, and compare historical evidence against raw balances. 1534 adapted assertions across three fixtures, six JS/CJS syntax parses. Perk/education/icon policy, complete generation-bound reservation producer and guarded transactional integration remain pending. Release HOLD.

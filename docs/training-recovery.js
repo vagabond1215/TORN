@@ -247,11 +247,21 @@ const tornTrainingRecovery=(()=>{
       a.quantity!==1||a.reason==="Manual Max Candy; quantity unverified"||a.midnightRefill)
       throw Error("Single reviewed consumable head required");
     const sourceKeys=k==="refill"?["money"]:["inventory","itemCatalog","perks"];
-    if(!shape(r,["playerId","source","kind","sources","item","points","drugAllowed","reserveXanax","boosterCap","unitSeconds"])||
+    const required=["playerId","source","kind","sources","item","points","drugAllowed","reserveXanax","boosterCap","unitSeconds"];
+    if(!shape(r,[...required,"rawBalance"],required)||
       r.playerId!==id||r.source!=="API"||r.kind!==k||!shape(r.sources,sourceKeys)||
       sourceKeys.some(key=>!int(r.sources[key],1,at)||at-r.sources[key]>120000)||
       !shape(b,["drugUntil","boosterUntil"])||!date(b.drugUntil)||!date(b.boosterUntil))
       throw Error("Fresh exact resource evidence required");
+    // Old dormant reviews use their original raw convention. New
+    // normalized reviews persist raw and reserved values independently.
+    if(own(r,"rawBalance")){
+      const q=r.rawBalance,eligible=k==="refill"?r.points:r.item?.owned;
+      if(!shape(q,["observed","reserved"])||!int(q.observed)||!int(q.reserved,0,q.observed)||
+        !int(eligible)||q.observed-q.reserved<(k==="refill"?30:1)||
+        (k==="xanax"?(eligible!==q.observed||r.reserveXanax!==q.reserved):eligible!==q.observed-q.reserved))
+        throw Error("Raw resource balance and reservation mismatch");
+    }
     const after={...a.before},wars=schedulerWars(e,at);
     if(k==="refill"){
       const dayStart=Math.floor(low(e.sample)/86400000)*86400000,dayEnd=dayStart+86400000;
@@ -322,11 +332,11 @@ const tornTrainingRecovery=(()=>{
       a.energy!==step.after.energy||a.happy!==step.after.happy||
       a.refillUsed!==(k==="refill"?true:b.refillUsed))return false;
     if(k==="refill"){
-      if(p.item!==null||!int(p.points)||p.points!==r.points-30||b.refillUsed)return false;
+      if(p.item!==null||!int(p.points)||p.points!==(r.rawBalance?.observed??r.points)-30||b.refillUsed)return false;
     }else{
       if(p.points!==null||!shape(p.item,["id","name","category","owned"])||
         p.item.id!==r.item.id||p.item.name!==r.item.name||p.item.category!==r.item.category||
-        !int(p.item.owned)||p.item.owned!==r.item.owned-1)return false;
+        !int(p.item.owned)||p.item.owned!==(r.rawBalance?.observed??r.item.owned)-1)return false;
     }
     const elapsed=(a.cdAt-b.cdAt)/1000,span=(end-h.earliest)/1000;
     const quiet=(key)=>Math.abs(a[key]-Math.max(0,b[key]-elapsed))<=10;
