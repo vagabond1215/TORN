@@ -1,5 +1,7 @@
 # TORN Guide — current development pipeline
 
+> **Current checkpoint (17 December 2026):** [Main-site persistence continuation](main-site-persistence-continuation-20261217.md) is authoritative for the active persistence work order. Continue `codex/account-persistence-safety-1216` from its verified remote tip, not main or PR #61. Dormant unresolved-resource retention implemented; 1,382 adapted assertions, native acceptance pending, release **HOLD**. Historical branch names, instructions and counts below apply only to their dated checkpoints. Do not merge, deploy or activate from this work order.
+
 **Planning checkpoint:** 2026-11-27. **Runtime baseline:** `0d79410ec5cb2505b4c13fc9cc2a7fe204766a05` on `vagabond1215/TORN`, branch main. Scope: `docs/` only. Root AGENTS.md is mandatory. This document records design and planned work, not implementation or test evidence.
 
 Start here for sequencing, then read [development-handoff.md](development-handoff.md) and [log-archive-implementation-plan.md](log-archive-implementation-plan.md). Existing plans remain detailed historical contracts: [next-segment-upgrade-plan.md](next-segment-upgrade-plan.md), [persistence-implementation-plan.md](persistence-implementation-plan.md), [account-persistence-plan.md](account-persistence-plan.md), [activity-scheduler-plan.md](activity-scheduler-plan.md). Their chronological implementation entries supersede older descriptions; this checkpoint consolidates forward priorities rather than discarding prior design. Always verify actual main before changing code.
@@ -539,3 +541,8 @@ Organized Nice Planner (existing default), Recommendations, Award Catalog and Me
 ### Main-site account safety · 16 December 2026
 
 [Writer inventory, native commands, exact commits and rollback gates](account-persistence-safety-20261216.md) on the separate `codex/account-persistence-safety-1216` branch. Isolated V4/V5, V6, V7, interrupted V8 bootstrap and manual expense tests passed. Next gates include the active-session lifecycle, reviewed migration and recovery UI, legacy tab retirement, V3 file routing, early rehab policy and downgrade rehearsal. Production storage remains unchanged.
+
+
+### Persistent unresolved historical resources · 17 December 2026
+
+See [unresolved resource transaction](training-unresolved-resource-transaction-20261217.md) and [current continuation](main-site-persistence-continuation-20261217.md). Append-only unresolved evidence, exact scheduler linkage, progression hold, retirement and conservative same-day refill attribution; 1,382 adapted assertions, native probe unexecuted. Next: reviewed mixed historical/legacy attribution and explicit resolution without erasing evidence. Production remains HOLD.

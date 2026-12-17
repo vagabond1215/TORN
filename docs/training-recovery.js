@@ -133,7 +133,7 @@ const tornTrainingRecovery=(()=>{
   }
   const unknownPeriods=()=>[1,7,28].map(days=>({days,gain:null,value:null,energy:null,costs:null}));
   const replanWatermark=s=>s.planChanges?.at(-1)?.at??s.started-1;
-  const reviewWatermark=s=>Math.max(replanWatermark(s),s.heldRecovery?.at??s.started-1);
+  const reviewWatermark=s=>Math.max(replanWatermark(s),s.heldRecovery?.at??s.started-1,s.unresolvedResources?.at(-1)?.at??0);
   const checkpointAt=(s,i)=>s.checkpointConfirmations?.find(g=>g.from<=i&&i<g.through);
   const evidenceEnd=(s,i)=>i<0?s.started-1:s.manualConfirmations[i]?.at??checkpointAt(s,i)?.at??s.observedConfirmations[i].historical?.at??high(s.observedConfirmations[i].after);
   const evidenceStart=(s,i)=>s.manualConfirmations[i]?(s.manualConfirmations[i].baseline?low(s.manualConfirmations[i].baseline):s.manualConfirmations[i].at):
@@ -340,6 +340,45 @@ const tornTrainingRecovery=(()=>{
     }
     return quiet("drug")&&quiet("booster");
   }
+  // Preserve ambiguity without interpreting a resource delta as an action.
+  // Only the exact current resource-backed plan can acquire this hold.
+  function validUnresolvedResources(s,now,owner){
+    const c=latestScheduler(s),r=c?.scheduler?.resources,entries=s.unresolvedResources;
+    if(!r||c.index!==s.index||s.index>=s.actions.length||s.observationBaseline||
+      !own(s,"manualConfirmations")||!Array.isArray(entries)||!entries.length||entries.length>4)return false;
+    const id=owner??c.scheduler.sample.playerId;
+    let previous=Math.max(c.at,c.after.notBefore,high(c.scheduler.sample),...Object.values(r.sources));
+    for(const v of entries){
+      if(!shape(v,["index","reviewAt","at","reason","category","sample","post","actualQuantities","estimatedCost"])||
+        v.index!==s.index||v.reviewAt!==c.at||!date(v.at)||v.at>now||
+        !str(v.reason,300)||!v.reason.trim()||
+        !["uncertain-actions","resource-mismatch","state-mismatch","timing-gap","missing-resource"].includes(v.category)||
+        v.actualQuantities!==null||v.estimatedCost!==null||
+        !observation(v.sample,id,s.statKey,now)||low(v.sample)<=previous||high(v.sample)>v.at||v.at-low(v.sample)>120000)return false;
+      const p=v.post;
+      if(p!==null){
+        if(!shape(p,["playerId","source","kind","at","item","points"])||p.playerId!==id||p.source!=="API"||p.kind!==r.kind||
+          !date(p.at)||p.at<=previous||p.at>v.at||v.at-p.at>120000||
+          Math.max(p.at,high(v.sample))-Math.min(p.at,low(v.sample))>5000)return false;
+        if(r.kind==="refill"){
+          if(p.item!==null||!int(p.points))return false;
+        }else if(p.points!==null||!shape(p.item,["id","name","category","owned"])||
+          p.item.id!==r.item.id||p.item.name!==r.item.name||p.item.category!==r.item.category||!int(p.item.owned))return false;
+      }
+      if(v.category==="missing-resource"&&p!==null)return false;
+      previous=v.at;
+    }
+    return true;
+  }
+  function unresolvedRefillConflict(session,at){
+    const entries=session.unresolvedResources;
+    if(!entries?.length)return false;
+    const first=latestScheduler(session).scheduler.sample;
+    // Other actions are not attested absent. Conservatively reserve the
+    // entire ambiguous interval, including any crossed UTC day.
+    const day=Math.floor(at/86400000);
+    return Math.floor(low(first)/86400000)<=day&&day<=Math.floor(entries.at(-1).at/86400000);
+  }
   function scheduledPaidConfirmation(s,at,now,cost){
     const c=latestScheduler(s),k=c?.after.remaining[0]?.type;
     if(!paidKinds.includes(k))return;
@@ -485,7 +524,7 @@ const tornTrainingRecovery=(()=>{
     const candidate=JSON.parse(raw);
     if(!obj(candidate?.session)||own(candidate.session,"heldRecovery"))throw Error("Previously released held session requires separate review");
     const stage=parseStage(raw,id,now),s=stage.session;
-    if(s.index>=s.actions.length||s.observationBaseline||s.statCheckpoint||
+    if(s.index>=s.actions.length||s.observationBaseline||s.unresolvedResources||s.statCheckpoint||
       s.watch&&(s.watch.sample!==null||own(s.watch,"issue")))
       throw Error("Unresolved held evidence or completed session requires separate review");
     if(!own(s,"manualConfirmations")&&(s.index!==0||s.confirmedSpend!==0||
@@ -566,7 +605,7 @@ const tornTrainingRecovery=(()=>{
   }
   function validSession(x,now=Date.now(),playerId=null){
     const required=["version","label","source","stat","statKey","budget","excludeOwned","confirmedSpend","periods","drugRisk","started","index","actions","cycleSpend","notBefore","completed","timing","gym","maxEnergy"];
-    const keys=[...required,"sequence","deadline","recovered","lastConfirmed","drugUntil","boosterUntil","refillDay","statCheckpoint","watch","manualConfirmations","observedConfirmations","observationBaseline","planChanges","checkpointConfirmations","heldRecovery"];
+    const keys=[...required,"sequence","deadline","recovered","lastConfirmed","drugUntil","boosterUntil","refillDay","statCheckpoint","watch","manualConfirmations","observedConfirmations","observationBaseline","planChanges","checkpointConfirmations","heldRecovery","unresolvedResources"];
     if(!shape(x,keys,required)||x.version!==1||!Object.values(templates).includes(x.label)||!["natural","optimal-budget"].includes(x.source)||!own(names,x.statKey)||names[x.statKey]!==x.stat||!nullable(x.budget,amount)||!bool(x.excludeOwned)||!amount(x.confirmedSpend)||!bool(x.drugRisk)||!observed(x.started,now)||!rows(x.actions)||!x.actions.length||!int(x.index,0,x.actions.length)||!nullable(x.cycleSpend,amount)||!date(x.notBefore)||!timing(x.timing)||!shape(x.gym,["name","energy","estimated"],["name","energy"])||!str(x.gym.name,120)||!int(x.gym.energy,1,1000)||!opt(x.gym.estimated,bool)||!int(x.maxEnergy,1,10000))return false;
     if(!Array.isArray(x.periods)||x.periods.length!==3||!x.periods.every(period)||new Set(x.periods.map(p=>p.days)).size!==3||!opt(x.sequence,sequence)||!opt(x.deadline,v=>nullable(v,date)))return false;
     if(x.sequence&&templates[x.sequence[0].id]!==x.label)return false;
@@ -638,6 +677,9 @@ const tornTrainingRecovery=(()=>{
     }
     if(own(x,"heldRecovery")){
       try{if(!validHeldRecovery(x,now,playerId))return false;}catch{return false;}
+    }
+    if(own(x,"unresolvedResources")){
+      try{if(!validUnresolvedResources(x,now,playerId))return false;}catch{return false;}
     }
     return true;
   }
@@ -754,5 +796,5 @@ const tornTrainingRecovery=(()=>{
     if(!num(result.gain)||!num(result.used))throw Error("Invalid remaining projection");
     return {savedConfirmed:review.savedConfirmed,reviewedConfirmed:review.reviewedConfirmed,remaining:result.actions,generatedAt:result.generatedAt,gain:result.gain,used:result.used,complete:expected.length===0};
   }
-  return {validSession,validHistory,retirementSession,prepareReview,reviewKey,stageValue,parseStage,readStage,held,journalHeld,discardStage,evidenceReport,reviewPrefix,validatePreview,observation,observedMatch,observationLow:low,observationHigh:high,replanWatermark,unknownPeriods,checkpointMatch,reviewWatermark,heldOrigin,heldEvidence,heldBounds,schedulerLimit,schedulerPlan,schedulerBound,scheduledConfirmation,schedulerExpiry,heldChronology,scheduledPaidConfirmation,paidBounds,historicalResourceMatch};
+  return {validSession,validHistory,retirementSession,prepareReview,reviewKey,stageValue,parseStage,readStage,held,journalHeld,discardStage,evidenceReport,reviewPrefix,validatePreview,observation,observedMatch,observationLow:low,observationHigh:high,replanWatermark,unknownPeriods,checkpointMatch,reviewWatermark,heldOrigin,heldEvidence,heldBounds,schedulerLimit,schedulerPlan,schedulerBound,scheduledConfirmation,schedulerExpiry,heldChronology,scheduledPaidConfirmation,paidBounds,historicalResourceMatch,validUnresolvedResources,unresolvedRefillConflict};
 })();

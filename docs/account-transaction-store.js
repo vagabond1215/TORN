@@ -309,10 +309,11 @@ const tornAccountTransactionStore=(()=>{
     const reviewTrainingSchedule=(id,review,approved,read,guard,options={})=>trainingMutation(id,review,approved,read,guard,options,"schedule");
     const resumeHeldTrainingSchedule=(id,review,approved,read,guard,options={})=>trainingMutation(id,review,approved,read,guard,options,"resumeSchedule");
     const recoverTrainingResource=(id,review,approved,read,guard,options={})=>trainingMutation(id,review,approved,read,guard,options,"recoverResource");
+    const retainUnresolvedTrainingResource=(id,review,approved,read,guard,options={})=>trainingMutation(id,review,approved,read,guard,options,"unresolvedResource");
     const appendManualSpend=(id,review,approved,read,guard)=>appendExpense(id,review,approved,read,guard,"activity-spend");
     const appendTrainingEstimate=(id,review,approved,read,guard)=>appendExpense(id,review,approved,read,guard,"training-spend-estimates");
     return Object.freeze({read,initialize,inspectCopy,editPreference,planRehab,completeRehab,mutateCalendar,mutateOperationalCalendar,
-      appendManualSpend,appendTrainingEstimate,readTrainingRetirement,createTraining,confirmTrainingAction,armTrainingObservation,confirmObservedTrainingAction,replanTraining,recoverTrainingCheckpoint,resumeHeldTraining,reviewTrainingSchedule,resumeHeldTrainingSchedule,recoverTrainingResource,retireTraining,abortPending,close});
+      appendManualSpend,appendTrainingEstimate,readTrainingRetirement,createTraining,confirmTrainingAction,armTrainingObservation,confirmObservedTrainingAction,replanTraining,recoverTrainingCheckpoint,resumeHeldTraining,reviewTrainingSchedule,resumeHeldTrainingSchedule,recoverTrainingResource,retainUnresolvedTrainingResource,retireTraining,abortPending,close});
   }
   return Object.freeze({open,reviewLegacy,verify,verifyTrainingRecord,preparePreference,DB_NAME,VERSION});
 })();

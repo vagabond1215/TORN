@@ -1,5 +1,7 @@
 # Persistence implementation sequence
 
+> **Current checkpoint (17 December 2026):** [Main-site persistence continuation](main-site-persistence-continuation-20261217.md) is authoritative for the active persistence work order. Continue `codex/account-persistence-safety-1216` from its verified remote tip, not main or PR #61. Dormant unresolved-resource retention implemented; 1,382 adapted assertions, native acceptance pending, release **HOLD**. Historical branch names, instructions and counts below apply only to their dated checkpoints. Do not merge, deploy or activate from this work order.
+
 Repository: `vagabond1215/TORN`, branch main, scope /docs/. Read root AGENTS.md before edits.
 
 **Current gate.** [Native validation](native-validation-2026-11-27.md) passed browser V1–V3 AES-GCM and PBKDF2 round trips, calendar deletion lineage and the existing recovery fixtures. The two-tab probe produced sibling revisions in 11 of 20 trials despite exclusive Web Locks. Before wiring protected capture, V4–V8 writers or recovery, require a cross-tab generation check at an authoritative transactional boundary. Preserve existing journals, lineage, ledgers and held sessions throughout migration. P1.4d.5 isolated policy work can proceed.
@@ -184,3 +186,8 @@ Baseline `322cee3` matched main; no intervening Codex changes. Added `account-ca
 ### Main-site account safety · 16 December 2026
 
 [Writer inventory, native commands, exact commits and rollback gates](account-persistence-safety-20261216.md) on the separate `codex/account-persistence-safety-1216` branch. Live legacy saves now preserve historical ledger rows and refuse visible session drift. A migration copy remains an isolated diagnostic until a durable authority decision, compatible backup/recovery route, complete writer coverage and older-client controls exist. No transactional activation.
+
+
+### Persistent unresolved historical resources · 17 December 2026
+
+See [unresolved resource transaction](training-unresolved-resource-transaction-20261217.md) and [current continuation](main-site-persistence-continuation-20261217.md). Append-only unresolved evidence, exact scheduler linkage, progression hold, retirement and conservative same-day refill attribution; 1,382 adapted assertions, native probe unexecuted. Next: reviewed mixed historical/legacy attribution and explicit resolution without erasing evidence. Production remains HOLD.

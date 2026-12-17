@@ -1,0 +1,68 @@
+# Main-site persistence continuation — 17 December 2026
+
+**Current work order:** main-site account persistence safety, not the independent adaptive or docking PRs. **Release HOLD.** This is the current new-thread checkpoint on the persistence branch; older dated documents are historical design/evidence, not branch-selection authority.
+
+## Repository and exact scope
+
+- Read root [AGENTS.md](../AGENTS.md) first. Canonical repository https://github.com/vagabond1215/TORN, mutations confined to `docs/`.
+- Continue existing branch [codex/account-persistence-safety-1216](https://github.com/vagabond1215/TORN/tree/codex/account-persistence-safety-1216). Last independently verified prior remote checkpoint `c3be2e4c163bbd4a1aab5e7831f8fb4890f9d800`; this document accompanies the next unresolved-resource transaction commit. Read actual remote branch tip and compare to parent before work; do not reset to the historical SHA. Verify exact changed paths and ancestry; non-force bounded commits only. No merge, deployment, cutover, account data deletion or additional API polling.
+- Main last verified `3da23aaa01ef2ef60b7e93d3ed9aeb7971e4eaf4`; Pages https://vagabond1215.github.io/TORN/. Independent draft PR #60 `feature/center-selector-docking` at `638cb006ebadeac7b5e45b01cc516c52d0f9d5bb`, #61 `feature/adaptive-training-opportunities` at `7c39f80eaf9e435af614cfa9ea7d80cec9e5ff66`. Recheck remote, do not modify/merge/rebase/amend them from this work order. Travel PR #44/#46 and faction #23–27, Faction Ledger/ and RainMeter Projects/Travel Assistant/ remain separate. Read only if specifically needed. Never work in another repo.
+
+## Current implementation state (dormant, not shipped)
+
+| Boundary | Contract / checkpoint |
+|---|---|
+| Account storage safety | [audit and native gate](account-persistence-safety-20261216.md), [transaction boundary](account-transaction-boundary-plan.md) |
+| Training retirement | [retirement](training-retirement-transaction-20261216.md) |
+| Creation and manual progression | [lifecycle](training-lifecycle-transaction-20261216.md) |
+| Observed action progression | [observed](training-observed-transaction-20261216.md) |
+| Remaining suffix replacement | [replan](training-replan-transaction-20261216.md) |
+| Historical gym-only prefix | [checkpoint](training-checkpoint-transaction-20261216.md) |
+| Compatible held recovery | [held](training-held-recovery-transaction-20261216.md) |
+| Scheduler constraints | [scheduler](training-scheduler-transaction-20261216.md) |
+| Changed-state held recovery | [changed held](training-changed-held-transaction-20261216.md) |
+| Single owned resource | [resources](training-resource-scheduler-transaction-20261216.md) |
+| Single historical resource | [historical](training-historical-resource-transaction-20261217.md) |
+| Persistent unresolved observations | [unresolved](training-unresolved-resource-transaction-20261217.md) |
+
+Existing reviewed IDB generation/full-record CAS, exact lineage, owner/epoch, journal and completion acknowledgement are the storage foundation. Normal reads/writers refuse active/held sessions. New transaction modules are not wired into live gameplay or production storage. Keep observed/manual/projected/unknown evidence distinct. All gameplay remains manual. Training estimates are reserves, not verified purchases. No fabricated forecasts or API authority.
+
+## Current validation and blocker
+
+1,382 adapted assertions across nine fixtures; five changed JS/CJS files compiled; +56 assertions in this checkpoint. Actual Node v22.16.0 git checkout failed DNS resolution for github.com. No claim of native Node/Chrome, true IndexedDB contention or authenticated source acceptance for these new stages. Earlier native baseline is documented in [native adaptive audit](native-adaptive-20261216.md), [native validation](native-validation-2026-11-27.md) and safety audit; inherited four faction/war regression failures and legacy localStorage sibling-revision race remain open. Do not use delays, timestamp overwrite or auto retry to conceal a fork.
+
+Native run from authorized exact branch checkout:
+```sh
+node docs/tests/account-training-lifecycle.test.cjs
+node docs/tests/account-training-retirement.test.cjs
+node docs/run-regression.cjs
+node docs/tests/manual/account-training-retirement-tabs.cjs --unresolved-resources 10
+node docs/tests/manual/account-training-retirement-tabs.cjs --unresolved-resources 100
+node docs/tests/manual/account-training-retirement-tabs.cjs --historical-resources 100
+node docs/tests/manual/account-training-retirement-tabs.cjs --resources 100
+node docs/tests/manual/account-training-retirement-tabs.cjs --changed-held 100
+node docs/tests/manual/account-training-retirement-tabs.cjs --held-recovery 100
+node docs/tests/manual/account-training-retirement-tabs.cjs --scheduler 100
+node docs/tests/manual/account-training-retirement-tabs.cjs --checkpoint 100
+node docs/tests/manual/account-training-retirement-tabs.cjs --replan 100
+node docs/tests/manual/account-training-retirement-tabs.cjs --observed 100
+node docs/tests/manual/account-training-retirement-tabs.cjs --lifecycle 100
+node docs/tests/manual/account-training-retirement-tabs.cjs 100
+node docs/tests/manual/account-training-retirement-tabs.cjs --quota
+```
+Record actual command, branch SHA, runtime/browser versions, pass/fail, inherited versus new failures and limitations. Periodic comprehensive native pass via authorized Codex checkout, not simulated acceptance. No production activation until all gates pass and explicit approval.
+
+## Next work in order
+
+1. Mixed/ambiguous historical prefix and legacy attribution: inspect training-recovery.js, account-training-lifecycle.js, account-training-retirement.js, account-transaction-store.js and tests. Design narrow reviewed resolution that retains original unresolved entries, exact action/index/owner and no fabricated timing, quantities, spend or receipts. No silent clearing or automatic progression. Retain missing/unsupported evidence and conservative holds. If evidence cannot safely support promotion, implement a narrower explicit disposition and archive it. Test same-day ambiguity, evidence overlap, stale context, retry/duplicate, quota and interruption. Do not weaken existing gym/paid/held paths.
+2. Extended multi-consumable and held-origin eligibility: trusted adapter, exact resource identity/stock/points, cooldown provenance and reservations, changed capacity/refill/deadline policy. No speculative purchases or future stock; no inferred consumption.
+3. Rehab early-return transactional reconciliation, including counter attribution and conflicting travel/current cooldown; no automatic financial posting.
+4. Portable lineage-aware transactional backups and restore; durable migration authority, owner-bound schema/build/generation/fingerprint/phase receipts and restart/divergence handling; old/suspended-client isolation and rollback. New lock/flag cannot make legacy tabs obey; evaluate separate origin and encrypted transfer if needed. No live migration without approved rehearsed plan.
+5. Full native and authenticated acceptance of production adapters, #60/#61 integration and independent release review, explicit activation and rollback approval. Preserve unrelated branches. After safe persistence gating, resume adaptive activity balancing and broader site roadmap.
+
+## New-thread execution checklist
+
+- Re-read root instructions, remote tip/main/open PRs, this file and relevant detailed contract. Check current code/test fixtures before modifying. Treat archived notes as history.
+- Continue a bounded executable segment, not a status-only plan. Validate focused actual fixture bodies, then native when available. Distinguish adapted from native results. Never invent a test, commit, deployment or external source.
+- Update this continuation, front-of-file links/status in the new-thread handoff, main-site handoff, roadmap and relevant detailed plan in every substantive checkpoint. Preserve older entries as history. Include next exact task and release blockers. Verify remote commit after a non-force push.
+- Keep source changes and docs scoped to this branch; no production activation, merge, deployment or unrelated repository mutation.

@@ -1,5 +1,7 @@
 # Reviewed historical resource reconciliation — 17 December 2026 (US Eastern)
 
+> **Current checkpoint (17 December 2026):** [Main-site persistence continuation](main-site-persistence-continuation-20261217.md) is authoritative for the active persistence work order. Continue `codex/account-persistence-safety-1216` from its verified remote tip, not main or PR #61. Dormant unresolved-resource retention implemented; 1,382 adapted assertions, native acceptance pending, release **HOLD**. Historical branch names, instructions and counts below apply only to their dated checkpoints. Do not merge, deploy or activate from this work order.
+
 **HOLD. Dormant implementation candidate.** Canonical repository `vagabond1215/TORN`, branch `codex/account-persistence-safety-1216`, scope `docs/`, parent `ae5bb120370dec5687663bf1ba637db707525b84`. Continues [resource scheduler reviews](training-resource-scheduler-transaction-20261216.md), [historical gym checkpoints](training-checkpoint-transaction-20261216.md), [changed-state held reconciliation](training-changed-held-transaction-20261216.md) and the existing lifecycle/retirement boundaries. No production API request, polling, UI activation, migration, deployment, actual game action, purchase or account data changed.
 
 ## Implemented boundary
@@ -54,3 +56,8 @@ node docs/tests/manual/account-training-retirement-tabs.cjs --quota
 ## Next bounded work
 
 Explicit unresolved historical review: persist a bounded, owner-bound account/evidence review without advancing the confirmed prefix, clearing the original evidence, inventing costs or permitting runnable progression. Support reviewed retirement or separate later resolution, with exact preservation of ambiguity through archive. Extend mixed/historical and held-origin resource eligibility only once provenance and cooldown semantics are established. Then rehab early-return, portable lineage-aware backups, durable migration authority, old-client isolation, explicit activation/rollback. Native comprehensive acceptance, inherited faction/war failures, legacy storage fork, real UI contention, authenticated account/inventory Restock, trusted source adapter, older/suspended clients and combined #60/#61/persistence remain HOLD.
+
+
+### Persistent unresolved historical resources · 17 December 2026
+
+See [unresolved resource transaction](training-unresolved-resource-transaction-20261217.md) and [current continuation](main-site-persistence-continuation-20261217.md). Append-only unresolved evidence, exact scheduler linkage, progression hold, retirement and conservative same-day refill attribution; 1,382 adapted assertions, native probe unexecuted. Next: reviewed mixed historical/legacy attribution and explicit resolution without erasing evidence. Production remains HOLD.

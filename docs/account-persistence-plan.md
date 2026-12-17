@@ -1,5 +1,7 @@
 # Account-bound persistence and recovery design
 
+> **Current checkpoint (17 December 2026):** [Main-site persistence continuation](main-site-persistence-continuation-20261217.md) is authoritative for the active persistence work order. Continue `codex/account-persistence-safety-1216` from its verified remote tip, not main or PR #61. Dormant unresolved-resource retention implemented; 1,382 adapted assertions, native acceptance pending, release **HOLD**. Historical branch names, instructions and counts below apply only to their dated checkpoints. Do not merge, deploy or activate from this work order.
+
 Status: partial implementation through portable encrypted backup and typed legacy spend/rehab coverage (1P.3a); active sessions, revisioned merge, companion/directory recovery and security/browser gates remain open. Automatic backup/restore is not enabled. Scope: `vagabond1215/TORN`, `/docs/` only.
 
 ## Goals and non-goals
@@ -22,3 +24,8 @@ Status: partial implementation through portable encrypted backup and typed legac
 ## Sequence and acceptance
 Insert a persistence foundation before Phase 1B.3 ledger schema is finalized. First audit storage keys and account scopes; implement typed account-state adapters, portable file export/import, strict schema and merge rules; then companion enrollment and authorized automatic restore; then optional directory mirroring and archive migration. Ledger and session recovery build on stable event IDs, revisions and tombstones. Never require companion or cloud account for ordinary use. 
 Acceptance: site-data clear with companion intact; full browser reset with external file; key rotation same player; different player and spoofed ID refusal; failed API identity verification; same-player multiple backup generations; stale API cache not promoted; partial import failure; malformed/tampered/encrypted backup; concurrent tabs; quota error; deletion not resurrected; unsupported file API; disconnected/missing extension; no key/cookie in any export/bridge. Validate actual browser behavior as well as synthetic fixtures. No gameplay actions automated.
+
+
+### Persistent unresolved historical resources · 17 December 2026
+
+See [unresolved resource transaction](training-unresolved-resource-transaction-20261217.md) and [current continuation](main-site-persistence-continuation-20261217.md). Append-only unresolved evidence, exact scheduler linkage, progression hold, retirement and conservative same-day refill attribution; 1,382 adapted assertions, native probe unexecuted. Next: reviewed mixed historical/legacy attribution and explicit resolution without erasing evidence. Production remains HOLD.

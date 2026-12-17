@@ -1,6 +1,8 @@
 # Main website development — independent thread handoff
 
-Updated 16DEC2026 TCT. For current branch, status and next work, read [the latest adaptive continuation checkpoint](main-site-adaptive-continuation-20261216.md) first. Earlier entries below are historical. Compact continuation record for the main website thread only. Read root AGENTS.md first; canonical repository `vagabond1215/TORN`, scope `docs/`, Pages main branch: https://vagabond1215.github.io/TORN/. Never operate in another repo or independent Faction Ledger / RainMeter Travel Assistant subtrees. Re-read current main and open PRs before changes.
+> **Current checkpoint (17 December 2026):** [Main-site persistence continuation](main-site-persistence-continuation-20261217.md) is authoritative for the active persistence work order. Continue `codex/account-persistence-safety-1216` from its verified remote tip, not main or PR #61. Dormant unresolved-resource retention implemented; 1,382 adapted assertions, native acceptance pending, release **HOLD**. Historical branch names, instructions and counts below apply only to their dated checkpoints. Do not merge, deploy or activate from this work order.
+
+Historical opening (16DEC2026 TCT). The [adaptive continuation checkpoint](main-site-adaptive-continuation-20261216.md) is reference for its independent draft; earlier entries below are historical. Compact continuation record for the main website thread only. Read root AGENTS.md first; canonical repository `vagabond1215/TORN`, scope `docs/`, Pages main branch: https://vagabond1215.github.io/TORN/. Never operate in another repo or independent Faction Ledger / RainMeter Travel Assistant subtrees. Re-read current main and open PRs before changes.
 
 ## Parallel work boundaries
 - Main website owns general Guide content, UI and ordinary workspace fixes. Current focused branch `feature/inventory-search-coverage`, baseline `2d21919a65158bdd48c11f6017fbb42b47802964` (#58 deployment successful).
@@ -141,3 +143,8 @@ See [reviewed resource-backed scheduler](training-resource-scheduler-transaction
 ### Reviewed historical resource reconciliation · 17 December 2026
 
 See [reviewed historical resource reconciliation](training-historical-resource-transaction-20261217.md) for the dormant single reviewed owned-resource action after a disconnected interval, exact before/post evidence, unknown event time/quantity/cost, retained deadline and reserve, 1,326 adapted assertions and unexecuted native historical-resources mode. Explicit unresolved evidence persistence, mixed/legacy attribution and paid held-origin reviews remain pending. All production activation and independent PR gates remain HOLD.
+
+
+### Persistent unresolved historical resources · 17 December 2026
+
+See [unresolved resource transaction](training-unresolved-resource-transaction-20261217.md) and [current continuation](main-site-persistence-continuation-20261217.md). Append-only unresolved evidence, exact scheduler linkage, progression hold, retirement and conservative same-day refill attribution; 1,382 adapted assertions, native probe unexecuted. Next: reviewed mixed historical/legacy attribution and explicit resolution without erasing evidence. Production remains HOLD.

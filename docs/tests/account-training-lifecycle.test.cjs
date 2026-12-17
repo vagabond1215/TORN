@@ -882,6 +882,59 @@ async function historicalResourceRun(options){
  c=review;fake.afterPut(null);fake.quota(true);await assert.rejects(()=>invoke(),/Quota/);assert.deepEqual(fake.current,planned);
  fake.quota(false);assert.equal((await invoke()).status,"committed");const durable=fake.current;
  assert.equal((await invoke()).status,"stale");assert.deepEqual(fake.current,durable);db.close();
+ // Retain ambiguity without silently interpreting the conflicting pair.
+ clock=base+241000;
+ const uncertain={kind:"unresolvedResource",started:d.started,index:d.index,action:d.action,at:d.at,reason:"Inventory and action count disagree",category:"resource-mismatch",sample:d.sample,post:{...d.post,item:{...d.post.item,owned:3}}};
+ const ur={...review,decision:uncertain};c=ur;
+ const locked=(await prep("unresolvedResource")).after,ls=JSON.parse(val(locked,sess)),original=JSON.parse(val(planned,sess));
+ const expected={index:0,reviewAt:original.planChanges.at(-1).at,at:uncertain.at,reason:uncertain.reason,category:uncertain.category,sample:uncertain.sample,post:uncertain.post,actualQuantities:null,estimatedCost:null};
+ assert.deepEqual(ls,{...original,unresolvedResources:[expected]});
+ assert.equal(locked.generation,planned.generation+1);assert.equal(val(locked,spend),val(planned,spend));
+ assert.equal(val(locked,"activity-spend"),val(planned,"activity-spend"));assert.equal(locked.bundle.lineageRaw,planned.bundle.lineageRaw);
+ assert.equal(recovery.reviewWatermark(ls),uncertain.at);assert.equal(recovery.validSession(ls,clock,"456"),false);
+ for(const change of [v=>v.unresolvedResources[0].actualQuantities=1,v=>v.unresolvedResources[0].estimatedCost=1,v=>v.unresolvedResources[0].index=1,
+  v=>v.unresolvedResources[0].reviewAt++,v=>v.unresolvedResources[0].post.playerId="456",v=>v.unresolvedResources[0].category="done",
+  v=>v.unresolvedResources[0].sample.sample.at=base,v=>v.unresolvedResources.push(copy(v.unresolvedResources[0])),v=>v.unresolvedResources[0].reason=""]){
+  const x=copy(ls);change(x);assert.equal(recovery.validSession(x,clock,id),false);
+ }
+ for(const patch of [{reason:""},{category:"done"},{post:{...uncertain.post,playerId:"456"}},{post:{...uncertain.post,item:{...uncertain.post.item,id:999}}},
+  {post:{...uncertain.post,at:base+230000}},{sample:{...uncertain.sample,playerId:"456"}},{category:"missing-resource"},{at:base+14000},{index:1}]){
+  c={...ur,decision:{...uncertain,...patch}};await assert.rejects(()=>prep("unresolvedResource"),/review|evidence|observation|exact next/i);
+ }
+ c=ur;await assert.rejects(()=>prep("unresolvedResource",ur,false),/review/);
+ c={...ur,journalPending:true};await assert.rejects(()=>prep("unresolvedResource"),/hold/);
+ c=ur;guard=()=>false;await assert.rejects(()=>prep("unresolvedResource"),/epoch/);guard=yes;
+ for(const mode of ["confirm","baseline","observe","replan","recover","schedule","recoverResource"]){
+  c={...review,record:locked};await assert.rejects(()=>prep(mode),/Unresolved historical resource evidence/);
+ }
+ c={...ur,record:locked};await assert.rejects(()=>prep("unresolvedResource"),/Fresh unresolved/);
+ let current=locked;
+ for(let i=1;i<=4;i++){
+  clock=base+241000+i*10000;
+  const at=clock-1000,next={...uncertain,at:clock,category:"missing-resource",reason:"Resource snapshot unavailable",sample:sample(at),post:null};
+  c={...ur,record:current,decision:next};
+  if(i===4){await assert.rejects(()=>prep("unresolvedResource"),/capacity/);break;}
+  current=(await prep("unresolvedResource")).after;
+  assert.equal(JSON.parse(val(current,sess)).unresolvedResources.length,i+1);
+ }
+ const finalSession=JSON.parse(val(current,sess));assert.deepEqual(finalSession.unresolvedResources[0],expected);
+ const arcContext={playerId:id,record:current,journalPending:false},archiveRecord=(await retire.prepare(id,arcContext,true,()=>arcContext,yes,options)).after;
+ const archivedRow=rows(archiveRecord,hist)[0],archived=JSON.parse(archivedRow.retirement.sessionRaw);
+ assert.deepEqual(archived,finalSession);assert.deepEqual(archivedRow.confirmed,[]);assert.deepEqual(archivedRow.completed,{});
+ assert.equal(archivedRow.reservedSpend,900);assert.equal(val(archiveRecord,spend),val(planned,spend));
+ assert.equal(recovery.unresolvedRefillConflict(archived,clock),true);assert.equal(recovery.unresolvedRefillConflict(archived,clock+86400000),false);
+ clock+=1000;
+ const later=copy(s);later.started=clock;later.actions=[{...refill.decision.action,at:0,end:0}];later.drugRisk=false;
+ c={playerId:id,record:archiveRecord,journalPending:false,decision:{kind:"create",session:later}};
+ const nextCycle=(await prep("create")).after;
+ clock+=1000;c=decision(nextCycle,clock,null);await assert.rejects(()=>prep("confirm"),/Prior refill attribution/);
+ clock=base+241000;
+ const f2=fakeDatabase(planned),db2=await g.open({indexedDB:f2.indexedDB});
+ c=ur;const save=()=>db2.retainUnresolvedTrainingResource(id,copy(c),true,()=>c,guard,options);
+ f2.afterPut(()=>{c={...ur,journalPending:true}});await assert.rejects(()=>save(),/hold/);assert.deepEqual(f2.current,planned);
+ c=ur;f2.afterPut(null);f2.quota(true);await assert.rejects(()=>save(),/Quota/);assert.deepEqual(f2.current,planned);
+ f2.quota(false);assert.equal((await save()).status,"committed");const saved=f2.current;
+ assert.equal((await save()).status,"stale");assert.deepEqual(f2.current,saved);db2.close();
  }finally{Date.now=originalNow;}
 }
 module.exports=run;

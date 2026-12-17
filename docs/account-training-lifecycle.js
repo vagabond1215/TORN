@@ -31,7 +31,7 @@ const tornTrainingLifecycle=(()=>{
     if(!exact(d,["kind","session"])||d.kind!=="create")throw Error("Exact creation decision required");
     const s=d.session;
     if(!tornTrainingRecovery.validSession(s,now)||!fresh(s.started,now)||s.index!==0||s.confirmedSpend!==0||s.notBefore!==0||
-       ["recovered","lastConfirmed","drugUntil","boosterUntil","refillDay","statCheckpoint","manualConfirmations","observedConfirmations","observationBaseline","planChanges","checkpointConfirmations","heldRecovery"].some(k=>Object.hasOwn(s,k))||
+       ["recovered","lastConfirmed","drugUntil","boosterUntil","refillDay","statCheckpoint","manualConfirmations","observedConfirmations","observationBaseline","planChanges","checkpointConfirmations","heldRecovery","unresolvedResources"].some(k=>Object.hasOwn(s,k))||
        (s.watch&&(s.watch.sample!==null||Object.hasOwn(s.watch,"issue"))))throw Error("Fresh unstarted training plan required");
     if(s.deadline!=null&&s.deadline<=now)throw Error("Reviewed training deadline expired");
     availableStart(s,historyRows,receipts);
@@ -54,7 +54,9 @@ const tornTrainingLifecycle=(()=>{
     if(s.refillDay===today||s.actions.slice(0,s.index).some((a,i)=>a.type==="refill"&&
       (s.completed[i]===null?day(tornTrainingRecovery.observationHigh(s.observedConfirmations[i].after)):day(s.completed[i]))===today))throw Error("Refill already confirmed for UTC day");
     if(historyRows.some(e=>{
-      const evidence=e.retirement?JSON.parse(e.retirement.sessionRaw).observedConfirmations:{};
+      const archived=e.retirement?JSON.parse(e.retirement.sessionRaw):null;
+      if(archived&&tornTrainingRecovery.unresolvedRefillConflict(archived,at))return true;
+      const evidence=archived?.observedConfirmations??{};
       return e.confirmed.some((a,i)=>{
         if(a.type!=="refill")return false;
         const o=evidence?.[i];
@@ -305,9 +307,26 @@ const tornTrainingLifecycle=(()=>{
     if(JSON.stringify(historyRows).length+JSON.stringify(JSON.stringify(out)).length>=500000)throw Error("Training archive byte capacity requires review");
     return out;
   }
+  function retainUnresolvedResource(d,s,id,historyRows,receipts,now){
+    exactStep(d,s,["kind","started","index","action","at","reason","category","sample","post"],"unresolvedResource");
+    const c=s.planChanges?.at(-1);
+    if(!c?.scheduler?.resources||c.index!==s.index||s.observationBaseline)
+      throw Error("Persisted exact resource review required");
+    sample(d.sample,s,id,now);
+    if(!fresh(d.at,now)||d.at-low(d.sample)>120000||d.at<=tornTrainingRecovery.reviewWatermark(s))
+      throw Error("Fresh unresolved resource review required");
+    availableStart(s,historyRows,receipts);
+    if(historyRows.length>=30)throw Error("Training archive full");
+    const entry={index:s.index,reviewAt:c.at,at:d.at,reason:d.reason,category:d.category,sample:d.sample,post:d.post,
+      actualQuantities:null,estimatedCost:null};
+    const out={...s,unresolvedResources:[...s.unresolvedResources??[],entry]};
+    if(!tornTrainingRecovery.validUnresolvedResources(out,now,id))throw Error("Invalid unresolved resource evidence or review capacity");
+    if(JSON.stringify(historyRows).length+JSON.stringify(JSON.stringify(out)).length>=500000)throw Error("Training archive byte capacity requires review");
+    return out;
+  }
   async function prepare(playerId,reviewed,approved,read,guard,mode,options={}){
     const id=tornAccountStorage.owner(playerId);
-    if(approved!==true||typeof read!=="function"||!["create","confirm","baseline","observe","replan","recover","resume","schedule","resumeSchedule","recoverResource"].includes(mode))throw Error("Explicit training review required");
+    if(approved!==true||typeof read!=="function"||!["create","confirm","baseline","observe","replan","recover","resume","schedule","resumeSchedule","recoverResource","unresolvedResource"].includes(mode))throw Error("Explicit training review required");
     const c=context(id,read,guard);
     if(!same(c,reviewed))throw Error("Training context changed; review again");
     const before=c.record,b=before.bundle;
@@ -324,8 +343,10 @@ const tornTrainingLifecycle=(()=>{
       s=JSON.parse(value(b,section));
     }
     const {historyRows,receipts}=ledgerRows(b,prior),now=Date.now();
+    if(s?.unresolvedResources&&mode!=="unresolvedResource")
+      throw Error("Unresolved historical resource evidence blocks progression; reviewed retirement required");
     const bound=s&&tornTrainingRecovery.schedulerBound(s);
-    if(bound&&mode!=="schedule"&&mode!=="resumeSchedule"&&mode!=="recoverResource"){
+    if(bound&&mode!=="schedule"&&mode!=="resumeSchedule"&&mode!=="recoverResource"&&mode!=="unresolvedResource"){
       if(mode!=="confirm")throw Error("Scheduler-bound session requires fresh reviewed gym plan or retirement");
       tornTrainingRecovery.scheduledConfirmation(s,c.decision.at,now);
       tornTrainingRecovery.scheduledPaidConfirmation(s,c.decision.at,now,c.decision.estimatedCost);
@@ -335,6 +356,7 @@ const tornTrainingLifecycle=(()=>{
       mode==="resume"?resume(c.decision,s,id,before.trainingState.stageRaw,historyRows,receipts,now):
       mode==="resumeSchedule"?resumeScheduled(c.decision,s,id,before.trainingState.stageRaw,b,prior,historyRows,receipts,now):
       mode==="recoverResource"?recoverResource(c.decision,s,id,historyRows,receipts,now):
+      mode==="unresolvedResource"?retainUnresolvedResource(c.decision,s,id,historyRows,receipts,now):
       scheduleReview(c.decision,s,id,b,prior,historyRows,receipts,now);
     if(bound&&mode==="confirm")session={...session,...tornTrainingRecovery.paidBounds(s,c.decision.action.type,c.decision.at,s.planChanges.at(-1).scheduler)};
     if(!tornTrainingRecovery.validSession(session,now,id))throw Error("Invalid resulting training session");
@@ -361,9 +383,9 @@ const tornTrainingLifecycle=(()=>{
         if(now>tornTrainingRecovery.schedulerExpiry(cplan.scheduler)||session.deadline!=null&&session.deadline<=now)
           throw Error("Fresh scheduler review expired");
       }
-      if(mode==="recoverResource"){
+      if(mode==="recoverResource"||mode==="unresolvedResource"){
         sample(c.decision.sample,session,id,now);
-        if(!fresh(stamp,now)||now-c.decision.post.at>120000)throw Error("Historical resource review expired");
+        if(!fresh(stamp,now)||c.decision.post!==null&&now-c.decision.post.at>120000)throw Error("Historical resource review expired");
       }
       if(mode==="baseline"||mode==="observe"||mode==="recover"||mode==="resume"){
         sample(c.decision.sample,session,id,now);

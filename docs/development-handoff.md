@@ -1,12 +1,14 @@
 # TORN Guide — new-thread handoff / execution checkpoint
 
-Updated 2026-11-27. Canonical repo: https://github.com/vagabond1215/TORN ; branch main ; scope docs/ only ; live https://vagabond1215.github.io/TORN/. Runtime baseline `0d79410ec5cb2505b4c13fc9cc2a7fe204766a05` (Timeline 12h/Scroll persisted). Planning-only checkpoint: no runtime changed by this handoff. Root AGENTS.md applies; no nested docs/ AGENTS at baseline. Always recheck latest main and applicable instructions before work. Do not use other repositories' instructions/state; other projects within TORN are outside scope.
+> **Current checkpoint (17 December 2026):** [Main-site persistence continuation](main-site-persistence-continuation-20261217.md) is authoritative for the active persistence work order. Continue `codex/account-persistence-safety-1216` from its verified remote tip, not main or PR #61. Dormant unresolved-resource retention implemented; 1,382 adapted assertions, native acceptance pending, release **HOLD**. Historical branch names, instructions and counts below apply only to their dated checkpoints. Do not merge, deploy or activate from this work order.
+
+Historical baseline 2026-11-27. Canonical repo: https://github.com/vagabond1215/TORN ; branch main ; scope docs/ only ; live https://vagabond1215.github.io/TORN/. Runtime baseline `0d79410ec5cb2505b4c13fc9cc2a7fe204766a05` (Timeline 12h/Scroll persisted). Planning-only checkpoint: no runtime changed by this handoff. Root AGENTS.md applies; no nested docs/ AGENTS at baseline. Always recheck latest main and applicable instructions before work. Do not use other repositories' instructions/state; other projects within TORN are outside scope.
 
 ## Start here
 
 1. Read root AGENTS.md, then this handoff, [development-roadmap.md](development-roadmap.md), and [log-archive-implementation-plan.md](log-archive-implementation-plan.md). Read the relevant existing detailed plans and source/tests before editing.
 2. The isolated producer persistence prototype and the right-rail Timeline passed the 2026-11-30 synthetic Chrome probes. The legacy account capture race still blocks protected activation. Producer release and durable Log collection remain disabled. Authenticated own-account acceptance remains open. [Latest native results](native-validation-2026-11-27.md#producer-persistence-and-right-rail-timeline-acceptance-2026-11-30)
-3. Continue bounded validated segments sequentially; prefer commit to main, no force, preserve concurrent work. Use actual source as truth. If unable to check native browser/Node/API, report that limitation and do not fake results. Update handoff and relevant plan with actual tests, commit and next exact task.
+3. Continue bounded validated segments sequentially; historical main-branch workflow only; for current persistence work use the dedicated branch, no force, preserve concurrent work. Use actual source as truth. If unable to check native browser/Node/API, report that limitation and do not fake results. Update handoff and relevant plan with actual tests, commit and next exact task.
 
 ## Current implementation checkpoints
 
@@ -1067,3 +1069,8 @@ See [reviewed resource-backed scheduler](training-resource-scheduler-transaction
 ### Reviewed historical resource reconciliation · 17 December 2026
 
 See [reviewed historical resource reconciliation](training-historical-resource-transaction-20261217.md) for the dormant single reviewed owned-resource action after a disconnected interval, exact before/post evidence, unknown event time/quantity/cost, retained deadline and reserve, 1,326 adapted assertions and unexecuted native historical-resources mode. Explicit unresolved evidence persistence, mixed/legacy attribution and paid held-origin reviews remain pending. All production activation and independent PR gates remain HOLD.
+
+
+### Persistent unresolved historical resources · 17 December 2026
+
+See [unresolved resource transaction](training-unresolved-resource-transaction-20261217.md) and [current continuation](main-site-persistence-continuation-20261217.md). Append-only unresolved evidence, exact scheduler linkage, progression hold, retirement and conservative same-day refill attribution; 1,382 adapted assertions, native probe unexecuted. Next: reviewed mixed historical/legacy attribution and explicit resolution without erasing evidence. Production remains HOLD.
