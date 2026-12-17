@@ -55,7 +55,7 @@ const tornTrainingLifecycle=(()=>{
       (s.completed[i]===null?day(tornTrainingRecovery.observationHigh(s.observedConfirmations[i].after)):day(s.completed[i]))===today))throw Error("Refill already confirmed for UTC day");
     if(historyRows.some(e=>{
       const archived=e.retirement?JSON.parse(e.retirement.sessionRaw):null;
-      if(archived&&tornTrainingRecovery.unresolvedRefillConflict(archived,at))return true;
+      if(archived&&tornTrainingRecovery.archivedRefillConflict(e,at))return true;
       const evidence=archived?.observedConfirmations??{};
       return e.confirmed.some((a,i)=>{
         if(a.type!=="refill")return false;

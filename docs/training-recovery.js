@@ -686,10 +686,53 @@ const tornTrainingRecovery=(()=>{
   // Exact retirement proof is dormant until transactional session writers
   // and compatible portable recovery are approved. Retain the original
   // session bytes and, for a hold, its complete original stage envelope.
+  // Explicit archival disposition, never a new confirmation. Legacy
+  // saved indexes are claims, not typed action attribution.
+  function dispositionCategory(s){
+    if(!own(s,"manualConfirmations")){
+      return s.index>0||s.statCheckpoint||s.watch?.sample||s.watch?.issue?"legacy-unattributed":null;
+    }
+    if(s.unresolvedResources)return "unresolved-resource";
+    if(s.observationBaseline)return "unresolved-baseline";
+    const remaining=s.actions.slice(s.index);
+    return remaining.length>1&&remaining.some(a=>a.type!=="train")?"mixed-prefix":null;
+  }
+  function validDisposition(d,s,now){
+    const category=dispositionCategory(s);
+    return category!==null&&shape(d,["kind","started","index","at","reason","category","attestedUnresolved"])&&
+      d.kind==="archiveUncertain"&&d.started===s.started&&d.index===s.index&&d.category===category&&
+      d.attestedUnresolved===true&&str(d.reason,300)&&!!d.reason.trim()&&date(d.at)&&d.at<=now&&
+      d.at>=Math.max(s.started,s.lastConfirmed??0,reviewWatermark(s),s.observationBaseline?high(s.observationBaseline):0,
+        s.watch?.sample?Math.max(s.watch.sample.at??0,s.watch.sample.barAt??0,s.watch.sample.cdAt??0,s.watch.sample.statAt??0,s.watch.sample.refillAt??0):0);
+  }
+  function retirementProjection(s,proof){
+    const legacy=proof.disposition?.category==="legacy-unattributed";
+    return {confirmed:legacy?[]:s.actions.slice(0,s.index),completed:legacy?{}:s.completed,
+      confirmedSpend:legacy?0:s.confirmedSpend,reservedSpend:s.cycleSpend};
+  }
+  function archivedEstimateConflict(row,entry){
+    const proof=row.retirement;
+    if(!proof)return false;
+    const s=JSON.parse(proof.sessionRaw);
+    if(!proof.disposition&&!s.unresolvedResources)return false;
+    // The ambiguous record is not a financial receipt. An overlapping
+    // manual rolling estimate needs separate attribution, not appending.
+    return entry.started<=row.ended&&row.started<=entry.at||
+      entry.action==="refill"&&archivedRefillConflict(row,entry.at);
+  }
+  function archivedRefillConflict(row,at){
+    const proof=row.retirement;
+    if(!proof)return false;
+    if(proof.disposition){
+      const day=Math.floor(at/86400000);
+      return Math.floor(row.started/86400000)<=day&&day<=Math.floor(row.ended/86400000);
+    }
+    return unresolvedRefillConflict(JSON.parse(proof.sessionRaw),at);
+  }
   function retirementSession(proof,playerId,now=Date.now()){
     const id=String(playerId);
     reviewKey(id);
-    if(!shape(proof,["playerId","kind","sessionRaw","stageRaw"])||proof.playerId!==id||
+    if(!shape(proof,["playerId","kind","sessionRaw","stageRaw","disposition"],["playerId","kind","sessionRaw","stageRaw"])||proof.playerId!==id||
       !["active","held"].includes(proof.kind)||!str(proof.sessionRaw,500000))throw Error("Invalid retirement evidence or owner");
     const session=JSON.parse(proof.sessionRaw);
     if(!validSession(session,now,id))throw Error("Invalid retirement session");
@@ -700,15 +743,18 @@ const tornTrainingRecovery=(()=>{
       const stage=parseStage(proof.stageRaw,id,now);
       if(JSON.stringify(stage.session)!==proof.sessionRaw)throw Error("Held session bytes differ");
     }
+    if(own(proof,"disposition")&&!validDisposition(proof.disposition,session,now))throw Error("Invalid uncertain historical disposition");
+    if(proof.disposition&&proof.kind==="held"&&parseStage(proof.stageRaw,id,now).restoredAt>proof.disposition.at)throw Error("Disposition predates held restoration");
     return session;
   }
   function matchesRetirement(e,now,playerId){
     try{
       const s=retirementSession(e.retirement,playerId??e.retirement.playerId,now);
-      const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+      const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b),p=retirementProjection(s,e.retirement);
       return e.reason==="Energy review"&&e.started===s.started&&e.label===s.label&&
-        same(e.confirmed,s.actions.slice(0,s.index))&&same(e.completed,s.completed)&&
-        e.confirmedSpend===s.confirmedSpend&&e.reservedSpend===s.cycleSpend&&
+        same(e.confirmed,p.confirmed)&&same(e.completed,p.completed)&&
+        e.confirmedSpend===p.confirmedSpend&&e.reservedSpend===p.reservedSpend&&
+        (!e.retirement.disposition||e.retirement.disposition.at<=e.ended)&&
         Math.max(s.lastConfirmed??s.started,reviewWatermark(s),s.observationBaseline?high(s.observationBaseline):0)<=e.ended&&(!s.index?s.confirmedSpend===0:true)&&
         (e.retirement.kind!=="held"||parseStage(e.retirement.stageRaw,e.retirement.playerId,now).restoredAt<=e.ended);
     }catch{return false;}
@@ -796,5 +842,5 @@ const tornTrainingRecovery=(()=>{
     if(!num(result.gain)||!num(result.used))throw Error("Invalid remaining projection");
     return {savedConfirmed:review.savedConfirmed,reviewedConfirmed:review.reviewedConfirmed,remaining:result.actions,generatedAt:result.generatedAt,gain:result.gain,used:result.used,complete:expected.length===0};
   }
-  return {validSession,validHistory,retirementSession,prepareReview,reviewKey,stageValue,parseStage,readStage,held,journalHeld,discardStage,evidenceReport,reviewPrefix,validatePreview,observation,observedMatch,observationLow:low,observationHigh:high,replanWatermark,unknownPeriods,checkpointMatch,reviewWatermark,heldOrigin,heldEvidence,heldBounds,schedulerLimit,schedulerPlan,schedulerBound,scheduledConfirmation,schedulerExpiry,heldChronology,scheduledPaidConfirmation,paidBounds,historicalResourceMatch,validUnresolvedResources,unresolvedRefillConflict};
+  return {validSession,validHistory,retirementSession,prepareReview,reviewKey,stageValue,parseStage,readStage,held,journalHeld,discardStage,evidenceReport,reviewPrefix,validatePreview,observation,observedMatch,observationLow:low,observationHigh:high,replanWatermark,unknownPeriods,checkpointMatch,reviewWatermark,heldOrigin,heldEvidence,heldBounds,schedulerLimit,schedulerPlan,schedulerBound,scheduledConfirmation,schedulerExpiry,heldChronology,scheduledPaidConfirmation,paidBounds,historicalResourceMatch,validUnresolvedResources,unresolvedRefillConflict,dispositionCategory,retirementProjection,archivedRefillConflict,archivedEstimateConflict};
 })();

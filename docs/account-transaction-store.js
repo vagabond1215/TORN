@@ -269,10 +269,10 @@ const tornAccountTransactionStore=(()=>{
       }
       checkLive(guard);return out;
     }
-    async function retireTraining(playerId,reviewed,approved,readContext,guard,options={}){
+    async function retireTraining(playerId,reviewed,approved,readContext,guard,options={},uncertain=false){
       const id=owner(playerId);checkLive(guard);
       if(typeof tornTrainingRetirement==="undefined")throw Error("Training retirement adapter unavailable");
-      const candidate=await tornTrainingRetirement.prepare(id,reviewed,approved,readContext,guard,options);
+      const candidate=await tornTrainingRetirement.prepare(id,reviewed,approved,readContext,guard,options,uncertain);
       const {before,after}=candidate;
       return run(id,"readwrite",guard,(current,store,on,done)=>{
         if(!current||!same(current,before)){done({status:"stale",generation:current?.generation??null});return;}
@@ -283,6 +283,7 @@ const tornAccountTransactionStore=(()=>{
         });
       },true);
     }
+    const retireUncertainTraining=(id,reviewed,approved,read,guard,options={})=>retireTraining(id,reviewed,approved,read,guard,options,true);
     // Narrow lifecycle decisions, including a reviewed observation
     // baseline and evidence pair; no generic replacement or after-state.
     async function trainingMutation(playerId,reviewed,approved,readContext,guard,options,mode){
@@ -313,7 +314,7 @@ const tornAccountTransactionStore=(()=>{
     const appendManualSpend=(id,review,approved,read,guard)=>appendExpense(id,review,approved,read,guard,"activity-spend");
     const appendTrainingEstimate=(id,review,approved,read,guard)=>appendExpense(id,review,approved,read,guard,"training-spend-estimates");
     return Object.freeze({read,initialize,inspectCopy,editPreference,planRehab,completeRehab,mutateCalendar,mutateOperationalCalendar,
-      appendManualSpend,appendTrainingEstimate,readTrainingRetirement,createTraining,confirmTrainingAction,armTrainingObservation,confirmObservedTrainingAction,replanTraining,recoverTrainingCheckpoint,resumeHeldTraining,reviewTrainingSchedule,resumeHeldTrainingSchedule,recoverTrainingResource,retainUnresolvedTrainingResource,retireTraining,abortPending,close});
+      appendManualSpend,appendTrainingEstimate,readTrainingRetirement,createTraining,confirmTrainingAction,armTrainingObservation,confirmObservedTrainingAction,replanTraining,recoverTrainingCheckpoint,resumeHeldTraining,reviewTrainingSchedule,resumeHeldTrainingSchedule,recoverTrainingResource,retainUnresolvedTrainingResource,retireTraining,retireUncertainTraining,abortPending,close});
   }
   return Object.freeze({open,reviewLegacy,verify,verifyTrainingRecord,preparePreference,DB_NAME,VERSION});
 })();

@@ -1,7 +1,7 @@
 "use strict";
 const assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path");
 const read=name=>fs.readFileSync(path.join(__dirname,"..",name+".js"),"utf8");
-const {r,l,g,t,recovery}=new Function(["training-recovery","account-storage","account-revisions","account-calendar-lineage","account-transaction-store","account-training-retirement"].map(read).join("\n")+"\nreturn {r:tornAccountRevisions,l:tornCalendarLineage,g:tornAccountTransactionStore,t:tornTrainingRetirement,recovery:tornTrainingRecovery};")();
+const {r,l,g,t,recovery,life,expense}=new Function(["training-recovery","account-storage","account-revisions","account-calendar-lineage","account-transaction-store","account-training-retirement","account-training-lifecycle","account-expense-transaction"].map(read).join("\n")+"\nreturn {r:tornAccountRevisions,l:tornCalendarLineage,g:tornAccountTransactionStore,t:tornTrainingRetirement,recovery:tornTrainingRecovery,life:tornTrainingLifecycle,expense:tornExpenseTransaction};")();
 const id="123",now=Date.now(),started=now-60000,yes=()=>true,copy=x=>JSON.parse(JSON.stringify(x));
 const sess="training-session-review",hist="training-cycle-history",spend="training-spend-estimates";
 const old={started:started-100*86400000,at:started-100*86400000+10,cost:50};
@@ -113,7 +113,77 @@ async function run(options={}){
  assert.equal((await retire()).status,"stale");assert.deepEqual(fake.current,durable);
  c={...initial,record:durable};await assert.rejects(retire,/active or held/);
  assert.deepEqual((await db.read(id,yes,options)).record,durable);db.close();
+ await uncertainRun(options);
  console.log("PASS retirement proof, paid/free/unknown/partial cycles, prior receipts, archive and ledger capacity, owner/hold/epoch, lineage, controlled abort/quota and stale CAS.");
+}
+async function uncertainRun(options){
+ let c,guard=yes;
+ const prepare=(review=c,approved=true)=>t.prepare(id,review,approved,()=>c,guard,options,true);
+ const review=async(s,fixtureOptions={},category="legacy-unattributed")=>{
+   const base=await fixture(s,options,fixtureOptions);
+   return {...base,decision:{kind:"archiveUncertain",started:s.started,index:s.index,at:Date.now(),reason:"Historical actions cannot be attributed reliably",category,attestedUnresolved:true}};
+ };
+ const legacy=session({index:2,confirmedSpend:100}),original=await review(legacy);
+ c=original;const result=await prepare(),archived=rows(result.after,hist)[0];
+ assert.deepEqual(archived.confirmed,[]);assert.deepEqual(archived.completed,{});assert.equal(archived.confirmedSpend,0);
+ assert.equal(archived.reservedSpend,900);assert.equal(rows(result.after,spend).at(-1).cost,900);
+ assert.deepEqual(archived.retirement.disposition,original.decision);
+ assert.equal(archived.retirement.sessionRaw,value(original.record,sess));
+ assert.deepEqual(JSON.parse(archived.retirement.sessionRaw),legacy);
+ assert.equal(result.after.generation,2);assert.equal(result.after.trainingState,undefined);
+ assert.equal(value(result.after,"activity-spend"),value(original.record,"activity-spend"));
+ assert.equal(result.after.bundle.lineageRaw,original.record.bundle.lineageRaw);
+ assert.ok(result.after.bundle.markers.includes(sess));
+ assert.equal(recovery.validHistory([archived],Date.now(),"456"),false);
+ for(const mutate of [a=>a.confirmed=legacy.actions,a=>a.completed=legacy.completed,a=>a.confirmedSpend=100,
+   a=>delete a.retirement.disposition,a=>a.retirement.disposition.category="mixed-prefix",
+   a=>a.retirement.disposition.index--,a=>a.retirement.disposition.at=a.ended+1,a=>a.retirement.disposition.attestedUnresolved=false]){
+   const x=copy(archived);mutate(x);assert.equal(recovery.validHistory([x],Date.now()+1000,id),false);
+ }
+ assert.equal(recovery.archivedRefillConflict(archived,archived.ended),true);
+ assert.equal(recovery.archivedRefillConflict(archived,archived.ended+86400000),false);
+ for(const patch of [{category:"mixed-prefix"},{index:1},{started:started+1},{reason:""},{attestedUnresolved:false},
+  {at:started-1},{at:Date.now()+10000}]){
+  c={...original,decision:{...original.decision,...patch}};await assert.rejects(()=>prepare(),/disposition/);
+ }
+ c=original;await assert.rejects(()=>prepare(c,false),/review/);
+ c={...original,journalPending:true};await assert.rejects(()=>prepare(),/hold/);
+ c=original;guard=()=>false;await assert.rejects(()=>prepare(),/epoch/);guard=yes;
+ c=await review(session({index:0,confirmedSpend:0}));await assert.rejects(()=>prepare(),/disposition/);
+ c=await review(session({held:true}),{held:true});const held=await prepare(),h=rows(held.after,hist)[0];
+ assert.equal(h.retirement.stageRaw,c.record.trainingState.stageRaw);assert.deepEqual(h.confirmed,[]);assert.deepEqual(h.completed,{});
+ const typed=session({index:1,confirmedSpend:100});typed.manualConfirmations={0:{at:typed.completed[0],estimatedCost:100}};
+ const train=typed.actions[1],candy={...train,type:"candy",energy:null,before:train.after,after:{...train.after,happy:5025,booster:100},at:20,end:20};
+ typed.actions.push(candy);
+ c=await review(typed,{},"mixed-prefix");const mixed=await prepare(),m=rows(mixed.after,hist)[0];
+ assert.deepEqual(m.confirmed,typed.actions.slice(0,1));assert.deepEqual(m.completed,typed.completed);
+ assert.equal(m.confirmedSpend,100);assert.equal(m.retirement.sessionRaw,JSON.stringify(typed));
+ assert.equal(m.retirement.disposition.category,"mixed-prefix");
+ const b=copy(typed);b.actions=b.actions.slice(0,2);
+ const stamp=started+12000;
+ b.observationBaseline={playerId:id,source:"API",statKey:"strength",sample:{at:stamp,barAt:stamp,cdAt:stamp+100,statAt:stamp+200,refillAt:stamp+300,energy:400,cap:150,happy:5000,maxHappy:5000,drug:1000,booster:0,stat:1000,refillUsed:false}};
+ c=await review(b,{},"unresolved-baseline");const baseline=await prepare(),br=rows(baseline.after,hist)[0];
+ assert.deepEqual(JSON.parse(br.retirement.sessionRaw).observationBaseline,b.observationBaseline);
+ assert.deepEqual(br.confirmed,b.actions.slice(0,1));
+ c=await review(legacy,{ledger:[old,{started,at:started+200,cost:900}]});const existing=await prepare();
+ assert.equal(existing.estimateAdded,false);assert.equal(value(existing.after,spend),value(c.record,spend));
+ c=await review(legacy,{ledger:[old,{started,at:started+200,cost:901}]});await assert.rejects(()=>prepare(),/Conflicting previous/);
+ const stale=await review(legacy);const realNow=Date.now;try{Date.now=()=>stale.decision.at+121000;c=stale;await assert.rejects(()=>prepare(),/Fresh uncertain/);}finally{Date.now=realNow;}
+ // No rolling estimate may silently reinterpret the archived interval.
+ const e={playerId:id,record:result.after,activeTraining:false,heldTraining:false,journalPending:false,
+   entry:{started:started+10,at:started+200,action:"candy",cost:5,source:"Manual action estimate"}};
+ await assert.rejects(()=>expense.prepare(id,e,true,()=>e,yes,spend),/Uncertain archived/);
+ const sameDay={...e,entry:{...e.entry,action:"refill",started:archived.ended+1,at:archived.ended+2}};
+ // Ensure same UTC day when the fixture happens to run near midnight.
+ if(Math.floor(sameDay.entry.at/86400000)===Math.floor(archived.ended/86400000))
+  await assert.rejects(()=>expense.prepare(id,sameDay,true,()=>sameDay,yes,spend),/Uncertain archived/);
+ const fake=fakeDatabase(original.record),db=await g.open({indexedDB:fake.indexedDB});
+ c=original;const save=()=>db.retireUncertainTraining(id,copy(c),true,()=>c,guard,options);
+ fake.afterPut(()=>{c={...original,journalPending:true};});await assert.rejects(()=>save(),/hold/);assert.deepEqual(fake.current,original.record);
+ c=original;fake.afterPut(null);fake.quota(true);await assert.rejects(()=>save(),/Quota/);assert.deepEqual(fake.current,original.record);
+ fake.quota(false);assert.equal((await save()).status,"committed");const durable=fake.current;
+ assert.equal((await save()).status,"stale");assert.deepEqual(fake.current,durable);
+ assert.deepEqual((await db.read(id,yes,options)).record,durable);db.close();
 }
 module.exports=run;
 if(require.main===module)run().catch(e=>{console.error(e);process.exitCode=1;});

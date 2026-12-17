@@ -923,6 +923,12 @@ async function historicalResourceRun(options){
  assert.deepEqual(archived,finalSession);assert.deepEqual(archivedRow.confirmed,[]);assert.deepEqual(archivedRow.completed,{});
  assert.equal(archivedRow.reservedSpend,900);assert.equal(val(archiveRecord,spend),val(planned,spend));
  assert.equal(recovery.unresolvedRefillConflict(archived,clock),true);assert.equal(recovery.unresolvedRefillConflict(archived,clock+86400000),false);
+ const disposition={kind:"archiveUncertain",started:finalSession.started,index:finalSession.index,at:clock,reason:"Retire unresolved history",category:"unresolved-resource",attestedUnresolved:true};
+ const dispositionContext={...arcContext,decision:disposition},disposed=(await retire.prepare(id,dispositionContext,true,()=>dispositionContext,yes,options,true)).after;
+ const disposedRow=rows(disposed,hist)[0];assert.deepEqual(disposedRow.retirement.disposition,disposition);
+ assert.deepEqual(JSON.parse(disposedRow.retirement.sessionRaw),finalSession);assert.deepEqual(disposedRow.confirmed,[]);
+ assert.equal(val(disposed,spend),val(current,spend));assert.equal(recovery.archivedRefillConflict(disposedRow,clock),true);
+
  clock+=1000;
  const later=copy(s);later.started=clock;later.actions=[{...refill.decision.action,at:0,end:0}];later.drugRisk=false;
  c={playerId:id,record:archiveRecord,journalPending:false,decision:{kind:"create",session:later}};

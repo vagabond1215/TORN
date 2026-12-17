@@ -38,6 +38,13 @@ const tornExpenseTransaction=(()=>{
     if(previous?.digest===null||b.markers.includes(section))throw Error("Deleted expense history requires review");
     const rows=JSON.parse(b.records.find(x=>x.section===section)?.value??"[]");
     checkEntry(section,c.entry,rows,id);
+    if(section==="training-spend-estimates"){
+      const history="training-cycle-history";
+      if(b.markers.includes(history)||prior.entries.some(e=>e.section===history&&e.digest===null))throw Error("Deleted training history requires review");
+      const archived=JSON.parse(b.records.find(x=>x.section===history)?.value??"[]");
+      if(archived.some(row=>tornTrainingRecovery.archivedEstimateConflict(row,c.entry)))
+        throw Error("Uncertain archived training estimate requires separate attribution");
+    }
     const records=b.records.filter(x=>x.section!==section);
     records.push({section,value:JSON.stringify([...rows,c.entry])});
     records.sort((a,b)=>a.section.localeCompare(b.section));

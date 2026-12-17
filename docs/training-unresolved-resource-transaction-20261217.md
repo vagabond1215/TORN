@@ -1,5 +1,7 @@
 # Persistent unresolved historical resources — 17 December 2026
 
+> Current successor: [explicit uncertain retirement](training-uncertain-retirement-transaction-20261217.md) and [continuation](main-site-persistence-continuation-20261217.md). Historical checkpoint below.
+
 **HOLD. Dormant transaction candidate only.** Repository `vagabond1215/TORN`, branch `codex/account-persistence-safety-1216`, scope `docs/`, parent `c3be2e4c163bbd4a1aab5e7831f8fb4890f9d800`. See [current continuation](main-site-persistence-continuation-20261217.md) for branch boundaries and forward sequence.
 
 ## Implemented boundary
@@ -33,3 +35,8 @@ Actual native checkout attempted: Node v22.16.0; git ls-remote failed "Could not
 ## Next bounded work
 
 Separate explicit resolution policy for mixed historical prefixes and legacy attribution: preserve unresolved evidence and original confirmed prefix, distinguish attestation from heuristic signals, use bounded non-overlapping evidence windows and conservative resource accounting, never fabricate actual cost or quantities. No silent reactivation. Extend held-origin/multi-consumable eligibility only after evidence/cooldown provenance and policy gates. Then rehab early-return transaction, portable transactional backup, durable migration authority, older-client isolation, production activation/rollback. Full native/authenticated acceptance remains a release gate.
+
+
+### Explicit uncertain historical retirement · 17 December 2026
+
+See [uncertain retirement contract](training-uncertain-retirement-transaction-20261217.md) and [current continuation](main-site-persistence-continuation-20261217.md). Explicit archival disposition preserves exact mixed/legacy evidence without promoting unattributed legacy claims. Conservative reserves, refill and rolling-estimate guards; 1,446 adapted assertions, native probe unexecuted. Next: bounded held-origin resource eligibility. General mixed historical completion inference and live activation remain HOLD.

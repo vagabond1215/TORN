@@ -7,10 +7,10 @@ const tornTrainingRetirement=(()=>{
   const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b),copy=x=>JSON.parse(JSON.stringify(x));
   const exact=(x,keys)=>x!==null&&typeof x==="object"&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
   const value=(b,section)=>b.records.find(r=>r.section===section)?.value;
-  function context(id,read,guard){
+  function context(id,read,guard,uncertain=false){
     if(typeof guard!=="function"||guard()!==true)throw Error("Verified account epoch changed");
     const c=read();
-    if(!exact(c,["playerId","record","journalPending"])||c.playerId!==id||c.record?.playerId!==id)throw Error("Invalid retirement owner or context");
+    if(!exact(c,["playerId","record","journalPending",...(uncertain?["decision"]:[])])||c.playerId!==id||c.record?.playerId!==id)throw Error("Invalid retirement owner or context");
     if(c.journalPending!==false)throw Error("Recovery journal hold blocks retirement");
     if(!c.record.trainingState)throw Error("Exact active or held training required");
     return copy(c);
@@ -34,30 +34,30 @@ const tornTrainingRetirement=(()=>{
       return row.action==="refill"?day(row.at)>=lo&&day(row.at)<=hi:!row.action&&first<=hi&&lo<=last;
     });
   }
-  async function prepare(playerId,reviewed,approved,read,guard,options={}){
+  async function prepare(playerId,reviewed,approved,read,guard,options={},uncertain=false){
     const id=tornAccountStorage.owner(playerId);
     if(approved!==true||typeof read!=="function")throw Error("Explicit retirement review required");
-    const c=context(id,read,guard);
+    const c=context(id,read,guard,uncertain);
     if(!same(c,reviewed))throw Error("Retirement context changed; review again");
     const before=c.record,b=before.bundle,prior=await tornAccountTransactionStore.verifyTrainingRecord(before,id,options);
     if(before.generation===Number.MAX_SAFE_INTEGER)throw Error("Account generation exhausted");
-    const proof={playerId:id,kind:before.trainingState.kind,sessionRaw:value(b,sessionSection),stageRaw:before.trainingState.stageRaw};
+    const proof={playerId:id,kind:before.trainingState.kind,sessionRaw:value(b,sessionSection),stageRaw:before.trainingState.stageRaw,...(uncertain?{disposition:c.decision}:{})};
     const now=Date.now(),session=tornTrainingRecovery.retirementSession(proof,id,now);
+    if(uncertain&&(now-c.decision.at>120000))throw Error("Fresh uncertain retirement review required");
     if(Math.max(session.lastConfirmed??session.started,tornTrainingRecovery.reviewWatermark(session),session.observationBaseline?tornTrainingRecovery.observationHigh(session.observationBaseline):0)>now||!session.index&&session.confirmedSpend!==0)throw Error("Incomplete or inconsistent confirmed training evidence");
     for(const section of [historySection,spendSection]){
       if(b.markers.includes(section)||prior.entries.some(e=>e.section===section&&e.digest===null))throw Error("Deleted training history requires review");
     }
     const history=JSON.parse(value(b,historySection)??"[]"),ledger=JSON.parse(value(b,spendSection)??"[]");
     const archive={started:session.started,ended:now,reason:"Energy review",label:session.label,
-      confirmed:session.actions.slice(0,session.index),completed:session.completed,
-      confirmedSpend:session.confirmedSpend,reservedSpend:session.cycleSpend,retirement:proof};
+      ...tornTrainingRecovery.retirementProjection(session,proof),retirement:proof};
     const existing=history.find(e=>e.started===session.started);
     if(existing){
       // Only enrich an exact interrupted legacy Energy-review archive.
       // Preserve its original end time and all prior fields. A fully
       // archived session coexisting with a runnable/held record is conflict.
       const {ended,retirement,...rest}=existing,{ended:ignored,retirement:proofOnly,...expected}=archive;
-      if(retirement!==undefined||!Object.keys(expected).every(k=>same(rest[k],expected[k])))throw Error("Conflicting existing training archive");
+      if(uncertain||retirement!==undefined||!Object.keys(expected).every(k=>same(rest[k],expected[k])))throw Error("Conflicting existing training archive");
       archive.ended=ended;
     }
     const nextHistory=existing?history.map(e=>e===existing?{...existing,retirement:proof}:e):[...history,archive];
@@ -86,7 +86,10 @@ const tornTrainingRetirement=(()=>{
     }
     const bundle={...b,records,markers,manifestRaw:JSON.stringify(manifest)};
     await tornAccountTransactionStore.verify(bundle,id,options);
-    const assertCurrent=()=>{if(!same(context(id,read,guard),c))throw Error("Retirement context changed; review again");};
+    const assertCurrent=()=>{
+      if(!same(context(id,read,guard,uncertain),c))throw Error("Retirement context changed; review again");
+      if(uncertain&&(Date.now()<c.decision.at||Date.now()-c.decision.at>120000))throw Error("Fresh uncertain retirement review required");
+    };
     assertCurrent();
     const {trainingState,...rest}=before;
     return {before,after:{...rest,generation:before.generation+1,bundle},assertCurrent,started:session.started,estimateAdded};

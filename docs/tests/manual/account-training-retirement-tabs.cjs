@@ -81,8 +81,8 @@ async function page(context,origin,name,id){
    ordinaryRead:()=>db.read(id,lease()),
    otherOwner:()=>db.readTrainingRetirement("999999914",lease()),
    rotate:()=>{epoch++;db.abortPending();},
-   retire:async({review,interrupt=null})=>{
-    let evidence={playerId:id,record:review.record,journalPending:false};
+   retire:async({review,interrupt=null,decision=null})=>{
+    let evidence={playerId:id,record:review.record,journalPending:false,...(decision?{decision}:{})};
     const guard=()=>epoch===review.epoch,original=IDBObjectStore.prototype.put,transaction=IDBDatabase.prototype.transaction;
     if(interrupt==="completed-epoch")IDBDatabase.prototype.transaction=function(...args){
      const tx=transaction.apply(this,args);
@@ -98,7 +98,7 @@ async function page(context,origin,name,id){
      },{once:true});
      return req;
     };
-    try{return await db.retireTraining(id,evidence,true,()=>evidence,guard);}
+    try{return await db[decision?"retireUncertainTraining":"retireTraining"](id,evidence,true,()=>evidence,guard);}
     finally{IDBObjectStore.prototype.put=original;IDBDatabase.prototype.transaction=transaction;}
    },
    reopen:async()=>{db.close();db=await tornAccountTransactionStore.open({name});}
@@ -107,13 +107,14 @@ async function page(context,origin,name,id){
  return tab;
 }
 const val=(r,s)=>r.bundle.records.find(x=>x.section===s)?.value;
-function check(before,after,held){
+function check(before,after,held,disposition=null){
  assert.equal(after.generation,before.generation+1);assert.equal(after.trainingState,undefined);
  assert.equal(val(after,"training-session-review"),undefined);assert.ok(after.bundle.markers.includes("training-session-review"));
  const s=JSON.parse(val(before,"training-session-review")),archive=JSON.parse(val(after,"training-cycle-history"));
- assert.equal(archive.length,1);assert.deepEqual(archive[0].confirmed,s.actions.slice(0,s.index));assert.deepEqual(archive[0].completed,s.completed);
+ assert.equal(archive.length,1);assert.deepEqual(archive[0].confirmed,disposition?[]:s.actions.slice(0,s.index));assert.deepEqual(archive[0].completed,disposition?{}:s.completed);
+ if(disposition)assert.deepEqual(archive[0].retirement.disposition,disposition);
  assert.equal(archive[0].retirement.sessionRaw,val(before,"training-session-review"));assert.equal(archive[0].retirement.stageRaw,before.trainingState.stageRaw);
- assert.equal(archive[0].reservedSpend,s.cycleSpend);assert.equal(archive[0].confirmedSpend,s.confirmedSpend);
+ assert.equal(archive[0].reservedSpend,s.cycleSpend);assert.equal(archive[0].confirmedSpend,disposition?0:s.confirmedSpend);
  assert.equal(val(after,"activity-spend"),val(before,"activity-spend"));assert.equal(val(after,"notes:gym"),val(before,"notes:gym"));
  assert.equal(after.bundle.lineageRaw,before.bundle.lineageRaw);
  const ledger=JSON.parse(val(before,"training-spend-estimates"));
@@ -129,21 +130,23 @@ function check(before,after,held){
  }
  assert.equal(next.find(x=>x.section==="training-session-review").digest,null);
 }
-async function scenario(context,origin,held,quota=false){
+async function scenario(context,origin,held,quota=false,uncertain=false){
  const name="torn-retirement-fixture:"+randomUUID(),id="999999913",a=await page(context,origin,name,id),b=await page(context,origin,name,id);
  try{
   const before=await a.evaluate(({held,quota})=>fixture.seed({held,many:quota}),{held,quota});
+  const saved=JSON.parse(val(before,"training-session-review"));
+  const decision=uncertain?{kind:"archiveUncertain",started:saved.started,index:saved.index,at:Date.now(),reason:"Unattributed legacy history",category:"legacy-unattributed",attestedUnresolved:true}:null;
   await assert.rejects(()=>a.evaluate(()=>fixture.ordinaryRead()),/authoritative/);
   assert.equal((await b.evaluate(()=>fixture.otherOwner())).status,"absent");
   const first=await a.evaluate(()=>fixture.review());
   for(const interrupt of ["hold","epoch","close"]){
    const review=await a.evaluate(()=>fixture.review());
-   await assert.rejects(()=>a.evaluate(args=>fixture.retire(args),{review,interrupt}),/hold|epoch|closed|abort/i);
+   await assert.rejects(()=>a.evaluate(args=>fixture.retire(args),{review,interrupt,decision}),/hold|epoch|closed|abort/i);
    assert.deepEqual((await b.evaluate(()=>fixture.read())).record,before);
    if(interrupt==="close")await a.evaluate(()=>fixture.reopen());
   }
   // Same-owner reconnect cannot reauthorize a previously captured review.
-  await assert.rejects(()=>a.evaluate(review=>fixture.retire({review}),first),/epoch/);
+  await assert.rejects(()=>a.evaluate(args=>fixture.retire(args),{review:first,decision}),/epoch/);
   if(quota){
    const devtools=await context.newCDPSession(a),securityOrigin=new URL(origin).origin;
    try{
@@ -156,11 +159,11 @@ async function scenario(context,origin,held,quota=false){
    }finally{try{await devtools.send("Storage.overrideQuotaForOrigin",{origin:securityOrigin});}finally{await devtools.detach();}}
   }
   const [ar,br]=await Promise.all([a.evaluate(()=>fixture.review()),b.evaluate(()=>fixture.review())]);
-  const out=await Promise.all([a.evaluate(review=>fixture.retire({review}),ar),b.evaluate(review=>fixture.retire({review}),br)]);
+  const out=await Promise.all([a.evaluate(args=>fixture.retire(args),{review:ar,decision}),b.evaluate(args=>fixture.retire(args),{review:br,decision})]);
   assert.deepEqual(out.map(x=>x.status).sort(),["committed","stale"]);assert.equal(out.find(x=>x.status==="committed").estimateAdded,!held);
-  const final=(await a.evaluate(()=>fixture.ordinaryRead())).record;check(before,final,held);
+  const final=(await a.evaluate(()=>fixture.ordinaryRead())).record;check(before,final,held,decision);
   assert.deepEqual((await b.evaluate(()=>fixture.ordinaryRead())).record,final);
-  assert.equal((await a.evaluate(review=>fixture.retire({review}),ar)).status,"stale");
+  assert.equal((await a.evaluate(args=>fixture.retire(args),{review:ar,decision})).status,"stale");
   await a.evaluate(()=>fixture.reopen());assert.deepEqual((await a.evaluate(()=>fixture.ordinaryRead())).record,final);
  }finally{await Promise.all([a.close(),b.close()]);}
 }
@@ -441,7 +444,7 @@ async function heldRecoveryScenario(context,origin,changed=false){
  }finally{await Promise.all([a.close(),b.close()]);}
 }
 async function main(){
- const arg=process.argv[2]??"10",quota=arg==="--quota",observedMode=arg==="--observed",replanMode=arg==="--replan",checkpointMode=arg==="--checkpoint",changedHeldMode=arg==="--changed-held",heldMode=arg==="--held-recovery"||changedHeldMode,unresolvedMode=arg==="--unresolved-resources",historicalResourceMode=arg==="--historical-resources",resourceMode=arg==="--resources"||historicalResourceMode||unresolvedMode,schedulerMode=arg==="--scheduler"||resourceMode,lifecycleMode=arg==="--lifecycle"||observedMode||replanMode||checkpointMode||heldMode||schedulerMode,trials=quota?1:lifecycleMode?Number(process.argv[3]??"10"):Number(arg);
+ const arg=process.argv[2]??"10",quota=arg==="--quota",uncertainMode=arg==="--uncertain-retirement",observedMode=arg==="--observed",replanMode=arg==="--replan",checkpointMode=arg==="--checkpoint",changedHeldMode=arg==="--changed-held",heldMode=arg==="--held-recovery"||changedHeldMode,unresolvedMode=arg==="--unresolved-resources",historicalResourceMode=arg==="--historical-resources",resourceMode=arg==="--resources"||historicalResourceMode||unresolvedMode,schedulerMode=arg==="--scheduler"||resourceMode,lifecycleMode=arg==="--lifecycle"||observedMode||replanMode||checkpointMode||heldMode||schedulerMode,trials=quota?1:(lifecycleMode||uncertainMode)?Number(process.argv[3]??"10"):Number(arg);
  assert.ok(Number.isInteger(trials)&&trials>=1&&trials<=100);
  let browser;
  try{
@@ -450,7 +453,7 @@ async function main(){
   browser=await chromium.launch({channel:"chrome",ignoreDefaultArgs:["--no-sandbox"]});
   for(let i=0;i<trials;i++){
    const context=await browser.newContext();
-   try{if(heldMode)await heldRecoveryScenario(context,origin,changedHeldMode);else if(lifecycleMode)await lifecycle(context,origin,observedMode,replanMode,checkpointMode,schedulerMode,resourceMode,historicalResourceMode,unresolvedMode);else{await scenario(context,origin,false,quota);if(!quota)await scenario(context,origin,true);await completedEpoch(context,origin);}}
+   try{if(heldMode)await heldRecoveryScenario(context,origin,changedHeldMode);else if(lifecycleMode)await lifecycle(context,origin,observedMode,replanMode,checkpointMode,schedulerMode,resourceMode,historicalResourceMode,unresolvedMode);else if(uncertainMode){await scenario(context,origin,false,false,true);await scenario(context,origin,true,false,true);}else{await scenario(context,origin,false,quota);if(!quota)await scenario(context,origin,true);await completedEpoch(context,origin);}}
    finally{await context.close();}
    console.log("PASS "+(lifecycleMode?"lifecycle":"retirement")+" trial "+(i+1));
   }
