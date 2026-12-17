@@ -136,3 +136,8 @@ See [reviewed changed-state held reconciliation](training-changed-held-transacti
 ### Reviewed resource-backed scheduler · 16 December 2026
 
 See [reviewed resource-backed scheduler](training-resource-scheduler-transaction-20261216.md) for the dormant owned-resource single-action head plus projected gym tail, exact source and cooldown evidence, conservative war/refill restrictions, one-use review, unknown expenditure, 1,124 adapted assertions and unexecuted native resources mode. Historical consumable/ambiguous attribution, paid held-origin reviews, future purchases and full mixed scheduling remain pending. All production activation and independent PR gates remain HOLD.
+
+
+### Reviewed historical resource reconciliation · 17 December 2026
+
+See [reviewed historical resource reconciliation](training-historical-resource-transaction-20261217.md) for the dormant single reviewed owned-resource action after a disconnected interval, exact before/post evidence, unknown event time/quantity/cost, retained deadline and reserve, 1,326 adapted assertions and unexecuted native historical-resources mode. Explicit unresolved evidence persistence, mixed/legacy attribution and paid held-origin reviews remain pending. All production activation and independent PR gates remain HOLD.

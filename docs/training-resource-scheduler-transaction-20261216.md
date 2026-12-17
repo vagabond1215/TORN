@@ -54,3 +54,8 @@ node docs/tests/manual/account-training-retirement-tabs.cjs --quota
 ## Next bounded work
 
 Historical consumable/ambiguous-prefix reconciliation: preserve evidence without inventing quantity, timing, cost or receipt attribution. Separate exact manual historical attestations from heuristic checkpoint matches, explicit unresolved evidence from confirmed progress, and conservative rolling/retirement reserve from actual purchases. Consider bounded trusted post-action resource observations and mixed-prefix ambiguity before expanding supported restoration; do not silently promote legacy unattributed progress. Then rehab early-return, portable lineage-aware backups, durable migration authority, older-client isolation, explicit activation/rollback. Native comprehensive acceptance, inherited faction/war failures, legacy storage fork, actual UI contention, authenticated account/inventory Restock, trusted source adapter, older/suspended clients and combined #60/#61/persistence acceptance remain HOLD. Full paid multi-action scheduling and held-origin paid reviews remain incomplete.
+
+
+### Reviewed historical resource reconciliation · 17 December 2026
+
+See [reviewed historical resource reconciliation](training-historical-resource-transaction-20261217.md) for the dormant single reviewed owned-resource action after a disconnected interval, exact before/post evidence, unknown event time/quantity/cost, retained deadline and reserve, 1,326 adapted assertions and unexecuted native historical-resources mode. Explicit unresolved evidence persistence, mixed/legacy attribution and paid held-origin reviews remain pending. All production activation and independent PR gates remain HOLD.
