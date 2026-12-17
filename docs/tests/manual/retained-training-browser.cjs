@@ -19,7 +19,9 @@ function check(ok, message) {
     ignoreDefaultArgs: ["--no-sandbox"],
   });
   try {
-    for (const amount of [80, 150, 400]) {
+    const backup = process.argv.includes("--backup");
+    let file = null;
+    for (const amount of backup ? [80, 80] : [80, 150, 400]) {
       const c = await b.newContext(),
         p = await c.newPage(),
         errors = [];
@@ -181,7 +183,7 @@ function check(ok, message) {
         await p.evaluate((s) => tornTrainingRecovery.validSession(s), base),
         "valid legacy session",
       );
-      await p.evaluate((s) => {
+      if (!file) await p.evaluate((s) => {
         localStorage.setItem(
           "torn-city-guide:training-session:1",
           JSON.stringify(s),
@@ -203,6 +205,13 @@ function check(ok, message) {
         await p.waitForTimeout(450);
       };
       await login();
+      if (backup) {
+        file = await require("../helpers/account-backup-ui-native.cjs")(p, login, file, base);
+        check(requests.every(s => s.startsWith("GET ")), "read only");
+        check(!errors.length, errors.join(","));
+        await c.close();
+        continue;
+      }
       const read = (k) => p.evaluate((k) => localStorage.getItem(k), k);
       const saved = await read(key),
         spend = await read(spendKey);
