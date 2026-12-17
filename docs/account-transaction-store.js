@@ -433,13 +433,20 @@ const tornAccountTransactionStore=(()=>{
     const recoverTrainingCheckpoint=(id,review,approved,read,guard,options={})=>trainingMutation(id,review,approved,read,guard,options,"recover");
     const resumeHeldTraining=(id,review,approved,read,guard,options={})=>trainingMutation(id,review,approved,read,guard,options,"resume");
     const reviewTrainingSchedule=(id,review,approved,read,guard,options={})=>trainingMutation(id,review,approved,read,guard,options,"schedule");
+    // Dormant internal composition: the exact reviewed decision reaches
+    // the same full-record CAS, never a caller-supplied after-bundle.
+    function guardedTrainingReviews({readContext,lease,now=Date.now},options={}){
+      if(typeof tornTrainingGuardedReview==="undefined")throw Error("Guarded scheduling composition unavailable");
+      return tornTrainingGuardedReview.create({readContext,lease,now,verifyOptions:options,
+        write:(id,review,approved,read,guard)=>trainingMutation(id,review,approved,read,guard,options,"schedule")});
+    }
     const resumeHeldTrainingSchedule=(id,review,approved,read,guard,options={})=>trainingMutation(id,review,approved,read,guard,options,"resumeSchedule");
     const recoverTrainingResource=(id,review,approved,read,guard,options={})=>trainingMutation(id,review,approved,read,guard,options,"recoverResource");
     const retainUnresolvedTrainingResource=(id,review,approved,read,guard,options={})=>trainingMutation(id,review,approved,read,guard,options,"unresolvedResource");
     const appendManualSpend=(id,review,approved,read,guard)=>appendExpense(id,review,approved,read,guard,"activity-spend");
     const appendTrainingEstimate=(id,review,approved,read,guard)=>appendExpense(id,review,approved,read,guard,"training-spend-estimates");
     return Object.freeze({read,initialize,inspectCopy,editPreference,editInventoryReserves,reviewActivityCommitments,planRehab,completeRehab,mutateCalendar,mutateOperationalCalendar,
-      appendManualSpend,appendTrainingEstimate,readTrainingRetirement,createTraining,confirmTrainingAction,armTrainingObservation,confirmObservedTrainingAction,replanTraining,recoverTrainingCheckpoint,resumeHeldTraining,reviewTrainingSchedule,resumeHeldTrainingSchedule,recoverTrainingResource,retainUnresolvedTrainingResource,retireTraining,retireUncertainTraining,abortPending,close});
+      appendManualSpend,appendTrainingEstimate,readTrainingRetirement,createTraining,confirmTrainingAction,armTrainingObservation,confirmObservedTrainingAction,replanTraining,recoverTrainingCheckpoint,resumeHeldTraining,reviewTrainingSchedule,guardedTrainingReviews,resumeHeldTrainingSchedule,recoverTrainingResource,retainUnresolvedTrainingResource,retireTraining,retireUncertainTraining,abortPending,close});
   }
   return Object.freeze({open,reviewLegacy,verify,verifyTrainingRecord,preparePreference,prepareInventoryReserves,prepareActivityCommitments,activityReviewBasis,DB_NAME,VERSION});
 })();

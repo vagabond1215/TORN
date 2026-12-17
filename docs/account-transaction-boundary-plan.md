@@ -163,3 +163,8 @@ See [activity coverage contract](training-activity-coverage-20261217.md). Scoped
 ### Protected manual activity commitment authority — 17 December 2026
 
 See [activity commitment review](account-activity-commitments-20261217.md). Explicit expiring crime/event/general attestations and exact resource claims, non-session revision and seasonal workspace digest binding, protected reviewed CAS; full nine-domain coverage can compose with dormant reservation producer when all evidence is present. 145 adapted assertions across three fixtures; six files parsed. Manual commitments are not API evidence; actual authenticated host/response acceptance, production and older-client isolation remain HOLD.
+
+
+### Dormant guarded scheduling composition — 17 December 2026
+
+See [guarded review contract](training-guarded-review-20261217.md). Exact durable authority, pinned scoped receipts, nine-domain coverage, reservation and evidence composition, single-use immutable approval and existing full-record schedule CAS. 2629 adapted assertions across two fixtures; three files parsed. Native/authenticated host acceptance, legacy isolation and changed-state policy remain HOLD.
