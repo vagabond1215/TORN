@@ -10,9 +10,9 @@ const session={version:1,label:"Happy jump",source:"optimal-budget",stat:"Streng
  periods:[1,7,28].map(days=>({days,gain:null,value:null,energy:null,costs:null})),drugRisk:false,started,index:0,actions:[candy],cycleSpend:900,
  notBefore:started,completed:{},manualConfirmations:{},timing:{xanaxCD:25200,ecstasyCD:12900,boosterCap:86400,candyCD:1800,dvdCD:21600},gym:{name:"Gym",energy:10},maxEnergy:150};
 const src=data=>({playerId:id,at:stamp,origin:"API",cached:false,error:false,failure:false,coverage:"complete",data});
-const original={playerId:id,record:{version:1,playerId:id,generation:2,bundle:{records:[{section:"training-session-review",value:JSON.stringify(session)},{section:"calendar-events",value:"[]"}],markers:[]},trainingState:{kind:"active",stageRaw:null}},journalPending:false,
+const original={playerId:id,record:{version:1,playerId:id,generation:2,bundle:{records:[{section:"training-session-review",value:JSON.stringify(session)},{section:"calendar-events",value:"[]"},{section:"focus",value:JSON.stringify({odRisk:"medium"})},{section:"calendar-settings",value:JSON.stringify({restrict:5})}],markers:[]},trainingState:{kind:"active",stageRaw:null}},journalPending:false,
  sources:{bars:src({energy:120,cap:150,happy:4200,maxHappy:5000}),cooldowns:src({drug:0,booster:0}),battleStats:src({statKey:"strength",stat:1005}),refill:src({used:false}),
- profile:src({status:"okay"}),travel:src({home:true}),races:src({idle:true}),factionWars:src({ranked:null}),gym:src({name:"Gym",energy:10}),education:src({drugAllowed:true}),icons:src({drugAllowed:true}),
+ profile:src({status:"okay"}),travel:src({home:true}),races:src({idle:true}),factionWars:src({ranked:null}),gym:src({name:"Gym",energy:10}),education:src({drugAllowed:true}),icons:src({drugAllowed:true,penalty:2}),
  inventory:src({category:"Candy",rows:[{item_id:1234,name:"Lollipop",quantity:5}]}),itemCatalog:src({rows:[{id:1234,name:"Lollipop",type:"Candy"}]}),
  perks:src({drugAllowed:true,boosterCap:86400,candySeconds:1800,dvdSeconds:21600,effects:[{id:1234,happyGain:25}]}),money:src({points:60})},
  reservations:{playerId:id,generation:2,complete:true,intervals:[],items:[{id:1234,purpose:"War",quantity:2}],points:30}};
@@ -72,5 +72,13 @@ c.sources.itemCatalog.data.rows=[{id:1234,name:"Xanax",type:"Drug"}];
 assert.equal(prep(xi).context.decision.resources.reserveXanax,2);
 assert.equal(prep(xi).context.decision.resources.item.owned,5);assert.deepEqual(prep(xi).context.decision.resources.rawBalance,{observed:5,reserved:2});
 c.sources.education.data.drugAllowed=false;assert.throws(()=>prep(xi),/Drug policy/);c.sources.education.data.drugAllowed=true;
-c.reservations.items[0].quantity=5;assert.throws(()=>prep(xi),/unreserved/);reset();
+const beforeDrug=copy(c),setPolicy=(key,value)=>{c.record.bundle.records.find(r=>r.section===key).value=JSON.stringify(value);};
+for(const patch of [{drugAllowed:false,penalty:null},{drugAllowed:false,penalty:5},{drugAllowed:true,penalty:4}]){
+ c=copy(beforeDrug);c.sources.icons.data=patch;if(patch.penalty===4)setPolicy("calendar-settings",{restrict:4});
+ assert.throws(()=>prep(xi),/Drug policy/);
+}
+c=copy(beforeDrug);setPolicy("focus",{odRisk:"low"});assert.throws(()=>prep(xi),/Drug policy/);
+c=copy(beforeDrug);setPolicy("focus",{});assert.throws(()=>prep(xi),/Drug policy/);
+c=copy(beforeDrug);setPolicy("calendar-settings",{});assert.throws(()=>prep(xi),/Drug policy/);
+c=copy(beforeDrug);c.reservations.items[0].quantity=5;assert.throws(()=>prep(xi),/unreserved/);reset();
 console.log("PASS dormant training evidence adapter source freshness, identity, reservations and epoch/context guard.");

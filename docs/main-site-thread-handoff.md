@@ -1,6 +1,6 @@
 # Main website development — independent thread handoff
 
-> **Current checkpoint (17 December 2026):** [Main-site persistence continuation](main-site-persistence-continuation-20261217.md) is authoritative for the active persistence work order. Continue `codex/account-persistence-safety-1216` from its verified remote tip, not main or PR #61. Dormant coordinator policy subset and raw balance attribution implemented; 1534 adapted assertions, native acceptance pending, release **HOLD**. Historical branch names, instructions and counts below apply only to their dated checkpoints. Do not merge, deploy or activate from this work order.
+> **Current checkpoint (17 December 2026):** [Main-site persistence continuation](main-site-persistence-continuation-20261217.md) is authoritative for the active persistence work order. Continue `codex/account-persistence-safety-1216` from its verified remote tip, not main or PR #61. Dormant narrow perk and drug policy mapping implemented; 308 adapted assertions, native acceptance pending, release **HOLD**. Historical branch names, instructions and counts below apply only to their dated checkpoints. Do not merge, deploy or activate from this work order.
 
 Historical opening (16DEC2026 TCT). The [adaptive continuation checkpoint](main-site-adaptive-continuation-20261216.md) is reference for its independent draft; earlier entries below are historical. Compact continuation record for the main website thread only. Read root AGENTS.md first; canonical repository `vagabond1215/TORN`, scope `docs/`, Pages main branch: https://vagabond1215.github.io/TORN/. Never operate in another repo or independent Faction Ledger / RainMeter Travel Assistant subtrees. Re-read current main and open PRs before changes.
 
@@ -178,3 +178,8 @@ See [coordinator evidence contract](training-coordinator-evidence-20261217.md). 
 ### Coordinator policy subset and raw resource attribution — 17 December 2026
 
 See [policy and balance contract](training-policy-balance-20261217.md). Added strict catalog, gym, travel, individual-race and explicit ranked-war source mappings; composite racing responses cannot prove idle. Persist raw and reserved quantities separately, and compare historical evidence against raw balances. 1534 adapted assertions across three fixtures, six JS/CJS syntax parses. Perk/education/icon policy, complete generation-bound reservation producer and guarded transactional integration remain pending. Release HOLD.
+
+
+### Narrow perk, education and drug policy mapping — 17 December 2026
+
+See [perk policy contract](training-perk-policy-20261217.md). Exact receipt-based education status/protection, explicit addiction penalty, supported named modifiers and explicit capacity/effects; retained Focus and addiction threshold gate drug review. 308 adapted assertions across two fixtures; four JS/CJS files parsed. Actual endpoint coverage, faction scope, complete reservation producer and guarded transaction integration remain HOLD.

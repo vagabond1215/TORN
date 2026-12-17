@@ -203,7 +203,7 @@ const tornGuideApi=(()=>{
   }
   // Training evidence covers precise fields, not entire selections or a
   // complete training policy. Do not infer missing values from UI defaults.
-  const trainingSelectionKeys=new Set(["bars","cooldowns","battlestats","refills","money","profile","inventory:Candy","inventory:Drug","inventory:Booster","itemCatalog","gym","gymCatalog","travel","races","factionWars"]);
+  const trainingSelectionKeys=new Set(["bars","cooldowns","battlestats","refills","money","profile","inventory:Candy","inventory:Drug","inventory:Booster","itemCatalog","gym","gymCatalog","travel","races","factionWars","education","icons","perks"]);
   const trainingValue=name=>name.startsWith("inventory:")?state.inventory[name.slice(10)]:state.data[name];
   function noteTrainingReceipt(name,mode="single"){
     if(!trainingSelectionKeys.has(name))return;
@@ -240,7 +240,7 @@ const tornGuideApi=(()=>{
         kind==="inventory"?"inventory:"+qualifier:kind;
       if(!trainingSelectionKeys.has(name)||kind==="gymCatalog")throw Error("Training evidence source not mapped");
       if(kind==="inventory"&&!["Candy","Drug","Booster"].includes(qualifier)||
-        kind!=="inventory"&&kind!=="battleStats"&&qualifier!==null)throw Error("Invalid training evidence scope");
+        kind!=="inventory"&&kind!=="battleStats"&&kind!=="perks"&&qualifier!==null)throw Error("Invalid training evidence scope");
       const {raw,info,receipt,at}=verified(name),integer=(v,min=0)=>Number.isSafeInteger(v)&&v>=min;
       let sourceAt=info.at;
       const object=v=>v!==null&&typeof v==="object"&&!Array.isArray(v);
@@ -259,6 +259,36 @@ const tornGuideApi=(()=>{
           rows.some(x=>!object(x)||!integer(x.id,1)||typeof x.name!=="string"||!x.name.trim())||
           new Set(rows.map(x=>x.id)).size!==rows.length)throw Error("Invalid or duplicate catalog identity");
         return rows;
+      }
+      // Narrow mappings from individual receipts; missing groups and
+      // unsupported modifiers must not become an assumed default.
+      function perkGroup(payload,key){
+        const p=payload.perks;
+        if(!object(p)||payload._metadata?.links?.next)throw Error("Incomplete API perks");
+        const aliases=[key,key+"_perks"].filter(k=>Object.hasOwn(p,k));
+        if(aliases.length!==1||!Array.isArray(p[aliases[0]])||p[aliases[0]].length>200)
+          throw Error("Incomplete or conflicting perk group: "+key);
+        return p[aliases[0]].map(x=>{
+          if(typeof x==="string"&&x.trim())return x.trim();
+          if(!object(x)||x.active===false||["name","effect","description"].some(k=>x[k]!==undefined&&typeof x[k]!=="string"))
+            throw Error("Unresolved perk entry");
+          const t=[x.name,x.effect,x.description].filter(v=>typeof v==="string"&&v.trim()).join(" ").trim();
+          if(!t)throw Error("Unresolved perk entry");return t;
+        });
+      }
+      function iconTexts(payload){
+        const icons=payload.icons;
+        if(!Array.isArray(icons)&&!object(icons)||payload._metadata?.links?.next)throw Error("Incomplete API icons");
+        const rows=Object.values(icons);
+        if(rows.length>200||payload._metadata?.total!==undefined&&payload._metadata.total!==rows.length)
+          throw Error("Incomplete API icons");
+        return rows.map(x=>{
+          if(typeof x==="string"&&x.trim())return x.trim();
+          if(!object(x)||x.until!==undefined&&x.until!==null&&(!integer(x.until,1)||x.until*1000<=at))
+            throw Error("Unresolved or elapsed icon");
+          const t=[x.title,x.name,x.description,x.text].filter(v=>typeof v==="string"&&v.trim()).join(" ").trim();
+          if(!t)throw Error("Unresolved icon");return t;
+        });
       }
       const number=v=>typeof v==="number"&&Number.isFinite(v)&&v>=0&&v<=1e24;
       const finite=v=>typeof v==="number"&&Number.isFinite(v)&&v>=0&&v<=30*86400;
@@ -331,6 +361,83 @@ const tornGuideApi=(()=>{
         const result=tornRacingModel.commitment(raw,{now:at,observedAt:info.at});
         if(!result.known)throw Error("Race commitment unresolved");
         data={idle:result.race===null};
+      }else if(kind==="education"){
+        const e=raw.education;
+        if(!object(e)||!Object.hasOwn(e,"current")||!Array.isArray(e.complete)||
+          e.complete.some(x=>!integer(x,1))||new Set(e.complete).size!==e.complete.length)
+          throw Error("Incomplete API education status");
+        const current=e.current;
+        if(current===null)data={drugAllowed:true};
+        else{
+          const id=object(current)?current.id??current.course_id:current;
+          if(!integer(id,1)||object(current)&&current.id!==undefined&&current.course_id!==undefined&&current.id!==current.course_id)
+            throw Error("Unresolved education enrollment");
+          // An elapsed course is not completed until explicitly observed.
+          const perks=verified("perks");
+          if(perks.receipt.mode!=="single")throw Error("Individual education protection evidence required");
+          sourceAt=Math.min(sourceAt,perks.info.at);
+          data={drugAllowed:perkGroup(perks.raw,"job").some(t=>/^(?:Restraint|Education is unaffected by drug addiction)\.?$/i.test(t))};
+        }
+      }else if(kind==="icons"){
+        if(receipt.mode!=="single")throw Error("Individual icon observation required");
+        const relevant=iconTexts(raw).filter(t=>/addict/i.test(t));
+        const penalties=relevant.map(t=>{
+          const matches=[...t.matchAll(/(?:reduced by|reduction of|[-−])\s*(\d+(?:\.\d+)?)\s*%/gi)].map(m=>Number(m[1]));
+          if(!matches.length||matches.some(v=>!Number.isFinite(v)||v<0||v>100||v!==matches[0]))
+            throw Error("Unresolved addiction penalty");
+          return matches[0];
+        });
+        const penalty=penalties.length?Math.max(...penalties):null;
+        data={drugAllowed:penalty!==null&&penalty<5,penalty};
+      }else if(kind==="perks"){
+        if(!integer(qualifier,1)||receipt.mode!=="single")throw Error("Individual item-specific perk evidence required");
+        const groups=["faction","education","property","job","book","merit","stock","enhancer"];
+        if(!object(raw.perks)||Object.keys(raw.perks).some(k=>!groups.some(g=>k===g||k===g+"_perks")))
+          throw Error("Unsupported perk coverage");
+        const p=Object.fromEntries(groups.map(k=>[k,perkGroup(raw,k)]));
+        const cd=verified("cooldowns"),catalog=verified("itemCatalog"),icons=verified("icons");
+        if(icons.receipt.mode!=="single")throw Error("Individual book icon evidence required");
+        const caps=["booster_max","max_booster","booster_maximum","max_booster_cooldown"].map(k=>cd.raw.cooldowns?.[k]).filter(v=>v!==undefined);
+        if(!caps.length||caps.some(v=>!integer(v,86400)||v>172800||v!==caps[0]))
+          throw Error("Explicit consistent booster capacity required");
+        const rows=catalogRows(catalog.raw,"items"),item=rows.find(x=>x.id===qualifier);
+        if(!item||rows.filter(x=>x.name.trim().toLowerCase()===item.name.trim().toLowerCase()).length!==1||
+          item.type!==undefined&&item.category!==undefined&&item.type!==item.category)throw Error("Exact perk item identity required");
+        const cat=item.type??item.category;
+        if(!["Drug","Candy","Booster"].includes(cat)||cat==="Drug"&&!["Xanax","Ecstasy"].includes(item.name)||
+          cat==="Booster"&&item.name!=="Erotic DVD")throw Error("Unsupported perk item");
+        const normalized=t=>t.trim().replace(/\.$/,"").toLowerCase();
+        const jobs=p.job.map(normalized),books=p.book.map(normalized);
+        const acceptedJobs=["restraint","education is unaffected by drug addiction","fast metabolism","professional metabolism","indecent"];
+        const relevant=/candy|erotic dvd|\bdvd\b|booster|consumable|cooldown|addict|\bdrug\b|xanax|ecstasy|metabolism|indecent|restraint|happiness/i;
+        if(jobs.some(t=>relevant.test(t)&&!acceptedJobs.includes(t))||
+          jobs.includes("fast metabolism")&&jobs.includes("professional metabolism")||
+          books.length>1||books.some(t=>t!=="self control is for losers"&&t!=="yes please diabetes"))
+          throw Error("Unsupported or conflicting perk modifier");
+        const reading=iconTexts(icons.raw).filter(t=>/\breading\s+(?:a\s+)?book\b/i.test(t));
+        if(reading.length!==books.length||books.length&&(!reading[0].toLowerCase().includes(books[0])||
+          !/^reading (?:a )?book\s*[:–-]\s*(?:self control is for losers|yes please diabetes)\.?$/i.test(reading[0])))
+          throw Error("Unresolved active book identity");
+        for(const g of groups.filter(k=>k!=="job"&&k!=="book")){
+          for(const t of p[g].filter(t=>relevant.test(t))){
+            const m=t.match(/^maximum booster cooldown(?: increased)? to (\d+(?:\.\d+)?) hours?\.?$/i);
+            if(g!=="faction"||!m||Number(m[1])*3600!==caps[0])throw Error("Unsupported or conflicting perk modifier");
+          }
+        }
+        const effects=[];
+        if(cat!=="Drug"){
+          const candidates=[item.effect,item.description].filter(t=>typeof t==="string").flatMap(t=>
+            [...t.matchAll(/^(?:increases?|increased)\s+(?:your\s+)?happiness\s+by\s+(\d{1,3}(?:,\d{3})*|\d+)\.?$/gi)].map(m=>Number(m[1].replace(/,/g,""))));
+          if(!candidates.length||candidates.some(v=>!integer(v,1)||v!==candidates[0])||
+            cat==="Candy"&&![25,35,50,75,100,150,250].includes(candidates[0])||
+            cat==="Booster"&&candidates[0]!==2500)throw Error("Explicit supported catalog Happiness effect required");
+          if(cat==="Candy"&&books.includes("yes please diabetes"))throw Error("Boosted candy effect not supported by reviewed scheduler");
+          effects.push({id:item.id,happyGain:candidates[0]*(cat==="Booster"&&jobs.includes("indecent")?2:1)});
+        }
+        const bookScale=books.includes("self control is for losers")?0.5:1;
+        const candyScale=jobs.includes("professional metabolism")?0.75:jobs.includes("fast metabolism")?0.9:1;
+        sourceAt=Math.min(sourceAt,cd.info.at,catalog.info.at,icons.info.at);
+        data={drugAllowed:true,boosterCap:caps[0],candySeconds:1800*candyScale*bookScale,dvdSeconds:21600*bookScale,effects};
       }else if(kind==="factionWars"){
         const wars=raw.wars;
         if(!object(wars)||!Object.hasOwn(wars,"ranked"))throw Error("Unresolved ranked war status");

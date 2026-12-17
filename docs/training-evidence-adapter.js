@@ -71,8 +71,14 @@ const tornTrainingEvidence=(()=>{
         !exact(races,["idle"])||races.idle!==true||!exact(wars,["ranked"])||
         !exact(gym,["name","energy"])||gym.name!==s.gym.name||gym.energy!==s.gym.energy||
         !exact(education,["drugAllowed"])||typeof education.drugAllowed!=="boolean"||
-        !exact(icons,["drugAllowed"])||typeof icons.drugAllowed!=="boolean")
+        !exact(icons,["drugAllowed","penalty"])||typeof icons.drugAllowed!=="boolean"||
+        !(icons.penalty===null||typeof icons.penalty==="number"&&Number.isFinite(icons.penalty)&&icons.penalty>=0&&icons.penalty<=100)||
+        icons.drugAllowed!==(icons.penalty!==null&&icons.penalty<5))
         throw Error("Current profile, activity, gym or drug policy unresolved");
+      // Retained account policy must explicitly allow drug planning.
+      const focus=JSON.parse(readValue(record,"focus")),settings=JSON.parse(readValue(record,"calendar-settings"));
+      const localDrugAllowed=["medium","high"].includes(focus?.odRisk)&&typeof settings?.restrict==="number"&&
+        Number.isFinite(settings.restrict)&&settings.restrict>=3&&settings.restrict<=9&&icons.penalty!==null&&icons.penalty<settings.restrict;
       const r=c.reservations;
       if(!exact(r,["playerId","generation","complete","intervals","items","points"])||r.playerId!==id||
         r.generation!==record.generation||r.complete!==true||!Array.isArray(r.intervals)||!Array.isArray(r.items)||r.items.length>200||
@@ -113,7 +119,7 @@ const tornTrainingEvidence=(()=>{
         // existing validator; other kinds use only unreserved quantity.
         resources={playerId:id,source:"API",kind:k,sources:Object.fromEntries(resourceKeys.map(key=>[key,stamp(key)])),
           item:{id:item.id,name:item.name,category:item.category,owned:k==="xanax"?observed.quantity:observed.quantity-reserved,happyGain:effect?.happyGain??null},
-          points:null,rawBalance:{observed:observed.quantity,reserved},drugAllowed:drug(k)?education.drugAllowed&&icons.drugAllowed&&perks.drugAllowed:null,
+          points:null,rawBalance:{observed:observed.quantity,reserved},drugAllowed:drug(k)?education.drugAllowed&&icons.drugAllowed&&perks.drugAllowed&&localDrugAllowed:null,
           reserveXanax:k==="xanax"?reserved:null,boosterCap:boost(k)?perks.boosterCap:null,
           unitSeconds:k==="candy"?perks.candySeconds:k==="dvd"?perks.dvdSeconds:null};
       }else if(intent.itemId!==null)throw Error("Unexpected resource for gym review");
