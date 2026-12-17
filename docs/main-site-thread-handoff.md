@@ -1,6 +1,6 @@
 # Main website development — independent thread handoff
 
-> **Current checkpoint (17 December 2026):** [Main-site persistence continuation](main-site-persistence-continuation-20261217.md) is authoritative for the active persistence work order. Continue `codex/account-persistence-safety-1216` from its verified remote tip, not main or PR #61. Dormant held-origin resource eligibility implemented; 1,732 adapted assertions, native acceptance pending, release **HOLD**. Historical branch names, instructions and counts below apply only to their dated checkpoints. Do not merge, deploy or activate from this work order.
+> **Current checkpoint (17 December 2026):** [Main-site persistence continuation](main-site-persistence-continuation-20261217.md) is authoritative for the active persistence work order. Continue `codex/account-persistence-safety-1216` from its verified remote tip, not main or PR #61. Dormant bounded advisory suffix implemented; 1242 adapted lifecycle assertions, native acceptance pending, release **HOLD**. Historical branch names, instructions and counts below apply only to their dated checkpoints. Do not merge, deploy or activate from this work order.
 
 Historical opening (16DEC2026 TCT). The [adaptive continuation checkpoint](main-site-adaptive-continuation-20261216.md) is reference for its independent draft; earlier entries below are historical. Compact continuation record for the main website thread only. Read root AGENTS.md first; canonical repository `vagabond1215/TORN`, scope `docs/`, Pages main branch: https://vagabond1215.github.io/TORN/. Never operate in another repo or independent Faction Ledger / RainMeter Travel Assistant subtrees. Re-read current main and open PRs before changes.
 
@@ -158,3 +158,8 @@ See [uncertain retirement contract](training-uncertain-retirement-transaction-20
 ### Held-origin owned-resource eligibility · 17 December 2026
 
 See [held resource scheduler contract](training-held-resource-transaction-20261217.md) and [current continuation](main-site-persistence-continuation-20261217.md). Separate resource review after compatible or gym-only changed-state release, exact original backup/review and reconstructed cooldown floors; 1,732 adapted assertions, native probe unexecuted. Next: bounded multi-consumable advisory suffix planning without authorizing the tail. All activation and independent PR gates remain HOLD.
+
+
+### Bounded multi-consumable advisory suffix (first slice) — 17 December 2026
+
+Dormant, release HOLD. See [advisory suffix contract](training-multi-consumable-advisory-20261217.md). Optional conditional intents are persisted in scheduler review history, never in executable actions. One resource-backed head remains the only current eligibility; future rows require a separate fresh review. 1242 adapted lifecycle assertions passed in this checkpoint; native acceptance remains pending. Next: trusted resource/policy adapters and broader conditional projections.

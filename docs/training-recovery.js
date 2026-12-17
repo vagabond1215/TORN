@@ -176,7 +176,7 @@ const tornTrainingRecovery=(()=>{
   const schedulerBound=s=>(s.planChanges??[]).some(c=>own(c,"scheduler"));
   const latestScheduler=s=>s.planChanges?.at(-1);
   function schedulerLimit(e,s,at,id,now){
-    if(!shape(e,["sample","policy","calendarRaw","warSettingsRaw","manualWarRaw","resources","savedBounds"],["sample","policy","calendarRaw","warSettingsRaw","manualWarRaw"])||
+    if(!shape(e,["sample","policy","calendarRaw","warSettingsRaw","manualWarRaw","resources","savedBounds","advisory"],["sample","policy","calendarRaw","warSettingsRaw","manualWarRaw"])||
        !observation(e.sample,id,s.statKey,now)||high(e.sample)>at||at-low(e.sample)>120000)
       throw Error("Fresh scheduler observation required");
     const p=e.policy;
@@ -390,6 +390,44 @@ const tornTrainingRecovery=(()=>{
     if(boosterKind(k))return {boosterUntil:Math.max(s.boosterUntil??0,Math.ceil(at+(s.timing.boosterCap+boosterUnit(s,k))*1000))};
     return {};
   }
+  // Advisory intent only: these rows never enter the executable suffix,
+  // credit inventory, points, Energy, Happiness, spend or completion.
+  // Every future action needs a separate fresh scheduler review.
+  function advisoryPlan(e,s,at,remaining,notBefore,deadline){
+    if(!own(e,"advisory"))return;
+    const a=e.advisory;
+    if(!own(e,"resources")||!Array.isArray(a)||a.length<1||a.length>8)
+      throw Error("Bounded resource-head advisory suffix required");
+    const v=e.sample.sample,head=remaining[0].type,expiry=schedulerExpiry(e);
+    const headBounds=paidBounds({timing:s.timing,...e.savedBounds},head,expiry,e);
+    let drug=Math.max(e.savedBounds.drugUntil,Math.ceil(v.cdAt+v.drug*1000),headBounds.drugUntil??0);
+    let booster=Math.max(e.savedBounds.boosterUntil,Math.ceil(v.cdAt+v.booster*1000),headBounds.boosterUntil??0);
+    let previous=Math.max(expiry,notBefore)+(remaining.at(-1).end-remaining[0].at)*1000;
+    const day=Math.floor(low(e.sample)/86400000);
+    const refills=new Set(v.refillUsed||head==="refill"?[day]:[]);
+    const wars=schedulerWars(e,at);
+    for(const row of a){
+      if(!shape(row,["type","at","quantity"])||!paidKinds.includes(row.type)||row.quantity!==1||
+        !date(row.at)||row.at<=previous||row.at>at+86400000||deadline!==null&&row.at>=deadline)
+        throw Error("Invalid bounded advisory action or deadline");
+      const k=row.type;
+      if(drugKind(k)){
+        if(row.at<drug||deadline!==null&&row.at+clearance(s,k,e)*1000>deadline)
+          throw Error("Advisory drug clearance conflicts with retained bounds");
+        drug=row.at+clearance(s,k,e)*1000;
+      }else if(boosterKind(k)){
+        if(row.at<booster||boosterUnit(s,k)>s.timing.boosterCap)
+          throw Error("Advisory booster capacity requires later review");
+        booster=row.at+(s.timing.boosterCap+boosterUnit(s,k))*1000;
+      }else{
+        const d=Math.floor(row.at/86400000),start=d*86400000,end=start+86400000;
+        if(refills.has(d)||wars.some(w=>w.start<end&&(w.end===null||w.end>start)))
+          throw Error("Advisory refill conflicts with daily or war reserve");
+        refills.add(d);
+      }
+      previous=row.at;
+    }
+  }
   function schedulerPlan(e,s,at,id,now,remaining,notBefore,deadline,priorDeadline){
     const limit=schedulerLimit(e,s,at,id,now);
     const expected=priorDeadline===null?limit:limit===null?priorDeadline:Math.min(priorDeadline,limit);
@@ -412,6 +450,7 @@ const tornTrainingRecovery=(()=>{
       energy=a.after.energy;stat=a.after.stat;
       if(deadline!==null&&notBefore+(a.end-first.at)*1000>=deadline)throw Error("Remaining plan crosses scheduler deadline");
     }
+    advisoryPlan(e,s,at,remaining,notBefore,deadline);
     return true;
   }
   function scheduledConfirmation(s,at,now){

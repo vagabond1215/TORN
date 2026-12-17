@@ -186,7 +186,7 @@ const tornTrainingLifecycle=(()=>{
     return out;
   }
   function scheduleReview(d,s,id,b,prior,historyRows,receipts,now){
-    if(!exact(d,["kind","started","index","at","reason","attestedNoAdditionalActions","remaining","cycleSpend","sample","policy",...(Object.hasOwn(d,"resources")?["resources"]:[])])||
+    if(!exact(d,["kind","started","index","at","reason","attestedNoAdditionalActions","remaining","cycleSpend","sample","policy",...(Object.hasOwn(d,"resources")?["resources"]:[]),...(Object.hasOwn(d,"advisory")?["advisory"]:[])])||
       d.kind!=="schedule"||s.observationBaseline||!Object.hasOwn(s,"manualConfirmations"))
       throw Error("Exact fresh scheduler review required; resolve existing baseline first");
     for(const section of ["calendar-events","war-settings","manual-war"])
@@ -194,7 +194,8 @@ const tornTrainingLifecycle=(()=>{
         throw Error("Deleted scheduler evidence requires review");
     const scheduler={sample:d.sample,policy:d.policy,calendarRaw:value(b,"calendar-events")??null,
       warSettingsRaw:value(b,"war-settings")??null,manualWarRaw:value(b,"manual-war")??null,
-      ...(Object.hasOwn(d,"resources")?{resources:d.resources,savedBounds:{drugUntil:s.drugUntil??0,boosterUntil:s.boosterUntil??0}}:{})};
+      ...(Object.hasOwn(d,"resources")?{resources:d.resources,savedBounds:{drugUntil:s.drugUntil??0,boosterUntil:s.boosterUntil??0}}:{}),
+      ...(Object.hasOwn(d,"advisory")?{advisory:d.advisory}:{})};
     sample(d.sample,s,id,now);
     if(!fresh(d.at,now)||low(d.sample)<=Math.max(s.lastConfirmed??s.started-1,tornTrainingRecovery.reviewWatermark(s)))
       throw Error("Scheduler review time conflicts with retained evidence");
@@ -204,7 +205,7 @@ const tornTrainingLifecycle=(()=>{
     if(now>tornTrainingRecovery.schedulerExpiry(scheduler))throw Error("Fresh scheduler review expired");
     tornTrainingRecovery.schedulerPlan(scheduler,s,d.at,id,now,d.remaining,notBefore,deadline,s.deadline??null);
     if(d.remaining[0].type==="refill")checkRefill(s,d.at,historyRows,receipts);
-    const {sample:ignored,policy,resources,kind,...rest}=d;
+    const {sample:ignored,policy,resources,advisory,kind,...rest}=d;
     return replan({...rest,kind:"replan",deadline},s,historyRows,receipts,now,scheduler);
   }
   // Review a bounded historical gym-only prefix against the durable

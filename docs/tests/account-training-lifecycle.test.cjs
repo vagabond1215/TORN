@@ -1029,6 +1029,37 @@ async function heldResourceRun(options){
  // post-release resource provenance; keep that path ineligible.
  c=decision(released,base+12000,100);const unscheduled=(await prep("confirm")).after;
  c=make(unscheduled,"candy");await assert.rejects(()=>prep("schedule"),/retained evidence|reviewed remaining plan/);
+ // Advisory suffix stays in review history, not executable actions.
+ const advisory=[{type:"xanax",at:base+300000,quantity:1},
+  {type:"ecstasy",at:base+300000+28800000,quantity:1},
+  {type:"refill",at:base+33000000,quantity:1}];
+ const advisoryReview={...candyReview,decision:{...d,advisory}};
+ c=advisoryReview;const advised=(await prep("schedule")).after,as=JSON.parse(val(advised,sess));
+ assert.deepEqual(as.planChanges.at(-1).scheduler.advisory,advisory);
+ assert.deepEqual(as.actions,d.remaining);assert.equal(as.index,0);assert.equal(as.confirmedSpend,0);
+ assert.equal(val(advised,spend),val(reconciled,spend));
+ for(const invalid of [[],Array(9).fill(advisory[0]),[{...advisory[0],quantity:2}],
+  [{...advisory[0],eligible:true}],[{...advisory[0],at:base+20000}],
+  [advisory[0],{...advisory[1],at:advisory[0].at+1000}],
+  [advisory[2],{...advisory[2],at:advisory[2].at+1000}],
+  [{...advisory[0],at:base+90000000}],[{type:"externalHappy",at:base+300000,quantity:1}],
+  [{type:"dvd",at:base+300000,quantity:1}]]){
+  c={...advisoryReview,decision:{...advisoryReview.decision,advisory:invalid}};
+  await assert.rejects(()=>prep("schedule"),/advisory/i);
+  const corrupt=copy(as);corrupt.planChanges.at(-1).scheduler.advisory=invalid;
+  assert.equal(recovery.validSession(corrupt,clock,id),false);
+ }
+ c={...changed,decision:{...changed.decision,advisory}};await assert.rejects(()=>prep("resumeSchedule"),/review/);
+ c={...advisoryReview,decision:{...advisoryReview.decision,policy:policy(base+14000,{reservations:[{id:"event",kind:"event",start:base+600000,end:base+660000}]})}};
+ await assert.rejects(()=>prep("schedule"),/advisory.*(deadline|clearance)/i);
+ c=decision(advised,base+16000,null);const advanced=(await prep("confirm")).after,adv=JSON.parse(val(advanced,sess));
+ assert.equal(adv.index,1);assert.deepEqual(adv.planChanges.at(-1).scheduler.advisory,advisory);
+ assert.deepEqual(adv.actions,d.remaining);assert.equal(adv.confirmedSpend,0);
+ clock=base+32000;c=decision(advanced,base+30000,0);await assert.rejects(()=>prep("confirm"),/Fresh scheduler review/);
+ const ac={playerId:id,record:advanced,journalPending:false},ar=(await retire.prepare(id,ac,true,()=>ac,yes,options)).after;
+ assert.deepEqual(JSON.parse(rows(ar,hist)[0].retirement.sessionRaw).planChanges.at(-1).scheduler.advisory,advisory);
+ assert.equal(rows(ar,hist)[0].confirmed.length,1);
+ clock=base+20000;
  // Historical matching after a compatible release preserves both
  // independent sources of evidence and keeps execution time unknown.
  c=candyReview;const planned=(await prep("schedule")).after;
