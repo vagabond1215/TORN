@@ -17,7 +17,7 @@ const tornAccountTransactionStore=(()=>{
   const safeSize=(raw,max)=>typeof raw==="string"&&raw.length<=max;
   // The raw manifest and lineage bytes are retained, not reconstructed.
   // The snapshot contains all registry records; no arbitrary storage keys.
-  function shape(bundle,id){
+  function shape(bundle,id,training=false){
     if(!exact(bundle,["records","omitted","markers","manifestRaw","lineageRaw"])||
       !Array.isArray(bundle.omitted)||bundle.omitted.length||
       !Array.isArray(bundle.markers)||bundle.markers.length>1500||new Set(bundle.markers).size!==bundle.markers.length||
@@ -25,19 +25,20 @@ const tornAccountTransactionStore=(()=>{
       !safeSize(bundle.manifestRaw,2000000)||!safeSize(bundle.lineageRaw,1000000))throw Error("Invalid or incomplete reviewed account bundle");
     tornAccountStorage.validRecords(bundle.records,id);
     const manifest=tornAccountRevisions.validate(JSON.parse(bundle.manifestRaw),id);
-    if(bundle.records.some(r=>r.section==="training-session-review")||manifest.entries.some(e=>e.section==="training-session-review"&&e.digest!==null))throw Error("Held or active training requires separate review");
+    if(!training&&(bundle.records.some(r=>r.section==="training-session-review")||manifest.entries.some(e=>e.section==="training-session-review"&&e.digest!==null)))throw Error("Held or active training requires separate review");
     for(const s of ["calendar-events","activity-spend"]){
       if(bundle.markers.includes(s)||!bundle.records.some(r=>r.section===s)||!manifest.entries.some(e=>e.section===s&&e.digest!==null))throw Error("Missing or deleted protected section: "+s);
     }
     if(bundle.markers.some(s=>!manifest.entries.some(e=>e.section===s)))throw Error("Untracked deletion marker");
     return manifest;
   }
-  async function verify(bundle,id,options={}){
-    const manifest=shape(bundle,id);
+  async function verifyBundle(bundle,id,options={},training=false){
+    const manifest=shape(bundle,id,training);
     await tornAccountRevisions.verify(manifest,bundle.records,id,options);
     await tornCalendarLineage.verify(JSON.parse(bundle.lineageRaw),{records:bundle.records,omitted:[],manifest},id,options);
     return manifest;
   }
+  const verify=(bundle,id,options={})=>verifyBundle(bundle,id,options);
   function readLegacy(store,id,guard){
     check(guard);
     if(tornAccountStorage.journalPending(store,id))throw Error("Account recovery journal pending");
@@ -55,10 +56,24 @@ const tornAccountTransactionStore=(()=>{
     return {playerId:id,bundle:clone(before)};
   }
   const record=(id,generation,bundle)=>({version:VERSION,playerId:id,generation,bundle});
-  function checked(value,id){
+  function checked(value,id,training=false){
     if(value===undefined)return null;
-    if(!exact(value,["version","playerId","generation","bundle"])||value.version!==VERSION||value.playerId!==id||!Number.isSafeInteger(value.generation)||value.generation<1)throw Error("Invalid authoritative account record; review required");
-    shape(value.bundle,id);return value;
+    const hasState=training&&Object.hasOwn(value??{},"trainingState");
+    if(!exact(value,["version","playerId","generation","bundle",...(hasState?["trainingState"]:[])])||value.version!==VERSION||value.playerId!==id||!Number.isSafeInteger(value.generation)||value.generation<1)throw Error("Invalid authoritative account record; review required");
+    shape(value.bundle,id,hasState);
+    if(hasState){
+      const state=value.trainingState,raw=value.bundle.records.find(r=>r.section==="training-session-review")?.value;
+      if(!exact(state,["kind","stageRaw"])||raw===undefined)throw Error("Missing exact training state");
+      tornTrainingRecovery.retirementSession({playerId:id,kind:state.kind,sessionRaw:raw,stageRaw:state.stageRaw},id);
+    }
+    return value;
+  }
+  // Read-only verification for the dedicated retirement boundary. Ordinary
+  // verification, legacy copy, and all other writers still refuse sessions.
+  async function verifyTrainingRecord(value,id,options={}){
+    id=owner(id);
+    if(!checked(value,id,true)?.trainingState)throw Error("Exact active or held training required");
+    return verifyBundle(value.bundle,id,options,true);
   }
   // Pure transition builder. No generic caller-controlled after snapshot.
   // A preference can be created, replaced or deleted by exact reviewed
@@ -97,7 +112,7 @@ const tornAccountTransactionStore=(()=>{
     const abortPending=()=>{for(const tx of pending)try{tx.abort();}catch{}};
     const close=()=>{closed=true;abortPending();db.close();};
     db.onversionchange=close;
-    function run(id,mode,guard,work){
+    function run(id,mode,guard,work,training=false){
       return new Promise((resolve,reject)=>{
         let tx;try{checkLive(guard);tx=db.transaction(STORE,mode);}catch(e){reject(e);return;}
         pending.add(tx);let result,failure;
@@ -111,7 +126,7 @@ const tornAccountTransactionStore=(()=>{
         const done=v=>{checkLive(guard);result=v;};
         try{
           checkLive(guard);const store=tx.objectStore(STORE);
-          on(store.get(id),v=>work(checked(v,id),store,on,done));
+          on(store.get(id),v=>work(checked(v,id,training),store,on,done));
         }catch(e){abort(e);}
       });
     }
@@ -243,10 +258,35 @@ const tornAccountTransactionStore=(()=>{
         });
       });
     }
+    // Dedicated reviewed session read/retirement. There is intentionally no
+    // creation/import/migration/activation route for session-bearing records.
+    async function readTrainingRetirement(playerId,guard,options={}){
+      const id=owner(playerId),out=await run(id,"readonly",guard,(value,store,on,done)=>done({status:value?"ready":"absent",record:value}),true);
+      if(!out.current)throw Error("Verified account epoch changed");
+      if(out.record){
+        if(out.record.trainingState)await verifyTrainingRecord(out.record,id,options);
+        else await verify(out.record.bundle,id,options);
+      }
+      checkLive(guard);return out;
+    }
+    async function retireTraining(playerId,reviewed,approved,readContext,guard,options={}){
+      const id=owner(playerId);checkLive(guard);
+      if(typeof tornTrainingRetirement==="undefined")throw Error("Training retirement adapter unavailable");
+      const candidate=await tornTrainingRetirement.prepare(id,reviewed,approved,readContext,guard,options);
+      const {before,after}=candidate;
+      return run(id,"readwrite",guard,(current,store,on,done)=>{
+        if(!current||!same(current,before)){done({status:"stale",generation:current?.generation??null});return;}
+        candidate.assertCurrent();
+        on(store.put(after),()=>{
+          candidate.assertCurrent();
+          done({status:"committed",generation:after.generation,started:candidate.started,estimateAdded:candidate.estimateAdded});
+        });
+      },true);
+    }
     const appendManualSpend=(id,review,approved,read,guard)=>appendExpense(id,review,approved,read,guard,"activity-spend");
     const appendTrainingEstimate=(id,review,approved,read,guard)=>appendExpense(id,review,approved,read,guard,"training-spend-estimates");
     return Object.freeze({read,initialize,inspectCopy,editPreference,planRehab,completeRehab,mutateCalendar,mutateOperationalCalendar,
-      appendManualSpend,appendTrainingEstimate,abortPending,close});
+      appendManualSpend,appendTrainingEstimate,readTrainingRetirement,retireTraining,abortPending,close});
   }
-  return Object.freeze({open,reviewLegacy,verify,preparePreference,DB_NAME,VERSION});
+  return Object.freeze({open,reviewLegacy,verify,verifyTrainingRecord,preparePreference,DB_NAME,VERSION});
 })();

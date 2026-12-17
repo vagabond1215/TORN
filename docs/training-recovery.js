@@ -69,8 +69,41 @@ const tornTrainingRecovery=(()=>{
     if(Object.values(x.completed).some(t=>t!==null&&(x.lastConfirmed===undefined||t>x.lastConfirmed)))return false;
     return true;
   }
-  function validHistory(x,now=Date.now()){
-    return Array.isArray(x)&&x.length<=30&&new Set(x.map(e=>e?.started)).size===x.length&&x.every(e=>shape(e,["started","ended","reason","label","confirmed","completed","reservedSpend",...(e?.reason==="Energy review"?["confirmedSpend"]:[])])&&observed(e.started,now)&&observed(e.ended,now)&&e.ended>=e.started&&(e.reason==="activity deadline"||e.reason==="Energy review"&&amount(e.confirmedSpend))&&Object.values(templates).includes(e.label)&&rows(e.confirmed)&&mapOf(e.completed,e.confirmed.length,t=>t===null||date(t)&&t>=e.started&&t<=e.ended,true)&&nullable(e.reservedSpend,amount));
+  // Exact retirement proof is dormant until transactional session writers
+  // and compatible portable recovery are approved. Retain the original
+  // session bytes and, for a hold, its complete original stage envelope.
+  function retirementSession(proof,playerId,now=Date.now()){
+    const id=String(playerId);
+    reviewKey(id);
+    if(!shape(proof,["playerId","kind","sessionRaw","stageRaw"])||proof.playerId!==id||
+      !["active","held"].includes(proof.kind)||!str(proof.sessionRaw,500000))throw Error("Invalid retirement evidence or owner");
+    const session=JSON.parse(proof.sessionRaw);
+    if(!validSession(session,now))throw Error("Invalid retirement session");
+    if(proof.kind==="active"){
+      if(proof.stageRaw!==null)throw Error("Active session has recovery evidence");
+    }else{
+      if(!str(proof.stageRaw,500000))throw Error("Missing held recovery evidence");
+      const stage=parseStage(proof.stageRaw,id,now);
+      if(JSON.stringify(stage.session)!==proof.sessionRaw)throw Error("Held session bytes differ");
+    }
+    return session;
+  }
+  function matchesRetirement(e,now,playerId){
+    try{
+      const s=retirementSession(e.retirement,playerId??e.retirement.playerId,now);
+      const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+      return e.reason==="Energy review"&&e.started===s.started&&e.label===s.label&&
+        same(e.confirmed,s.actions.slice(0,s.index))&&same(e.completed,s.completed)&&
+        e.confirmedSpend===s.confirmedSpend&&e.reservedSpend===s.cycleSpend&&
+        (s.lastConfirmed??s.started)<=e.ended&&(!s.index?s.confirmedSpend===0:true)&&
+        (e.retirement.kind!=="held"||parseStage(e.retirement.stageRaw,e.retirement.playerId,now).restoredAt<=e.ended);
+    }catch{return false;}
+  }
+  function validHistory(x,now=Date.now(),playerId=null){
+    return Array.isArray(x)&&x.length<=30&&new Set(x.map(e=>e?.started)).size===x.length&&x.every(e=>{
+      const keys=["started","ended","reason","label","confirmed","completed","reservedSpend",...(e?.reason==="Energy review"?["confirmedSpend"]:[])];
+      return shape(e,[...keys,...(e?.reason==="Energy review"?["retirement"]:[])],keys)&&observed(e.started,now)&&observed(e.ended,now)&&e.ended>=e.started&&(e.reason==="activity deadline"||e.reason==="Energy review"&&amount(e.confirmedSpend))&&Object.values(templates).includes(e.label)&&rows(e.confirmed)&&mapOf(e.completed,e.confirmed.length,t=>t===null||date(t)&&t>=e.started&&t<=e.ended,true)&&nullable(e.reservedSpend,amount)&&(!own(e,"retirement")||matchesRetirement(e,now,playerId));
+    });
   }
   // The review namespace cannot be consumed by loadTrainingSession. A
   // verified account guard must be supplied by the caller before staging.
@@ -149,5 +182,5 @@ const tornTrainingRecovery=(()=>{
     if(!num(result.gain)||!num(result.used))throw Error("Invalid remaining projection");
     return {savedConfirmed:review.savedConfirmed,reviewedConfirmed:review.reviewedConfirmed,remaining:result.actions,generatedAt:result.generatedAt,gain:result.gain,used:result.used,complete:expected.length===0};
   }
-  return {validSession,validHistory,prepareReview,reviewKey,stageValue,parseStage,readStage,held,journalHeld,discardStage,evidenceReport,reviewPrefix,validatePreview};
+  return {validSession,validHistory,retirementSession,prepareReview,reviewKey,stageValue,parseStage,readStage,held,journalHeld,discardStage,evidenceReport,reviewPrefix,validatePreview};
 })();

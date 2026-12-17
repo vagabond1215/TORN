@@ -51,3 +51,8 @@ Baseline `322cee3` matched main; no intervening Codex changes. Added `account-ca
 ### Main-site account safety · 16 December 2026
 
 [Writer inventory, native commands, exact commits and rollback gates](account-persistence-safety-20261216.md) on the separate `codex/account-persistence-safety-1216` branch. The existing IDB boundary now verifies the legacy source through copy completion and supports reviewed manual spend and rolling estimates. Preference and mixed two-tab races each passed 100/100. The legacy probe failed 76/100 on the implementation commit. Activation, old-tab retirement, compound session transitions and durable rollback remain blocked.
+
+
+### Atomic training retirement candidate · 16 December 2026
+
+See [atomic training-session retirement](training-retirement-transaction-20261216.md) for the exact dormant record shape, reviewed CAS, archive/receipt reconciliation, 465 adapted assertions across eight fixtures, native Chrome contention/quota commands (not executed), capacity and portable compatibility gates. Production remains disabled. Next: reviewed session creation and exact active/held progression; preserve the independent #60/#61 drafts and all other projects.

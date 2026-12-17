@@ -91,3 +91,8 @@ User screenshots show published Home selector detached from Reports/top area and
 ### Main-site account safety · 16 December 2026
 
 [Writer inventory, native commands, exact commits and rollback gates](account-persistence-safety-20261216.md) on the separate `codex/account-persistence-safety-1216` branch. The isolated persistence branch preserves expense history and tests interrupted Settings recovery on the adaptive 1/7 plan. Legacy capture still forks. Keep #60 and #61 independent and do not enable the transaction modules in the live page.
+
+
+### Atomic training retirement candidate · 16 December 2026
+
+See [atomic training-session retirement](training-retirement-transaction-20261216.md) for the exact dormant record shape, reviewed CAS, archive/receipt reconciliation, 465 adapted assertions across eight fixtures, native Chrome contention/quota commands (not executed), capacity and portable compatibility gates. Production remains disabled. Next: reviewed session creation and exact active/held progression; preserve the independent #60/#61 drafts and all other projects.
