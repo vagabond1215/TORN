@@ -203,7 +203,7 @@ const tornGuideApi=(()=>{
   }
   // Training evidence covers precise fields, not entire selections or a
   // complete training policy. Do not infer missing values from UI defaults.
-  const trainingSelectionKeys=new Set(["bars","cooldowns","battlestats","refills","money","profile","inventory:Candy","inventory:Drug","inventory:Booster","itemCatalog","gym","gymCatalog","travel","races","factionWars","education","icons","perks"]);
+  const trainingSelectionKeys=new Set(["bars","cooldowns","battlestats","refills","money","profile","inventory:Candy","inventory:Drug","inventory:Booster","itemCatalog","gym","gymCatalog","travel","races","factionWars","education","icons","perks","factionChain","organizedcrime"]);
   const trainingValue=name=>name.startsWith("inventory:")?state.inventory[name.slice(10)]:state.data[name];
   function noteTrainingReceipt(name,mode="single"){
     if(!trainingSelectionKeys.has(name))return;
@@ -455,7 +455,76 @@ const tornGuideApi=(()=>{
       if(!isCurrent())throw Error("Training evidence account epoch changed");
       return {playerId:scope.playerId,at:sourceAt,origin:"API",cached:false,error:false,failure:false,coverage:"complete",data};
     }
-    return Object.freeze({playerId:scope.playerId,isCurrent,read});
+    // Extra coverage is separate from the scheduler's older envelope.
+    function readActivity(kind){
+      const object=v=>v!==null&&typeof v==="object"&&!Array.isArray(v),integer=(v,min=0)=>Number.isSafeInteger(v)&&v>=min;
+      let sourceAt,data;
+      const individual=name=>{
+        const v=verified(name);
+        if(v.receipt.mode!=="single"||v.raw._metadata?.links?.next)throw Error("Complete individual activity response required: "+name);
+        sourceAt=Math.min(sourceAt??v.info.at,v.info.at);return v.raw;
+      };
+      function faction(raw){
+        const ids=[raw.faction_id,raw.faction?.id].filter(v=>v!==undefined);
+        if(!ids.length||ids.some(v=>!integer(v,1)||v!==ids[0]))throw Error("Explicit consistent faction identity required");
+        return ids[0];
+      }
+      if(kind==="war"){
+        const p=verified("profile");sourceAt=p.info.at;
+        const id=faction(p.raw.profile??p.raw),w=individual("factionWars"),c=individual("factionChain");
+        if(faction(w)!==id||faction(c)!==id)throw Error("Faction activity scope changed");
+        const ranked=read("factionWars");
+        const empty=v=>v===null||Array.isArray(v)&&v.length===0;
+        if(!object(w.wars)||!Object.hasOwn(w.wars,"raid")||!Object.hasOwn(w.wars,"territory")||
+          !empty(w.wars.raid)||!empty(w.wars.territory)||
+          Object.keys(w.wars).some(k=>!["ranked","raid","territory"].includes(k)&&!empty(w.wars[k])))
+          throw Error("Non-ranked war coverage unresolved");
+        const chain=c.chain;
+        if(!object(chain)||chain.current!==0||chain.timeout!==0||!integer(chain.cooldown)||
+          chain.cooldown>30*86400)throw Error("Active or unresolved faction chain");
+        data={factionId:id,ranked:ranked.data.ranked};
+      }else if(kind==="oc"){
+        const raw=individual("organizedcrime");
+        const keys=["organizedcrime","organizedCrime"].filter(k=>Object.hasOwn(raw,k));
+        if(keys.length!==1)throw Error("Explicit OC assignment required");
+        const value=raw[keys[0]];
+        if(value===null)data={assignment:null,claims:[]};
+        else{
+          const crime=value?.crime??value;
+          if(!object(crime)||!integer(crime.id,1)||!Array.isArray(crime.slots)||!crime.slots.length||
+            crime.slots.length>100||!["Recruiting","Planning","Ready","recruiting","planning","ready"].includes(crime.status))
+            throw Error("Unresolved OC assignment");
+          const ownSlots=[],slotIds=new Set();
+          for(const slot of crime.slots){
+            if(!object(slot)||!integer(slot.id,1)||slotIds.has(slot.id)||!Object.hasOwn(slot,"user"))
+              throw Error("Incomplete OC slot coverage");
+            slotIds.add(slot.id);
+            if(slot.user===null)continue;
+            const member=slot.user?.id??slot.user?.user_id;
+            if(!integer(member,1)||slot.user.id!==undefined&&slot.user.user_id!==undefined&&slot.user.id!==slot.user.user_id)
+              throw Error("Ambiguous OC slot owner");
+            if(String(member)===scope.playerId)ownSlots.push(slot);
+          }
+          if(ownSlots.length!==1)throw Error("Exact own OC slot required");
+          const slot=ownSlots[0],fields=["item_requirements","required_items","items","item_requirement"].filter(k=>Object.hasOwn(slot,k));
+          if(fields.length!==1)throw Error("Complete explicit OC requirements required");
+          const v=slot[fields[0]],rows=fields[0]==="item_requirement"?(v===null?[]:[v]):v;
+          if(!Array.isArray(rows)||rows.length>100)throw Error("Incomplete OC item requirements");
+          const claims=rows.map((x,i)=>{
+            if(!object(x))throw Error("Invalid OC requirement");
+            const ids=[x.id,x.item_id,x.item?.id].filter(v=>v!==undefined),qs=[x.quantity,x.amount].filter(v=>v!==undefined);
+            if(!ids.length||ids.some(v=>!integer(v,1)||v!==ids[0])||!qs.length||qs.some(v=>!integer(v,1)||v!==qs[0]))
+              throw Error("Explicit OC item identity and quantity required");
+            // Already-available requirements remain reserved.
+            return {id:"oc-"+crime.id+"-"+slot.id+"-"+i,itemId:ids[0],quantity:qs[0]};
+          });
+          data={assignment:crime.id,claims};
+        }
+      }else throw Error("Unknown activity evidence domain");
+      if(!isCurrent())throw Error("Training evidence account epoch changed");
+      return {playerId:scope.playerId,at:sourceAt,origin:"API",cached:false,error:false,failure:false,coverage:"complete",data};
+    }
+    return Object.freeze({playerId:scope.playerId,isCurrent,read,readActivity});
   }
   // Merge independent selections, not fields from different observation times.
   function mergeApiSnapshot(saved,local,owner,at){

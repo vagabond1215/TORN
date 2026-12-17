@@ -591,3 +591,8 @@ See [reservation producer contract](training-reservation-producer-20261217.md). 
 ### Protected transactional inventory reserve targets — 17 December 2026
 
 See [inventory reserve authority](account-inventory-reserves-20261217.md). New protected registry section, explicit first legacy import or reviewed empty initialization, exact reviewed replacement and full-record CAS with epoch/context checks. Dormant reservation producer uses retained authority preferentially and rejects legacy override. 105 adapted assertions across two fixtures; five JS/CJS files parsed. No live migration or UI integration. Actual domain coverage, authenticated faction scope and guarded schedule transaction remain pending; release HOLD.
+
+
+### Derived activity domain coverage, narrow slice — 17 December 2026
+
+See [activity coverage contract](training-activity-coverage-20261217.md). Scoped faction/chain and individual OC receipts, verified-record-derived future training claims and manual interval links, travel/race/rehab checks and unresolved crime/event/general coverage. 156 adapted assertions across two fixtures; four files parsed. Incomplete reports cannot authorize reservations. Native and authenticated acceptance pending; release HOLD.

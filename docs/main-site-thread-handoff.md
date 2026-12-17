@@ -1,6 +1,6 @@
 # Main website development — independent thread handoff
 
-> **Current checkpoint (17 December 2026):** [Main-site persistence continuation](main-site-persistence-continuation-20261217.md) is authoritative for the active persistence work order. Continue `codex/account-persistence-safety-1216` from its verified remote tip, not main or PR #61. Dormant protected inventory reserve authority first slice implemented; 105 adapted assertions, native acceptance pending, release **HOLD**. Historical branch names, instructions and counts below apply only to their dated checkpoints. Do not merge, deploy or activate from this work order.
+> **Current checkpoint (17 December 2026):** [Main-site persistence continuation](main-site-persistence-continuation-20261217.md) is authoritative for the active persistence work order. Continue `codex/account-persistence-safety-1216` from its verified remote tip, not main or PR #61. Dormant narrow derived activity coverage implemented; 156 adapted assertions, native acceptance pending, release **HOLD**. Historical branch names, instructions and counts below apply only to their dated checkpoints. Do not merge, deploy or activate from this work order.
 
 Historical opening (16DEC2026 TCT). The [adaptive continuation checkpoint](main-site-adaptive-continuation-20261216.md) is reference for its independent draft; earlier entries below are historical. Compact continuation record for the main website thread only. Read root AGENTS.md first; canonical repository `vagabond1215/TORN`, scope `docs/`, Pages main branch: https://vagabond1215.github.io/TORN/. Never operate in another repo or independent Faction Ledger / RainMeter Travel Assistant subtrees. Re-read current main and open PRs before changes.
 
@@ -193,3 +193,8 @@ See [reservation producer contract](training-reservation-producer-20261217.md). 
 ### Protected transactional inventory reserve targets — 17 December 2026
 
 See [inventory reserve authority](account-inventory-reserves-20261217.md). New protected registry section, explicit first legacy import or reviewed empty initialization, exact reviewed replacement and full-record CAS with epoch/context checks. Dormant reservation producer uses retained authority preferentially and rejects legacy override. 105 adapted assertions across two fixtures; five JS/CJS files parsed. No live migration or UI integration. Actual domain coverage, authenticated faction scope and guarded schedule transaction remain pending; release HOLD.
+
+
+### Derived activity domain coverage, narrow slice — 17 December 2026
+
+See [activity coverage contract](training-activity-coverage-20261217.md). Scoped faction/chain and individual OC receipts, verified-record-derived future training claims and manual interval links, travel/race/rehab checks and unresolved crime/event/general coverage. 156 adapted assertions across two fixtures; four files parsed. Incomplete reports cannot authorize reservations. Native and authenticated acceptance pending; release HOLD.
