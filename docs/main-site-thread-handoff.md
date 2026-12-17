@@ -2,6 +2,8 @@
 
 > **Current checkpoint (17 December 2026):** [Main-site persistence continuation](main-site-persistence-continuation-20261217.md) is authoritative for the active persistence work order. Continue `codex/account-persistence-safety-1216` from its verified remote tip, not main or PR #61. Dormant replay-safe changed booster capacity and timing implemented; 5714 adapted assertions, native acceptance pending, release **HOLD**. Historical branch names, instructions and counts below apply only to their dated checkpoints. Do not merge, deploy or activate from this work order.
 
+**New-thread start:** Read the continuation's “Resume here” block before the historical roadmap below. Last verified implementation `7b111cfd3f1e18d5149b72496078fa2f079c0edf`; resolve current remote tip (handoff-only follow-up may exist). The next task is changed gym identity and Energy cost; do not restart completed booster work.
+
 Historical opening (16DEC2026 TCT). The [adaptive continuation checkpoint](main-site-adaptive-continuation-20261216.md) is reference for its independent draft; earlier entries below are historical. Compact continuation record for the main website thread only. Read root AGENTS.md first; canonical repository `vagabond1215/TORN`, scope `docs/`, Pages main branch: https://vagabond1215.github.io/TORN/. Never operate in another repo or independent Faction Ledger / RainMeter Travel Assistant subtrees. Re-read current main and open PRs before changes.
 
 ## Parallel work boundaries

@@ -2,6 +2,13 @@
 
 **Current work order:** main-site account persistence safety, not the independent adaptive or docking PRs. **Release HOLD.** This is the current new-thread checkpoint on the persistence branch; older dated documents are historical design/evidence, not branch-selection authority.
 
+## Resume here (verified 17 December 2026)
+
+- Last verified **implementation commit**: `7b111cfd3f1e18d5149b72496078fa2f079c0edf` (changed booster capacity and timing; 5714 adapted assertions, four syntax parses). This handoff-only checkpoint follows it; resolve actual remote tip before editing.
+- Next executable work: replay-safe changed gym identity and Energy cost. Preserve immutable original gym and prior confirmation evidence. Require explicit review of a fresh verified active gym, actual Energy and exact funded gym-only suffix; do not treat a projected row or new gym as a completed action. Keep the existing per-index scheduler/transaction boundaries, review expiry and conservative deadlines. Then explicit deadline release authority, rehabilitation early-return, portable backups, durable migration and old-client isolation.
+- Read root AGENTS.md, this file, [changed booster contract](training-changed-booster-20261217.md), [guarded review contract](training-guarded-review-20261217.md), training-recovery.js, training-evidence-adapter.js, account-training-lifecycle.js and guarded/lifecycle fixtures. Do not use the independent #61 adaptive branch for this work.
+- Validation remains adapted only; native checkout DNS blocker, inherited faction/war failures, legacy sibling revision race, actual authenticated receipt/host acceptance and native contention remain outstanding. **HOLD**, no cutover, merge, deployment, gameplay or new polling.
+
 ## Repository and exact scope
 
 - Read root [AGENTS.md](../AGENTS.md) first. Canonical repository https://github.com/vagabond1215/TORN, mutations confined to `docs/`.
