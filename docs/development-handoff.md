@@ -1047,3 +1047,8 @@ See [reviewed historical checkpoint reconciliation](training-checkpoint-transact
 ### Reviewed held-session recovery · 16 December 2026
 
 See [reviewed held training-session recovery](training-held-recovery-transaction-20261216.md) for the dormant explicit unchanged-state release, exact original stage envelope, untouched legacy versus attributed typed evidence, fresh owner-bound state compatibility, 816 adapted assertions and unexecuted native held-recovery mode. Changed-state held sessions, unattributed legacy progress, repeated restoration and scheduler/deadline reconciliation remain pending. All production activation and independent PR gates remain HOLD.
+
+
+### Reviewed scheduler and deadline reconciliation · 16 December 2026
+
+See [reviewed scheduler/deadline reconciliation](training-scheduler-transaction-20261216.md) for the dormant fresh-policy gym-only suffix, authoritative calendar/war evidence, non-extending deadline, one-use per-index review, 875 adapted assertions and unexecuted native scheduler mode. Changed-state held release, paid/mixed eligibility and trusted production source adapter remain pending. All production activation and independent PR gates remain HOLD.

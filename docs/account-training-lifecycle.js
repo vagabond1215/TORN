@@ -149,7 +149,7 @@ const tornTrainingLifecycle=(()=>{
   }
   // Same-cycle, same-stat/gym/timing suffix replacement only. Do not
   // reconcile an uncertain action by discarding it or asserting completion.
-  function replan(d,s,historyRows,receipts,now){
+  function replan(d,s,historyRows,receipts,now,scheduler=null){
     if(!Object.hasOwn(s,"manualConfirmations")||!exact(d,["kind","started","index","at","reason","attestedNoAdditionalActions","remaining","deadline","cycleSpend"])||
       d.kind!=="replan"||d.started!==s.started||d.index!==s.index||s.index>=s.actions.length||
       d.attestedNoAdditionalActions!==true||typeof d.reason!=="string"||!d.reason.trim()||d.reason.length>300||
@@ -168,20 +168,40 @@ const tornTrainingLifecycle=(()=>{
     const prior={remaining:s.actions.slice(s.index),deadline:s.deadline??null,cycleSpend:s.cycleSpend,
       periods:s.periods,sequence:s.sequence??null,notBefore:s.notBefore};
     const next={remaining:d.remaining,deadline:d.deadline,cycleSpend:reserve,notBefore};
-    if(!s.observationBaseline&&same(prior.remaining,next.remaining)&&prior.deadline===next.deadline&&prior.cycleSpend===next.cycleSpend)
+    if(!scheduler&&!s.observationBaseline&&same(prior.remaining,next.remaining)&&prior.deadline===next.deadline&&prior.cycleSpend===next.cycleSpend)
       throw Error("No reviewed remaining-plan change");
     if(next.deadline!==null&&(!Number.isFinite(notBefore)||d.remaining.some(a=>notBefore+(a?.end-d.remaining[0]?.at)*1000>=next.deadline)))
       throw Error("Remaining plan conflicts with reviewed deadline");
     const actions=[...s.actions.slice(0,s.index),...d.remaining];
     const out={...s,actions,deadline:d.deadline,cycleSpend:reserve,notBefore,periods:tornTrainingRecovery.unknownPeriods(),
       drugRisk:actions.some(a=>["xanax","ecstasy"].includes(a?.type)),
-      planChanges:[...s.planChanges??[],{index:s.index,at:d.at,reason:d.reason,attestedNoAdditionalActions:true,before:prior,after:next,baseline:s.observationBaseline??null}]};
+      planChanges:[...s.planChanges??[],{index:s.index,at:d.at,reason:d.reason,attestedNoAdditionalActions:true,before:prior,after:next,baseline:s.observationBaseline??null,...(scheduler?{scheduler}:{})}]};
     delete out.sequence;delete out.observationBaseline;delete out.watch;delete out.statCheckpoint;
     // Keep exact prior estimates and cooldowns. No payment/refund or
     // historical action inference; only a reviewed remaining plan.
     if(!tornTrainingRecovery.validSession(out,now))throw Error("Invalid reviewed remaining plan or retained evidence");
     if(JSON.stringify(historyRows).length+JSON.stringify(JSON.stringify(out)).length>=500000)throw Error("Training archive byte capacity requires review");
     return out;
+  }
+  function scheduleReview(d,s,id,b,prior,historyRows,receipts,now){
+    if(!exact(d,["kind","started","index","at","reason","attestedNoAdditionalActions","remaining","cycleSpend","sample","policy"])||
+      d.kind!=="schedule"||s.observationBaseline||!Object.hasOwn(s,"manualConfirmations"))
+      throw Error("Exact fresh scheduler review required; resolve existing baseline first");
+    for(const section of ["calendar-events","war-settings","manual-war"])
+      if(b.markers.includes(section)||prior.entries.some(e=>e.section===section&&e.digest===null))
+        throw Error("Deleted scheduler evidence requires review");
+    const scheduler={sample:d.sample,policy:d.policy,calendarRaw:value(b,"calendar-events")??null,
+      warSettingsRaw:value(b,"war-settings")??null,manualWarRaw:value(b,"manual-war")??null};
+    sample(d.sample,s,id,now);
+    if(!fresh(d.at,now)||low(d.sample)<=Math.max(s.lastConfirmed??s.started-1,tornTrainingRecovery.reviewWatermark(s)))
+      throw Error("Scheduler review time conflicts with retained evidence");
+    const limit=tornTrainingRecovery.schedulerLimit(scheduler,s,d.at,id,now);
+    const deadline=s.deadline==null?limit:limit===null?s.deadline:Math.min(s.deadline,limit);
+    const notBefore=Math.max(s.notBefore,d.at+1,Math.ceil(s.started+d.remaining?.[0]?.at*1000));
+    if(now>tornTrainingRecovery.schedulerExpiry(scheduler))throw Error("Fresh scheduler review expired");
+    tornTrainingRecovery.schedulerPlan(scheduler,s,d.at,id,now,d.remaining,notBefore,deadline,s.deadline??null);
+    const {sample:ignored,policy,kind,...rest}=d;
+    return replan({...rest,kind:"replan",deadline},s,historyRows,receipts,now,scheduler);
   }
   // Review a bounded historical gym-only prefix against the durable
   // earlier baseline. This is not the automatic legacy checkpoint writer.
@@ -240,7 +260,7 @@ const tornTrainingLifecycle=(()=>{
   }
   async function prepare(playerId,reviewed,approved,read,guard,mode,options={}){
     const id=tornAccountStorage.owner(playerId);
-    if(approved!==true||typeof read!=="function"||!["create","confirm","baseline","observe","replan","recover","resume"].includes(mode))throw Error("Explicit training review required");
+    if(approved!==true||typeof read!=="function"||!["create","confirm","baseline","observe","replan","recover","resume","schedule"].includes(mode))throw Error("Explicit training review required");
     const c=context(id,read,guard);
     if(!same(c,reviewed))throw Error("Training context changed; review again");
     const before=c.record,b=before.bundle;
@@ -256,9 +276,15 @@ const tornTrainingLifecycle=(()=>{
       s=JSON.parse(value(b,section));
     }
     const {historyRows,receipts}=ledgerRows(b,prior),now=Date.now();
+    const bound=s&&tornTrainingRecovery.schedulerBound(s);
+    if(bound&&mode!=="schedule"){
+      if(mode!=="confirm")throw Error("Scheduler-bound session requires fresh reviewed gym plan or retirement");
+      tornTrainingRecovery.scheduledConfirmation(s,c.decision.at,now);
+    }
     const session=mode==="create"?create(c.decision,historyRows,receipts,now):mode==="confirm"?confirm(c.decision,s,historyRows,receipts,now):
       mode==="baseline"?baseline(c.decision,s,id,now):mode==="observe"?observe(c.decision,s,id,historyRows,receipts,now):mode==="replan"?replan(c.decision,s,historyRows,receipts,now):mode==="recover"?recover(c.decision,s,id,historyRows,receipts,now):
-      resume(c.decision,s,id,before.trainingState.stageRaw,historyRows,receipts,now);
+      mode==="resume"?resume(c.decision,s,id,before.trainingState.stageRaw,historyRows,receipts,now):
+      scheduleReview(c.decision,s,id,b,prior,historyRows,receipts,now);
     if(!tornTrainingRecovery.validSession(session,now,id))throw Error("Invalid resulting training session");
     const records=b.records.filter(r=>r.section!==section);
     records.push({section,value:JSON.stringify(session)});
@@ -274,6 +300,12 @@ const tornTrainingLifecycle=(()=>{
     const assertCurrent=()=>{
       if(!same(context(id,read,guard),c))throw Error("Training context changed; review again");
       const now=Date.now(),stamp=mode==="create"?c.decision.session.started:c.decision.at;
+      if(bound&&mode==="confirm")tornTrainingRecovery.scheduledConfirmation(s,c.decision.at,now);
+      if(mode==="schedule"){
+        const cplan=session.planChanges.at(-1);
+        if(now>tornTrainingRecovery.schedulerExpiry(cplan.scheduler)||session.deadline!=null&&session.deadline<=now)
+          throw Error("Fresh scheduler review expired");
+      }
       if(mode==="baseline"||mode==="observe"||mode==="recover"||mode==="resume"){
         sample(c.decision.sample,session,id,now);
         if(mode==="recover"&&!fresh(stamp,now))throw Error("Historical checkpoint review expired");

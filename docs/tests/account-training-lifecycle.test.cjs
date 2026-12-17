@@ -142,6 +142,7 @@ async function run(options={}){
  await replanRun(options);
  await checkpointRun(options);
  await heldRun(options);
+ await schedulerRun(options);
  console.log("PASS reviewed training creation, manual and observed prefix, estimates, stale/held/epoch, timing, retirement lineage and controlled transaction failures.");
 }
 async function observedRun(options){
@@ -471,6 +472,98 @@ async function heldRun(options){
  fake.quota(false);assert.equal((await invoke()).status,"committed");const durable=fake.current;
  assert.equal((await invoke()).status,"stale");assert.deepEqual(fake.current,durable);
  assert.equal(JSON.parse(val(durable,sess)).heldRecovery.stageRaw,held.trainingState.stageRaw);db.close();
+}
+async function schedulerRun(options){
+ const initial=await fixture(options),s=copy(session);
+ // Avoid midnight for these synthetic 60-second observations.
+ const midnight=Math.floor((started+55000)/86400000)*86400000;
+ s.started=started<midnight?started-55000:started;
+ const second={...train,at:30,end:30,before:{...train.after},after:{...train.after,energy:380,stat:1020}};
+ s.actions=[xanax,train,second];
+ const base=s.started;
+ let c={...initial,decision:{kind:"create",session:s}},guard=yes;
+ const prep=(mode,review=c,approved=true)=>t.prepare(id,review,approved,()=>c,guard,mode,options);
+ const active=(await prep("create")).after;
+ c=decision(active,base+100,100);const first=(await prep("confirm")).after;
+ const withSections=async(record,sections,markers=record.bundle.markers)=>{
+   const records=[...record.bundle.records.filter(e=>!Object.hasOwn(sections,e.section)),...Object.entries(sections).filter(([k,v])=>v!==null).map(([section,value])=>({section,value}))].sort((a,b)=>a.section.localeCompare(b.section));
+   const manifest=await r.observe(JSON.parse(record.bundle.manifestRaw),{records,omitted:[],deleted:markers},id,options);
+   // Synthetic fixture initialization: recalculate lineage for exact
+   // reviewed calendar state, not a production calendar write.
+   const lineage=await l.initialize({records,omitted:[],manifest},id,options);
+   return {...record,bundle:{...record.bundle,records,markers,manifestRaw:JSON.stringify(manifest),lineageRaw:JSON.stringify(lineage)}};
+ };
+ const calendar=[{id:"trip",kind:"travel",title:"Reserved travel",start:Date.now()+600000,end:Date.now()+660000,blocking:true,source:"manual"}];
+ const warSettings={mode:"scheduled",adjustment:60,lead:120};
+ const before=await withSections(first,{"calendar-events":JSON.stringify(calendar),"war-settings":JSON.stringify(warSettings)});
+ const sample=(at,patch={})=>({playerId:id,source:"API",statKey:"strength",sample:{at,barAt:at,cdAt:at+100,statAt:at+200,refillAt:at+300,energy:400,cap:150,happy:5000,maxHappy:5000,drug:1000,booster:0,stat:1000,refillUsed:false,...patch}});
+ const policy=(at,patch={})=>({playerId:id,source:"API",sources:Object.fromEntries(["profile","travel","races","factionWars","gym","education","icons"].map(k=>[k,at])),homeReady:true,racingIdle:true,war:null,reservations:[],...patch});
+ const review={playerId:id,record:before,journalPending:false,decision:{kind:"schedule",started:base,index:1,at:base+15000,reason:"Reviewed current calendar and gym plan",attestedNoAdditionalActions:true,remaining:[train,second],cycleSpend:900,sample:sample(base+14000),policy:policy(base+14000)}};
+ c=review;const planned=(await prep("schedule")).after,out=JSON.parse(val(planned,sess));
+ assert.equal(planned.generation,before.generation+1);assert.equal(out.index,1);
+ assert.deepEqual(out.actions,s.actions);assert.equal(out.deadline,calendar[0].start);
+ assert.equal(out.notBefore,review.decision.at+1);assert.equal(out.confirmedSpend,100);
+ assert.equal(out.planChanges[0].scheduler.calendarRaw,JSON.stringify(calendar));
+ assert.equal(out.planChanges[0].scheduler.warSettingsRaw,JSON.stringify(warSettings));
+ assert.deepEqual(out.planChanges[0].scheduler.policy,review.decision.policy);
+ assert.deepEqual(out.planChanges[0].scheduler.sample,review.decision.sample);
+ assert.equal(val(planned,spend),val(before,spend));assert.equal(val(planned,"activity-spend"),val(before,"activity-spend"));
+ assert.equal(planned.bundle.lineageRaw,before.bundle.lineageRaw);assert.equal(recovery.schedulerBound(out),true);
+ assert.equal(recovery.validSession(out,Date.now(),"456"),false);
+ const d=review.decision,pol=d.policy,obs=d.sample;
+ for(const patch of [
+  {attestedNoAdditionalActions:false},{index:0},{reason:""},
+  {policy:{...pol,homeReady:false}},{policy:{...pol,racingIdle:false}},
+  {policy:{...pol,playerId:"456"}},{policy:{...pol,source:"cache"}},
+  {policy:{...pol,sources:{...pol.sources,races:d.at-120001}}},
+  {policy:{...pol,war:{start:Date.now()+3600000,end:null}}},
+  {policy:{...pol,reservations:[{id:"active",kind:"racing",start:base,end:Date.now()+3600000}]}},
+  {sample:{...obs,sample:{...obs.sample,energy:399}}},
+  {sample:{...obs,sample:{...obs.sample,refillUsed:true}}},
+  {remaining:[xanax,train]},{remaining:[train,{...second,energy:400,before:{...second.before,energy:400},after:{...second.after,energy:0}}]},
+  {remaining:[train,{...second,at:700,end:700}]}
+ ]){
+   c={...review,decision:{...d,...patch}};await assert.rejects(()=>prep("schedule"),/review|scheduler|training|state|Energy|deadline|remaining/i);
+ }
+ c=review;await assert.rejects(()=>prep("schedule",review,false),/review/);
+ c={...review,journalPending:true};await assert.rejects(()=>prep("schedule"),/hold/);
+ c=review;guard=()=>false;await assert.rejects(()=>prep("schedule"),/epoch/);guard=yes;
+ const deleted=await withSections(before,{"calendar-events":null},["calendar-events"]);
+ c={...review,record:deleted};await assert.rejects(()=>prep("schedule"),/Deleted scheduler|deleted protected section/i);
+ const upcoming=Date.now()+48*3600000,warCutoff=upcoming-(120+4*480)*60000;
+ const warRecord=await withSections(first,{"calendar-events":"[]","war-settings":JSON.stringify(warSettings)});
+ c={...review,record:warRecord,decision:{...d,policy:{...pol,war:{start:upcoming,end:null}}}};
+ const warPlan=JSON.parse(val((await prep("schedule")).after,sess));assert.equal(warPlan.deadline,warCutoff);
+ const racingStart=Date.now()+300000;
+ c={...review,decision:{...d,policy:{...pol,reservations:[{id:"race",kind:"racing",start:racingStart,end:racingStart+60000}]}}};
+ const racePlan=JSON.parse(val((await prep("schedule")).after,sess));assert.equal(racePlan.deadline,racingStart);
+ for(const mutate of [v=>v.planChanges[0].scheduler.policy.homeReady=false,v=>v.planChanges[0].scheduler.sample.sample.energy=399,
+  v=>v.planChanges[0].scheduler.calendarRaw="[]",v=>v.planChanges[0].scheduler.policy.sources.races=1,v=>v.planChanges[0].scheduler.policy.playerId="456"]){
+  const v=copy(out);mutate(v);assert.equal(recovery.validSession(v),false);
+ }
+ c=decision(planned,d.at,0);await assert.rejects(()=>prep("confirm"),/scheduler review/);
+ c={...review,record:planned,decision:{kind:"replan",started:base,index:1,at:base+16000,reason:"Bypass",attestedNoAdditionalActions:true,remaining:[train,second],deadline:null,cycleSpend:900}};
+ await assert.rejects(()=>prep("replan"),/Scheduler-bound/);
+ c={...review,record:planned,decision:{kind:"baseline",started:base,index:1,action:train,sample:obs}};await assert.rejects(()=>prep("baseline"),/Scheduler-bound/);
+ c=decision(planned,base+16000,0);const progressed=(await prep("confirm")).after;
+ const ps=JSON.parse(val(progressed,sess));assert.equal(ps.index,2);assert.deepEqual(ps.planChanges,out.planChanges);
+ c=decision(progressed,base+36000,0);await assert.rejects(()=>prep("confirm"),/Fresh scheduler review/);
+ // Fresh review at next action cannot erase the earlier deadline.
+ c={...review,record:progressed,decision:{...d,index:2,at:base+37000,remaining:[second],sample:sample(base+36000,{energy:390,stat:1010}),policy:policy(base+36000)}};
+ const secondPlan=(await prep("schedule")).after,ss=JSON.parse(val(secondPlan,sess));
+ assert.equal(ss.deadline,out.deadline);assert.equal(ss.planChanges.length,2);assert.deepEqual(ss.planChanges[0],out.planChanges[0]);
+ c=decision(secondPlan,base+38000,0);const complete=(await prep("confirm")).after;
+ const rc={playerId:id,record:complete,journalPending:false};
+ const retired=(await retire.prepare(id,rc,true,()=>rc,yes,options)).after;
+ assert.deepEqual(JSON.parse(rows(retired,hist)[0].retirement.sessionRaw).planChanges,ss.planChanges);
+ assert.equal(rows(retired,spend).at(-1).cost,900);
+ const fake=fakeDatabase(before),db=await g.open({indexedDB:fake.indexedDB});
+ c=review;const invoke=()=>db.reviewTrainingSchedule(id,copy(c),true,()=>c,guard,options);
+ fake.afterPut(()=>{c={...review,journalPending:true}});await assert.rejects(()=>invoke(),/hold/);assert.deepEqual(fake.current,before);
+ c=review;fake.afterPut(null);fake.quota(true);await assert.rejects(()=>invoke(),/Quota/);assert.deepEqual(fake.current,before);
+ fake.quota(false);assert.equal((await invoke()).status,"committed");const durable=fake.current;
+ assert.equal((await invoke()).status,"stale");assert.deepEqual(fake.current,durable);
+ db.close();
 }
 module.exports=run;
 if(require.main===module)run().catch(e=>{console.error(e);process.exitCode=1;});

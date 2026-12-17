@@ -49,3 +49,8 @@ node docs/tests/manual/account-training-retirement-tabs.cjs --quota
 ## Remaining work
 
 Next bounded segment: fresh scheduler/deadline reconciliation and reviewed changed-state held handling. Do not extend existing deadline simply because prior plan is expired. Bind current activity, war, travel, racing, Energy and cooldown constraints to the reviewed transaction and preserve historical evidence and conservative expenditure. Historical paid/mixed or ambiguous prefixes, legacy unattributed confirmation and missing baseline, repeated held restoration and unknown quantities require separate reviewed evidence decisions; keep them held or use reviewed retirement rather than inventing data. Then rehabilitation early-return reconciliation, portable lineage-aware backup/recovery, durable migration authority, older-client isolation and explicit production activation/rollback. Expanded provenance schema and archive capacity remain compatibility gates. No authenticated or full native acceptance; inherited faction/war failures, legacy storage fork, actual UI contention, older/suspended tabs, account/inventory Restock and combined #60/#61/persistence acceptance remain HOLD.
+
+
+### Reviewed scheduler and deadline reconciliation · 16 December 2026
+
+See [reviewed scheduler/deadline reconciliation](training-scheduler-transaction-20261216.md) for the dormant fresh-policy gym-only suffix, authoritative calendar/war evidence, non-extending deadline, one-use per-index review, 875 adapted assertions and unexecuted native scheduler mode. Changed-state held release, paid/mixed eligibility and trusted production source adapter remain pending. All production activation and independent PR gates remain HOLD.

@@ -167,6 +167,86 @@ const tornTrainingRecovery=(()=>{
     }
     return byIndex;
   }
+  // Dormant scheduler review. The adapter must authenticate all live
+  // sources and establish complete blocking reservations; these typed
+  // envelopes alone cannot establish API authenticity or completeness.
+  const schedulerSources=["profile","travel","races","factionWars","gym","education","icons"];
+  const schedulerExpiry=e=>Math.min(Math.min(low(e.sample),...schedulerSources.map(k=>e.policy.sources[k]))+120000,
+    (Math.floor(low(e.sample)/86400000)+1)*86400000-1);
+  const schedulerBound=s=>(s.planChanges??[]).some(c=>own(c,"scheduler"));
+  const latestScheduler=s=>s.planChanges?.at(-1);
+  function schedulerLimit(e,s,at,id,now){
+    if(!shape(e,["sample","policy","calendarRaw","warSettingsRaw","manualWarRaw"])||
+       !observation(e.sample,id,s.statKey,now)||high(e.sample)>at||at-low(e.sample)>120000)
+      throw Error("Fresh scheduler observation required");
+    const p=e.policy;
+    if(!shape(p,["playerId","source","sources","homeReady","racingIdle","war","reservations"])||
+       p.playerId!==id||p.source!=="API"||p.homeReady!==true||p.racingIdle!==true||
+       !shape(p.sources,schedulerSources)||schedulerSources.some(k=>!int(p.sources[k],1,at)||at-p.sources[k]>120000)||
+       !Array.isArray(p.reservations)||p.reservations.length>100)
+      throw Error("Fresh complete scheduler policy required");
+    const kinds=["training","rehab","travel","war","chain","oc","racing","education","event","personal","health","collection"];
+    const interval=v=>shape(v,["id","kind","start","end"])&&str(v.id,160)&&kinds.includes(v.kind)&&date(v.start)&&int(v.end,v.start+1,8640000000000000);
+    if(!p.reservations.every(interval)||new Set(p.reservations.map(v=>v.id)).size!==p.reservations.length)
+      throw Error("Invalid external blocking reservations");
+    const parse=(raw,fallback)=>raw===null?fallback:typeof raw==="string"&&raw.length<=500000?JSON.parse(raw):(()=>{throw Error("Invalid retained scheduler section")})();
+    const calendar=parse(e.calendarRaw,[]),settings=parse(e.warSettingsRaw,{mode:"scheduled",adjustment:60,lead:120});
+    if(!Array.isArray(calendar)||calendar.length>300||!calendar.every(v=>obj(v)&&str(v.id,160)&&kinds.includes(v.kind)&&
+      date(v.start)&&int(v.end,v.start+1,8640000000000000)&&bool(v.blocking)&&v.source==="manual")||
+      new Set(calendar.map(v=>v.id)).size!==calendar.length||
+      !shape(settings,["mode","adjustment","lead","version"],["mode","adjustment","lead"])||
+      !["off","scheduled","faction"].includes(settings.mode)||!int(settings.adjustment,-120,120)||!int(settings.lead,0,120)||
+      !opt(settings.version,v=>int(v,1,2)))throw Error("Invalid retained calendar or war policy");
+    const bounds=[...calendar.filter(v=>v.blocking&&v.end>at).map(v=>v.start),...p.reservations.filter(v=>v.end>at).map(v=>v.start)];
+    // Apply known war constraints even when display preferences hide war
+    // advice. Same four-dose cutoff formula as warWindow, conservative
+    // legacy two-hour lead migration, no seven-day horizon truncation.
+    const lead=settings.lead===2&&!settings.version?120:settings.lead;
+    const warBound=(start,end)=>{
+      if(!int(start,1,8640000000000000)||end!==null&&!int(end,start+1,8640000000000000))
+        throw Error("Invalid scheduler war window");
+      if(end===null||end>at)bounds.push(start-(lead+4*(420+settings.adjustment))*60000);
+    };
+    if(p.war!==null){
+      if(!shape(p.war,["start","end"]))throw Error("Invalid scheduler war evidence");
+      warBound(p.war.start,p.war.end);
+    }
+    for(const v of calendar.filter(v=>v.kind==="war"&&v.end>at))warBound(v.start,v.end);
+    if(e.manualWarRaw!==null){
+      if(typeof e.manualWarRaw!=="string"||!/^\d{1,16}$/.test(e.manualWarRaw)||!date(Number(e.manualWarRaw)))throw Error("Invalid retained manual war");
+      const start=Number(e.manualWarRaw);
+      // Unattributed legacy dates lack an end; a past date is not
+      // evidence of a completed war. Separate policy review is needed.
+      if(start>0&&!calendar.some(v=>v.kind==="war"&&v.start===start&&v.end<=at))warBound(start,null);
+    }
+    if(bounds.some(v=>v<=at))throw Error("Current activity blocks training");
+    return bounds.length?Math.min(...bounds):null;
+  }
+  function schedulerPlan(e,s,at,id,now,remaining,notBefore,deadline,priorDeadline){
+    const limit=schedulerLimit(e,s,at,id,now);
+    const expected=priorDeadline===null?limit:limit===null?priorDeadline:Math.min(priorDeadline,limit);
+    if(deadline!==expected||!rows(remaining)||!remaining.length||remaining.some(a=>a.type!=="train")||
+      !date(notBefore)||at>=schedulerExpiry(e)||notBefore>schedulerExpiry(e)||deadline!==null&&notBefore>=deadline)
+      throw Error("Reviewed scheduler deadline or gym-only plan required");
+    const v=e.sample.sample,first=remaining[0],day=Math.floor(low(e.sample)/86400000);
+    if(v.cap!==s.maxEnergy||v.energy!==first.before.energy||v.happy!==first.before.happy||
+       v.stat!==first.before.stat||v.drug!==first.before.drug||v.booster!==first.before.booster||
+       v.refillUsed!==(s.refillDay===day))throw Error("Remaining plan does not match fresh account state");
+    let energy=v.energy,stat=v.stat;
+    for(const a of remaining){
+      if(a.before.energy!==energy||a.before.stat!==stat||!Number.isInteger(a.energy/s.gym.energy)||a.energy>energy)
+        throw Error("Remaining gym Energy is not funded by current observation");
+      energy=a.after.energy;stat=a.after.stat;
+      if(deadline!==null&&notBefore+(a.end-first.at)*1000>=deadline)throw Error("Remaining plan crosses scheduler deadline");
+    }
+    return true;
+  }
+  function scheduledConfirmation(s,at,now){
+    const c=latestScheduler(s);
+    if(!c?.scheduler||c.index!==s.index||at<=c.at||at>schedulerExpiry(c.scheduler)||now>schedulerExpiry(c.scheduler)||
+      s.deadline!==null&&s.deadline!==undefined&&(at>=s.deadline||now>=s.deadline))
+      throw Error("Fresh scheduler review required for next action");
+  }
   const planPeriods=p=>Array.isArray(p)&&p.length===3&&p.every(period)&&new Set(p.map(v=>v.days)).size===3;
   const deadlineOK=(before,after)=>nullable(after,date)&&(before===null||after!==null&&after<=before);
   const reserveOK=(before,after)=>nullable(after,amount)&&(before===null||after!==null&&after>=before);
@@ -185,7 +265,7 @@ const tornTrainingRecovery=(()=>{
     const startsAt=i=>evidenceStart(x,i);
     for(let j=changes.length-1;j>=0;j--){
       const c=changes[j];
-      if(!shape(c,["index","at","reason","attestedNoAdditionalActions","before","after","baseline"])||
+      if(!shape(c,["index","at","reason","attestedNoAdditionalActions","before","after","baseline","scheduler"],["index","at","reason","attestedNoAdditionalActions","before","after","baseline"])||
         !int(c.index,0,x.index)||!observed(c.at,now)||c.at>now||c.at<=confirmedAt(c.index-1)||
         c.index<x.index&&c.at>=startsAt(c.index)||!str(c.reason,300)||c.attestedNoAdditionalActions!==true||
         (j>0&&(c.index<changes[j-1].index||c.at<=changes[j-1].at))||
@@ -202,8 +282,17 @@ const tornTrainingRecovery=(()=>{
         (j>0&&c.index===changes[j-1].index&&c.before.notBefore!==changes[j-1].after.notBefore)||
         !same(actions.slice(c.index),c.after.remaining)||deadline!==c.after.deadline||reserve!==c.after.cycleSpend||
         !same(periods,unknownPeriods())||seq!==null)return false;
-      if(c.baseline===null&&same(c.before.remaining,c.after.remaining)&&c.before.deadline===c.after.deadline&&
+      if(c.baseline===null&&!own(c,"scheduler")&&same(c.before.remaining,c.after.remaining)&&c.before.deadline===c.after.deadline&&
         c.before.cycleSpend===c.after.cycleSpend)return false;
+      if(own(c,"scheduler")){
+        // Reconstruct the refill attribution at this review index rather
+        // than reading a later day's completed action.
+        const beforeRefill=x.actions.slice(0,c.index).map((a,i)=>a.type==="refill"?evidenceEnd(x,i):null).filter(v=>v!==null).at(-1);
+        const view={...x,refillDay:beforeRefill===undefined?undefined:Math.floor(beforeRefill/86400000)};
+        if(c.baseline!==null||low(c.scheduler.sample)<=Math.max(confirmedAt(c.index-1),j?changes[j-1].at:0,
+          x.heldRecovery&&x.heldRecovery.at<c.at?x.heldRecovery.at:0)||
+          !schedulerPlan(c.scheduler,view,c.at,playerId??c.scheduler.sample.playerId,now,c.after.remaining,c.after.notBefore,c.after.deadline,c.before.deadline))return false;
+      }
       if(c.baseline!==null){
         if(!observation(c.baseline,playerId,x.statKey,now)||low(c.baseline)<=Math.max(confirmedAt(c.index-1),j?changes[j-1].at:0)||
            high(c.baseline)>=c.at||low(c.baseline)<c.before.notBefore||
@@ -212,6 +301,16 @@ const tornTrainingRecovery=(()=>{
       actions=[...actions.slice(0,c.index),...c.before.remaining];
       if(!planActions(actions,x))return false;
       deadline=c.before.deadline;reserve=c.before.cycleSpend;periods=c.before.periods;seq=c.before.sequence;
+    }
+    const firstScheduled=changes.findIndex(c=>own(c,"scheduler"));
+    if(firstScheduled>=0){
+      const scheduled=changes.slice(firstScheduled);
+      if(scheduled.some(c=>!own(c,"scheduler"))||x.observationBaseline)return false;
+      for(let i=scheduled[0].index;i<x.index;i++){
+        const c=scheduled.filter(c=>c.index===i).at(-1),m=x.manualConfirmations[i];
+        if(!c||!m||m.baseline||m.at<=c.at||m.at<c.after.notBefore||m.at>schedulerExpiry(c.scheduler)||
+          c.after.deadline!==null&&m.at>=c.after.deadline)return false;
+      }
     }
     const last=changes.at(-1);
     if(last.index===x.index&&(x.notBefore!==last.after.notBefore||
@@ -476,5 +575,5 @@ const tornTrainingRecovery=(()=>{
     if(!num(result.gain)||!num(result.used))throw Error("Invalid remaining projection");
     return {savedConfirmed:review.savedConfirmed,reviewedConfirmed:review.reviewedConfirmed,remaining:result.actions,generatedAt:result.generatedAt,gain:result.gain,used:result.used,complete:expected.length===0};
   }
-  return {validSession,validHistory,retirementSession,prepareReview,reviewKey,stageValue,parseStage,readStage,held,journalHeld,discardStage,evidenceReport,reviewPrefix,validatePreview,observation,observedMatch,observationLow:low,observationHigh:high,replanWatermark,unknownPeriods,checkpointMatch,reviewWatermark,heldOrigin,heldEvidence,heldBounds};
+  return {validSession,validHistory,retirementSession,prepareReview,reviewKey,stageValue,parseStage,readStage,held,journalHeld,discardStage,evidenceReport,reviewPrefix,validatePreview,observation,observedMatch,observationLow:low,observationHigh:high,replanWatermark,unknownPeriods,checkpointMatch,reviewWatermark,heldOrigin,heldEvidence,heldBounds,schedulerLimit,schedulerPlan,schedulerBound,scheduledConfirmation,schedulerExpiry};
 })();
