@@ -55,6 +55,31 @@ const tornAccountTransactionStore=(()=>{
     if(!same(readLegacy(store,id,guard),before))throw Error("Legacy source changed; review again");
     return {playerId:id,bundle:clone(before)};
   }
+  // Device-local receipt uses a disjoint key in the same IDB store;
+  // never part of a portable account bundle or a runnable authority flag.
+  const migrationKey=id=>"migration:"+owner(id);
+  const buildOK=v=>typeof v==="string"&&/^[0-9a-f]{40}$/.test(v);
+  const digestOK=v=>typeof v==="string"&&/^[0-9a-f]{64}$/.test(v);
+  function checkedMigration(v,id){
+    if(v===undefined)return null;
+    if(!exact(v,["playerId","owner","version","schema","build","phase","sourceDigest","generation","reviewedAt"])||
+      v.playerId!==migrationKey(id)||v.owner!==id||v.version!==1||v.schema!==VERSION||
+      !buildOK(v.build)||v.phase!=="reviewed-copy"||!digestOK(v.sourceDigest)||v.generation!==1||
+      !Number.isSafeInteger(v.reviewedAt)||v.reviewedAt<=0)throw Error("Invalid migration receipt; recovery review required");
+    return v;
+  }
+  function migrationSource(store,id,guard){
+    const b=readLegacy(store,id,guard);
+    // Workspaces are not all registered in the legacy bundle. Until
+    // explicit import authority exists, do not silently discard them.
+    for(let i=0;i<store.length;i++){
+      const k=store.key(i);
+      if(typeof k!=="string")throw Error("Legacy key enumeration changed");
+      if(k.startsWith("torn-guide:workspace:v1:")&&k.endsWith(":"+id))
+        throw Error("Unmigrated owner workspace requires separate review");
+    }
+    check(guard);return b;
+  }
   const record=(id,generation,bundle)=>({version:VERSION,playerId:id,generation,bundle});
   function checked(value,id,training=false){
     if(value===undefined)return null;
@@ -271,7 +296,11 @@ const tornAccountTransactionStore=(()=>{
           done({status:match?"already-initialized":"stale",generation:current.generation});return;
         }
         const next=record(id,1,proposed);
-        on(dest.add(next),()=>{checkSource();done({status:"committed",generation:1});});
+        on(dest.get(migrationKey(id)),receipt=>{
+          if(receipt!==undefined)throw Error("Migration receipt exists; missing account requires recovery");
+          checkSource();
+          on(dest.add(next),()=>{checkSource();done({status:"committed",generation:1});});
+        });
       });
     }
     // A point-in-time migration check against the original reviewed source.
@@ -287,6 +316,85 @@ const tornAccountTransactionStore=(()=>{
       if(!current)return {status:"missing"};
       if(current.generation!==1)return {status:"advanced",generation:current.generation};
       return {status:same(current.bundle,baseline.bundle)?"matched":"copy-diverged",generation:1};
+    }
+    // Dormant reviewed-copy authority. No activation phase exists.
+    function migrationReviews(store,build,guard,options={}){
+      if(!buildOK(build)||!store||typeof store.key!=="function"||typeof store.getItem!=="function")
+        throw Error("Exact migration build and legacy source required");
+      checkLive(guard);
+      const now=options.now??Date.now,digest=options.digest??tornAccountRevisions.hash,approvals=new WeakMap();
+      const clock=()=>{const t=now();if(!Number.isSafeInteger(t)||t<=0)throw Error("Invalid migration clock");return t;};
+      const freeze=v=>{if(v&&typeof v==="object"){Object.values(v).forEach(freeze);Object.freeze(v);}return v;};
+      async function fingerprint(b){
+        const d=await digest(JSON.stringify(b));
+        if(!digestOK(d))throw Error("Invalid migration source fingerprint");
+        return d;
+      }
+      async function pair(id,g=guard){
+        const out=await run(id,"readonly",g,(value,dest,on,done)=>{
+          on(dest.get(migrationKey(id)),v=>done({record:value,receipt:checkedMigration(v,id)}));
+        },true);
+        if(!out.current)throw Error("Verified account epoch changed");
+        if(out.record)await verifyPortableRecord(out.record,id,options);
+        checkLive(g);return {record:out.record,receipt:out.receipt};
+      }
+      async function inspect(playerId){
+        const id=owner(playerId),before=await pair(id),r=before.receipt,v=before.record;
+        if(!r)return {status:v?"unreceipted-account":"uninitialized",generation:v?.generation??null};
+        if(!v)return {status:"missing-account",receipt:clone(r)};
+        if(r.build!==build)return {status:"build-mismatch",generation:v.generation,receipt:clone(r)};
+        if(r.reviewedAt>clock())throw Error("Future-dated migration receipt");
+        let b;
+        try{b=migrationSource(store,id,guard);await verify(b,id,options);}
+        catch(e){checkLive(guard);return {status:"legacy-unresolved",generation:v.generation,receipt:clone(r)};}
+        const sourceDigest=await fingerprint(b),copyDigest=await fingerprint(v.bundle);
+        if(!same(migrationSource(store,id,guard),b)||!same(await pair(id),before))throw Error("Migration inspection changed; review again");
+        const status=sourceDigest!==r.sourceDigest?"legacy-diverged":
+          v.generation!==r.generation?"destination-advanced":
+          v.trainingState||copyDigest!==r.sourceDigest?"copy-diverged":"reviewed-copy";
+        return {status,generation:v.generation,receipt:clone(r)};
+      }
+      async function preview(playerId){
+        const id=owner(playerId),b=clone(migrationSource(store,id,guard)),before=await pair(id);
+        if(before.receipt)throw Error("Migration receipt already exists; inspect recovery state");
+        if(before.record&&(before.record.trainingState||before.record.generation!==1||!same(before.record.bundle,b)))
+          throw Error("Destination differs from reviewed legacy copy");
+        await verify(b,id,options);
+        const sourceDigest=await fingerprint(b);
+        if(!same(migrationSource(store,id,guard),b)||!same(await pair(id),before))throw Error("Migration preview changed");
+        const at=clock(),expiresAt=at+120000;
+        if(!Number.isSafeInteger(expiresAt))throw Error("Migration clock exhausted");
+        const receipt={playerId:migrationKey(id),owner:id,version:1,schema:VERSION,build,phase:"reviewed-copy",sourceDigest,generation:1,reviewedAt:at};
+        const display=freeze({playerId:id,source:clone(b),destination:before.record?"matching-copy":"absent",receipt:clone(receipt),expiresAt});
+        approvals.set(display,{id,b,before,receipt,at,expiresAt});
+        return display;
+      }
+      async function commit(review,approved){
+        if(approved!==true||!review||!approvals.has(review))throw Error("Explicit exact migration approval required");
+        const c=approvals.get(review);approvals.delete(review);
+        const start=clock(),limit=Math.min(c.expiresAt,start+5000);
+        const live=()=>{
+          checkLive(guard);
+          const t=clock();if(t<c.at||t<start||t>=limit)throw Error("Migration review expired");
+          if(!same(migrationSource(store,c.id,guard),c.b))throw Error("Migration source changed");
+          return true;
+        };
+        live();await verify(c.b,c.id,options);
+        if(await fingerprint(c.b)!==c.receipt.sourceDigest)throw Error("Migration fingerprint changed");
+        live();
+        return run(c.id,"readwrite",live,(value,dest,on,done)=>{
+          on(dest.get(migrationKey(c.id)),raw=>{
+            const receipt=checkedMigration(raw,c.id);
+            if(receipt||!same(value,c.before.record)){done({status:"stale",generation:value?.generation??null});return;}
+            const writeReceipt=()=>on(dest.add(clone(c.receipt)),()=>{
+              live();done({status:"committed",generation:1,phase:"reviewed-copy"});
+            });
+            if(value)writeReceipt();
+            else on(dest.add(record(c.id,1,clone(c.b))),writeReceipt);
+          });
+        },true);
+      }
+      return Object.freeze({inspect,preview,commit});
     }
     async function editPreference(playerId,review,change,approved,guard,options={}){
       const id=owner(playerId);
@@ -451,8 +559,13 @@ const tornAccountTransactionStore=(()=>{
       async function preview(playerId,text,secret){
         const id=owner(playerId);
         emptyLegacy(id);
-        const before=await readTrainingRetirement(id,guard,options);
+        const inspectDestination=()=>run(id,"readonly",guard,(value,dest,on,done)=>{
+          on(dest.get(migrationKey(id)),receipt=>done({record:value,receipt:receipt!==undefined}));
+        },true);
+        const before=await inspectDestination();
+        if(!before.current)throw Error("Verified account epoch changed");
         if(before.record!==null)throw Error("Authoritative destination already occupied");
+        if(before.receipt)throw Error("Migration receipt exists; missing account requires recovery");
         const decoded=await codec.decrypt(text,id,secret);
         checkLive(guard);
         if(!exact(decoded,["playerId","createdAt","record"])||decoded.playerId!==id||
@@ -461,8 +574,10 @@ const tornAccountTransactionStore=(()=>{
         const proposed=await verifyPortableRecord(decoded.record,id,options);
         if(proposed.trainingState)throw Error("Active or held backup requires separate recovery review");
         emptyLegacy(id);
-        const after=await readTrainingRetirement(id,guard,options);
+        const after=await inspectDestination();
+        if(!after.current)throw Error("Verified account epoch changed");
         if(after.record!==null)throw Error("Authoritative destination already occupied");
+        if(after.receipt)throw Error("Migration receipt exists; missing account requires recovery");
         emptyLegacy(id);
         const at=clock(),expiresAt=at+120000;
         if(!Number.isSafeInteger(expiresAt))throw Error("Restore clock exhausted");
@@ -492,9 +607,13 @@ const tornAccountTransactionStore=(()=>{
           if(current!==null){done({status:"stale",generation:current.generation});return;}
           // add, never put: even a same-generation or identical existing
           // record is an occupied destination. Preserve all source bytes.
-          on(dest.add(c.proposed),()=>{
+          on(dest.get(migrationKey(c.id)),receipt=>{
+            if(receipt!==undefined)throw Error("Migration receipt exists; missing account requires recovery");
             currentGuard();
-            done({status:"committed",generation:c.proposed.generation});
+            on(dest.add(c.proposed),()=>{
+              currentGuard();
+              done({status:"committed",generation:c.proposed.generation});
+            });
           });
         },true);
       }
@@ -551,7 +670,7 @@ const tornAccountTransactionStore=(()=>{
     const retainUnresolvedTrainingResource=(id,review,approved,read,guard,options={})=>trainingMutation(id,review,approved,read,guard,options,"unresolvedResource");
     const appendManualSpend=(id,review,approved,read,guard)=>appendExpense(id,review,approved,read,guard,"activity-spend");
     const appendTrainingEstimate=(id,review,approved,read,guard)=>appendExpense(id,review,approved,read,guard,"training-spend-estimates");
-    return Object.freeze({read,initialize,inspectCopy,editPreference,editInventoryReserves,reviewActivityCommitments,planRehab,completeRehab,completeEarlyRehab,mutateCalendar,mutateOperationalCalendar,
+    return Object.freeze({read,initialize,inspectCopy,migrationReviews,editPreference,editInventoryReserves,reviewActivityCommitments,planRehab,completeRehab,completeEarlyRehab,mutateCalendar,mutateOperationalCalendar,
       appendManualSpend,appendTrainingEstimate,readTrainingRetirement,readPortableBackup,portableRestoration,createTraining,confirmTrainingAction,armTrainingObservation,confirmObservedTrainingAction,replanTraining,recoverTrainingCheckpoint,resumeHeldTraining,reviewTrainingSchedule,guardedTrainingReviews,resumeHeldTrainingSchedule,recoverTrainingResource,retainUnresolvedTrainingResource,retireTraining,retireUncertainTraining,abortPending,close});
   }
   return Object.freeze({open,reviewLegacy,verify,verifyTrainingRecord,verifyPortableRecord,preparePreference,prepareInventoryReserves,prepareActivityCommitments,activityReviewBasis,DB_NAME,VERSION});

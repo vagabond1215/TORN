@@ -17,25 +17,25 @@ function legacy(){
 }
 // Controlled request callbacks, not native IDB or cross-tab serialization.
 function db(initial=null){
- let current=copy(initial),quota=false,afterAdd=null,afterCommit=null,adds=0;
+ let current=copy(initial),receipt=null,quota=false,afterAdd=null,afterCommit=null,adds=0;
  const micro=f=>Promise.resolve().then(f);
  const engine={close(){},transaction(name,mode){
-  let staged=copy(current),wrote=false,aborted=false;
+  let staged=copy(current),wrote=false,aborted=false,pending=0;
   const finish=()=>micro(()=>{if(!aborted){if(wrote){current=staged;afterCommit?.();}tx.oncomplete?.();}});
-  const request=(result,write=false)=>{const q={result};micro(()=>{
+  const request=(result,write=false)=>{pending++;const q={result};micro(()=>{
    if(aborted)return;
    if(write&&quota){tx.error=Error("QuotaExceededError");tx.abort();return;}
    if(write)afterAdd?.();
-   q.onsuccess?.();if(!aborted&&(write||!wrote))finish();
+   q.onsuccess?.();pending--;if(!aborted&&!pending)finish();
   });return q;};
-  const tx={objectStore:()=>({get:()=>request(staged===null?undefined:copy(staged)),
+  const tx={objectStore:()=>({get:k=>request(k==="migration:"+id?(receipt===null?undefined:copy(receipt)):staged===null?undefined:copy(staged)),
     add(v){if(mode!=="readwrite"||staged!==null)throw Error("ConstraintError");adds++;wrote=true;staged=copy(v);return request(undefined,true);},
     put(){throw Error("Restore must never overwrite");}}),
    abort(){if(aborted)return;aborted=true;micro(()=>tx.onabort?.());}};
   return tx;
  }};
  return {indexedDB:{open(){const q={result:engine};micro(()=>q.onsuccess?.());return q;}},get current(){return copy(current)},get adds(){return adds},
-  set:v=>current=copy(v),quota:v=>quota=v,afterAdd:f=>afterAdd=f,afterCommit:f=>afterCommit=f};
+  set:v=>current=copy(v),receipt:v=>receipt=copy(v),quota:v=>quota=v,afterAdd:f=>afterAdd=f,afterCommit:f=>afterCommit=f};
 }
 async function run(options={},codecOverride=null){
  const {g,b}=build(codecOverride),codec=b.createTransactionalCodec();
@@ -59,6 +59,9 @@ async function run(options={},codecOverride=null){
   host.set(record);await assert.rejects(preview,/occupied/);assert.deepEqual(host.current,record);
  }
  host.set(null);
+ host.receipt({phase:"reviewed-copy"});await assert.rejects(preview,/missing account/);host.receipt(null);
+ const orphan=await preview();host.receipt({phase:"reviewed-copy"});
+ await assert.rejects(()=>restore.commit(orphan,true),/missing account/);assert.equal(host.current,null);host.receipt(null);
  const stale=await preview();host.set(idle);
  assert.deepEqual(await restore.commit(stale,true),{status:"stale",generation:7,current:true});
  await assert.rejects(()=>restore.commit(stale,true),/approval/);assert.equal(host.adds,0);host.set(null);

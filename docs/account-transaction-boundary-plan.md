@@ -203,3 +203,8 @@ See [transactional backup contract](account-transaction-backup-20261217.md). Exa
 ### Guarded idle V4 restoration (17 December 2026)
 
 See [transactional restore contract](account-transaction-restore-20261217.md). Authenticated V4 codec, immutable single-use exact review, entirely empty supplied legacy storage, authoritative absence CAS with insert-only add, preserves original record/generation/lineage/tombstones. Active and held import refused. 97 adapted assertions (50 restore, 47 backup), two changed JS/CJS syntax parses. Restore fixture used test-only decoder stand-in, not native crypto; real authority/empty destination proof, native crypto/browser and old-client isolation remain pending. Next: durable migration authority. Release HOLD.
+
+
+### Durable reviewed-copy migration receipt (17 December 2026)
+
+See [migration receipt contract](account-migration-receipt-20261217.md). Device-local receipt and initial exact generation-one copy in one IDB transaction (or explicitly adopt identical generation-one copy); owner/build/schema/source digest, restart inspection, divergence and orphan holds. Only reviewed-copy phase, never activation. Legacy and V4 initialization cannot recreate a missing account beside a surviving receipt. Final 157 adapted assertions across migration, backup and restore, three JS/CJS syntax parses; 22 existing account-store assertions also passed before final restore-specific integration. Native crypto/IDB, actual host authority, old-client isolation remain HOLD. Next: older-client isolation and durable authority gates.
