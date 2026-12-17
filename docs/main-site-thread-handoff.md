@@ -1,8 +1,8 @@
 # Main website development — independent thread handoff
 
-> **Current checkpoint (17 December 2026):** [Main-site persistence continuation](main-site-persistence-continuation-20261217.md) is authoritative for the active persistence work order. Continue `codex/account-persistence-safety-1216` from its verified remote tip, not main or PR #61. Dormant replay-safe changed booster capacity and timing implemented; 5714 adapted assertions, native acceptance pending, release **HOLD**. Historical branch names, instructions and counts below apply only to their dated checkpoints. Do not merge, deploy or activate from this work order.
+> **Current checkpoint (17 December 2026):** [Main-site persistence continuation](main-site-persistence-continuation-20261217.md) is authoritative for the active persistence work order. Continue `codex/account-persistence-safety-1216` from its verified remote tip, not main or PR #61. Dormant replay-safe changed gym identity and Energy cost implemented; 6269 adapted assertions, native acceptance pending, release **HOLD**. Historical branch names, instructions and counts below apply only to their dated checkpoints. Do not merge, deploy or activate from this work order.
 
-**New-thread start:** Read the continuation's “Resume here” block before the historical roadmap below. Last verified implementation `7b111cfd3f1e18d5149b72496078fa2f079c0edf`; resolve current remote tip (handoff-only follow-up may exist). The next task is changed gym identity and Energy cost; do not restart completed booster work.
+**New-thread start:** Read the continuation's “Resume here” block before the historical roadmap below. This checkpoint accompanies changed gym identity and Energy cost; exact prior handoff commit `389712f08bdf5aee346e103639561e0d89f14045`. Resolve current remote tip. Next task: explicit deadline release authority; do not restart completed booster or gym work.
 
 Historical opening (16DEC2026 TCT). The [adaptive continuation checkpoint](main-site-adaptive-continuation-20261216.md) is reference for its independent draft; earlier entries below are historical. Compact continuation record for the main website thread only. Read root AGENTS.md first; canonical repository `vagabond1215/TORN`, scope `docs/`, Pages main branch: https://vagabond1215.github.io/TORN/. Never operate in another repo or independent Faction Ledger / RainMeter Travel Assistant subtrees. Re-read current main and open PRs before changes.
 
@@ -220,3 +220,8 @@ See [changed-state contract](training-changed-state-20261217.md). Explicit gym-o
 ### Replay-safe changed booster capacity and timing — 17 December 2026
 
 See [changed booster contract](training-changed-booster-20261217.md). Explicit single-owned-booster review derives current capacity and duration from normalized item/perk evidence; historical session timing and previous reviews remain immutable, saved cooldown floors and base-unit eligibility remain conservative. Manual and delayed resource confirmation use the selected review's timing. 5714 adapted assertions across three fixtures; four changed JS/CJS files parsed. Gym identity/cost and explicit deadline release still pending; no production activation. Release HOLD.
+
+
+### Replay-safe changed gym identity and Energy cost — 17 December 2026
+
+See [changed gym contract](training-changed-gym-20261217.md). Explicit fresh gym-only reconciliation binds original and observed name/cost to normalized gym policy; exact Energy divisibility/funding uses the reviewed cost, original gym and confirmed prefix remain immutable. Each later index needs fresh review; changed gym during preview/write blocks. 6269 adapted assertions across three fixtures; three JS/CJS files parsed. Explicit deadline release authority next; native/authenticated acceptance remains pending. Release HOLD.

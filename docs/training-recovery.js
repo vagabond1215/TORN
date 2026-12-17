@@ -187,7 +187,9 @@ const tornTrainingRecovery=(()=>{
        !observation(e.sample,id,s.statKey,now)||high(e.sample)>at||at-low(e.sample)>120000)
       throw Error("Fresh scheduler observation required");
     const p=e.policy;
-    if(!shape(p,["playerId","source","sources","homeReady","racingIdle","war","reservations"])||
+    if(!shape(p,["playerId","source","sources","homeReady","racingIdle","war","reservations","gym"],["playerId","source","sources","homeReady","racingIdle","war","reservations"])||
+       own(p,"gym")!==(e.reconciliation?.kind==="gym-identity")||
+       own(p,"gym")&&(!shape(p.gym,["name","energy"])||!str(p.gym.name,120)||p.gym.name.trim()!==p.gym.name||!int(p.gym.energy,1,1000))||
        p.playerId!==id||p.source!=="API"||p.homeReady!==true||p.racingIdle!==true||
        !shape(p.sources,schedulerSources)||schedulerSources.some(k=>!int(p.sources[k],1,at)||at-p.sources[k]>120000)||
        !Array.isArray(p.reservations)||p.reservations.length>100)
@@ -471,7 +473,17 @@ const tornTrainingRecovery=(()=>{
     const retainedRefill=s.refillDay===day,externalRefill=v.refillUsed&&!retainedRefill;
     if(!v.refillUsed&&(retainedRefill||observedRefillConflict(s,at)))
       throw Error("Refill observation contradicts retained same-day evidence");
-    if(e.reconciliation?.kind==="booster-state"){
+    let gymCost=s.gym.energy;
+    if(e.reconciliation?.kind==="gym-identity"){
+      const q=e.reconciliation,g=e.policy.gym;
+      if(!shape(q,["kind","retainedGym","observedGym"])||
+        !shape(q.retainedGym,["name","energy"])||!same(q.retainedGym,{name:s.gym.name,energy:s.gym.energy})||
+        !shape(q.observedGym,["name","energy"])||!same(q.observedGym,g)||same(q.retainedGym,q.observedGym)||
+        v.cap!==s.maxEnergy||v.refillUsed!==retainedRefill||
+        own(e,"resources")||own(e,"savedBounds")||own(e,"advisory")||remaining.some(a=>a.type!=="train"))
+        throw Error("Exact changed gym identity and cost review required");
+      gymCost=g.energy;
+    }else if(e.reconciliation?.kind==="booster-state"){
       if(v.cap!==s.maxEnergy||v.refillUsed!==retainedRefill||!own(e,"resources")||!boosterKind(first.type)||
         remaining.slice(1).some(a=>a.type!=="train"))throw Error("Changed booster review requires compatible Energy and refill state");
       reviewedBoosterTiming(s,first.type,e);
@@ -494,7 +506,7 @@ const tornTrainingRecovery=(()=>{
       if(deadline!==null&&notBefore+(first.end-first.at)*1000>=deadline)throw Error("Consumable crosses scheduler deadline");
     }else if(own(e,"savedBounds"))throw Error("Unexpected resource bounds");
     for(const a of tail){
-      if(a.before.energy!==energy||a.before.stat!==stat||!Number.isInteger(a.energy/s.gym.energy)||a.energy>energy)
+      if(a.before.energy!==energy||a.before.stat!==stat||!Number.isInteger(a.energy/gymCost)||a.energy>energy)
         throw Error("Remaining gym Energy is not funded by current observation");
       energy=a.after.energy;stat=a.after.stat;
       if(deadline!==null&&notBefore+(a.end-first.at)*1000>=deadline)throw Error("Remaining plan crosses scheduler deadline");

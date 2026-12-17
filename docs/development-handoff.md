@@ -1144,3 +1144,8 @@ See [changed-state contract](training-changed-state-20261217.md). Explicit gym-o
 ### Replay-safe changed booster capacity and timing — 17 December 2026
 
 See [changed booster contract](training-changed-booster-20261217.md). Explicit single-owned-booster review derives current capacity and duration from normalized item/perk evidence; historical session timing and previous reviews remain immutable, saved cooldown floors and base-unit eligibility remain conservative. Manual and delayed resource confirmation use the selected review's timing. 5714 adapted assertions across three fixtures; four changed JS/CJS files parsed. Gym identity/cost and explicit deadline release still pending; no production activation. Release HOLD.
+
+
+### Replay-safe changed gym identity and Energy cost — 17 December 2026
+
+See [changed gym contract](training-changed-gym-20261217.md). Explicit fresh gym-only reconciliation binds original and observed name/cost to normalized gym policy; exact Energy divisibility/funding uses the reviewed cost, original gym and confirmed prefix remain immutable. Each later index needs fresh review; changed gym during preview/write blocks. 6269 adapted assertions across three fixtures; three JS/CJS files parsed. Explicit deadline release authority next; native/authenticated acceptance remains pending. Release HOLD.

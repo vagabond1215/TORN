@@ -69,7 +69,8 @@ const tornTrainingEvidence=(()=>{
         education=data("education"),icons=data("icons");
       if(!exact(profile,["status"])||!["okay","ok"].includes(profile.status)||!exact(travel,["home"])||travel.home!==true||
         !exact(races,["idle"])||races.idle!==true||!exact(wars,["ranked"])||
-        !exact(gym,["name","energy"])||gym.name!==s.gym.name||gym.energy!==s.gym.energy||
+        !exact(gym,["name","energy"])||!text(gym.name,120)||gym.name.trim()!==gym.name||!integer(gym.energy,1)||gym.energy>1000||
+        intent.reconcile!=="gym"&&(gym.name!==s.gym.name||gym.energy!==s.gym.energy)||
         !exact(education,["drugAllowed"])||typeof education.drugAllowed!=="boolean"||
         !exact(icons,["drugAllowed","penalty"])||typeof icons.drugAllowed!=="boolean"||
         !(icons.penalty===null||typeof icons.penalty==="number"&&Number.isFinite(icons.penalty)&&icons.penalty>=0&&icons.penalty<=100)||
@@ -127,7 +128,11 @@ const tornTrainingEvidence=(()=>{
       // owned item's normalized evidence; caller cannot supply timing.
       let reconciliation;
       if(Object.hasOwn(intent,"reconcile")){
-        if(intent.reconcile==="booster"&&boost(k)&&!Object.hasOwn(intent,"advisory")){
+        if(intent.reconcile==="gym"&&k==="train"&&!Object.hasOwn(intent,"advisory")){
+          reconciliation={kind:"gym-identity",retainedGym:{name:s.gym.name,energy:s.gym.energy},
+            observedGym:{name:gym.name,energy:gym.energy}};
+          policy.gym={...reconciliation.observedGym};
+        }else if(intent.reconcile==="booster"&&boost(k)&&!Object.hasOwn(intent,"advisory")){
           reconciliation={kind:"booster-state",retainedCap:s.timing.boosterCap,
             retainedUnit:k==="candy"?s.timing.candyCD:s.timing.dvdCD,
             observedCap:resources.boosterCap,observedUnit:resources.unitSeconds};

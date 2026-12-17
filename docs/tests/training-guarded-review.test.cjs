@@ -203,6 +203,71 @@ async function run(options={}){
  e.savedBounds.boosterUntil=notBefore+86400*1000;
  assert.throws(()=>recovery.schedulerPlan(e,lowerTiming,reviewAt,id,clock,[boosted],notBefore,null,null),/capacity conflict/);
  e.savedBounds.boosterUntil=0;assert.equal(recovery.schedulerPlan(e,lowerTiming,reviewAt,id,clock,[boosted],notBefore,null,null),true);
+ // Changed gym uses actual funded Energy, not the historical gym
+ // divisor or a rewritten original session.
+ reset();const gymDB=db(initial.record),gc=await g.open({indexedDB:gymDB.indexedDB});
+ const gh=gc.guardedTrainingReviews({readContext:()=>c,lease,now:()=>clock},options);
+ const step15={...gym,energy:15,after:{...gym.after,energy:105}};
+ const step25={...gym,energy:25,after:{...gym.after,energy:95}};
+ const gymIntent={...gi,reconcile:"gym",remaining:[step15]};
+ const gp=(i=gymIntent)=>gh.preview(id,c,i);
+ await assert.rejects(()=>gp( {...gi,reconcile:"gym"}),/changed gym identity/);
+ sources.gym.data={name:"New Gym",energy:15};
+ await assert.rejects(()=>gp(gi),/gym/);
+ await assert.rejects(()=>gp({...intent,reconcile:"gym"}),/gym-only/);
+ await assert.rejects(()=>gp({...gymIntent,advisory:[]}),/gym-only/);
+ await assert.rejects(()=>gp({...gymIntent,remaining:[gym]}),/funded/);
+ await assert.rejects(()=>gp({...gymIntent,remaining:[{...step15,energy:135,after:{...step15.after,energy:-15}}]}),/scheduler deadline or resource-backed plan/);
+ sources.bars.data.cap=100;await assert.rejects(gp,/changed gym identity/);sources.bars.data.cap=150;
+ sources.refill.data.used=true;await assert.rejects(gp,/changed gym identity/);sources.refill.data.used=false;
+ sources.gym.data.energy=0;await assert.rejects(gp,/gym/);
+ sources.gym.data.energy=1001;await assert.rejects(gp,/gym/);
+ sources.gym.data={name:"New Gym",energy:15};
+ const first=await gp(),staleGym=await gp();sources.gym.data.name="Other Gym";
+ await assert.rejects(()=>gh.commit(staleGym,true),/changed/);sources.gym.data.name="New Gym";
+ assert.deepEqual(first.decision.reconciliation,{kind:"gym-identity",retainedGym:{name:"Gym",energy:10},observedGym:{name:"New Gym",energy:15}});
+ assert.deepEqual(first.decision.policy.gym,{name:"New Gym",energy:15});
+ // Retain a gym-only tail; a later index must have a fresh review.
+ const tail={...gym,at:10,end:10,energy:30,before:step15.after,after:{...step15.after,energy:75,stat:1020}};
+ const withTail=await gp({...gymIntent,remaining:[step15,tail]});
+ assert.deepEqual(await gh.commit(withTail,true),{status:"committed",generation:3,started,index:0,current:true});
+ const plannedGym=readSession(gymDB.current),gymReview=copy(plannedGym.planChanges[0]);
+ assert.deepEqual(plannedGym.gym,session.gym);assert.equal(plannedGym.index,0);assert.equal(plannedGym.confirmedSpend,0);
+ assert.equal(recovery.validSession(plannedGym,clock,id),true);
+ for(const mutate of [
+  x=>x.planChanges[0].scheduler.reconciliation.retainedGym.energy=15,
+  x=>x.planChanges[0].scheduler.reconciliation.observedGym.energy=25,
+  x=>x.planChanges[0].scheduler.policy.gym.name="Forged",
+  x=>delete x.planChanges[0].scheduler.policy.gym,
+  x=>{x.planChanges[0].scheduler.policy.gym.energy=20;x.planChanges[0].scheduler.reconciliation.observedGym.energy=20;}
+ ]){const bad=copy(plannedGym);mutate(bad);assert.equal(recovery.validSession(bad,clock,id),false);}
+ clock=now+1000;
+ const gymConfirm={playerId:id,record:gymDB.current,journalPending:false,decision:{kind:"confirm",started,index:0,action:step15,at:clock,estimatedCost:0}};
+ assert.deepEqual(await gc.confirmTrainingAction(id,gymConfirm,true,()=>gymConfirm,()=>true,options),{status:"committed",generation:4,started,index:1,current:true});
+ const once=readSession(gymDB.current);assert.deepEqual(once.gym,session.gym);assert.equal(once.completed[0],clock);
+ assert.equal(once.confirmedSpend,0);assert.deepEqual(once.actions[0],step15);
+ const noReview={playerId:id,record:gymDB.current,journalPending:false,decision:{kind:"confirm",started,index:1,action:tail,at:clock+10000,estimatedCost:0}};
+ clock+=10000;await assert.rejects(()=>gc.confirmTrainingAction(id,noReview,true,()=>noReview,()=>true,options),/Fresh scheduler review/);
+ // Same-name changed cost after the first confirmation. Reconstruct
+ // the second row from the actual new Energy/stat, not old projection.
+ c={...c,record:gymDB.current};for(const v of Object.values(sources))v.at=clock-1000;
+ sources.gym.data={name:"Gym",energy:25};
+ sources.bars.data.energy=105;sources.battleStats.data.stat=1010;
+ const second={...step25,at:10,end:10,before:step15.after,after:{...step15.after,energy:80,stat:1025}};
+ const i2={...gymIntent,index:1,remaining:[second]};
+ const p2=await gp(i2);assert.deepEqual(p2.decision.policy.gym,{name:"Gym",energy:25});
+ const rollback=await gp(i2);gymDB.afterPut(()=>{sources.gym.data.energy=50;});
+ await assert.rejects(()=>gh.commit(rollback,true),/changed/);gymDB.afterPut(null);sources.gym.data.energy=25;
+ assert.deepEqual(await gh.commit(p2,true),{status:"committed",generation:5,started,index:1,current:true});
+ const nextGym=readSession(gymDB.current);assert.deepEqual(nextGym.gym,session.gym);
+ assert.deepEqual(nextGym.planChanges[0],gymReview);assert.deepEqual(nextGym.actions[0],step15);
+ assert.deepEqual(nextGym.manualConfirmations,once.manualConfirmations);assert.equal(nextGym.completed[0],once.completed[0]);
+ assert.equal(recovery.validSession(nextGym,clock,id),true);
+ clock+=1000;const finalConfirm={playerId:id,record:gymDB.current,journalPending:false,decision:{kind:"confirm",started,index:1,action:second,at:clock,estimatedCost:null}};
+ assert.deepEqual(await gc.confirmTrainingAction(id,finalConfirm,true,()=>finalConfirm,()=>true,options),{status:"committed",generation:6,started,index:2,current:true});
+ const done=readSession(gymDB.current);assert.equal(done.index,2);assert.equal(done.confirmedSpend,0);assert.deepEqual(done.gym,session.gym);
+ assert.deepEqual(done.actions,[step15,second]);assert.equal(recovery.validSession(done,clock,id),true);
+ await g.verifyTrainingRecord(gymDB.current,id,options);gc.close();
  console.log("PASS composed guarded training review, scoped sources, single-use approval, exact CAS, rollback and changed-state reconciliation.");
  }finally{Date.now=realNow;}
 }
