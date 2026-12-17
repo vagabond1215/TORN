@@ -14,7 +14,9 @@ const tornTrainingActivityCoverage=(()=>{
     function capture(id){
       if(lease.playerId!==id||lease.isCurrent()!==true)throw Error("Verified account epoch changed");
       const c=readContext();
-      if(!exact(c,["playerId","record","journalPending"])||c.playerId!==id||c.journalPending!==false)
+      if(!exact(c,["playerId","record","journalPending",...(Object.hasOwn(c??{},"eventWorkspaceRaw")?["eventWorkspaceRaw"]:[])])||
+        c.playerId!==id||c.journalPending!==false||Object.hasOwn(c,"eventWorkspaceRaw")&&
+        !(c.eventWorkspaceRaw===null||typeof c.eventWorkspaceRaw==="string"&&c.eventWorkspaceRaw.length<=250000))
         throw Error("Foreign account or recovery hold");
       const out=copy(c);
       if(lease.isCurrent()!==true)throw Error("Verified account epoch changed");
@@ -98,10 +100,34 @@ const tornTrainingActivityCoverage=(()=>{
           throw Error("Incomplete own OC assignment");
         d.claims=copy(v.data.claims);
       });
-      // Durable calendar/targets do not prove other external commitments.
-      result.crime.reason="Crime resource commitment scope not established";
-      result.events.reason="Seasonal event workspace authority not established";
-      result.general.reason="Other activity commitment scope not established";
+      // The remaining domains are manual reviewed commitments, not API
+      // observations. Never mark absence or advisory event forecasts complete.
+      const reviewRow=record.bundle.records.find(x=>x.section==="activity-commitment-review");
+      let manual=null,manualReason="Explicit manual commitment review required";
+      if(reviewRow&&!record.bundle.markers.includes("activity-commitment-review")&&Object.hasOwn(c,"eventWorkspaceRaw")){
+        try{
+          const v=JSON.parse(reviewRow.value);
+          if(v.reviewedAt>at||v.expiresAt<=at)throw Error("Manual commitment review expired or future-dated");
+          const basis=await tornAccountTransactionStore.activityReviewBasis(record.bundle,c.eventWorkspaceRaw,verifyOptions);
+          if(!same(basis,v.basis))throw Error("Reviewed commitment basis changed");
+          if(!same(capture(id),c))throw Error("Activity review context changed");
+          expiresAt=Math.min(expiresAt,v.expiresAt-1);
+          manual=v;
+        }catch(e){manualReason=String(e.message??e);}
+      }
+      for(const k of ["crime","events","general"]){
+        if(!manual){result[k].reason=manualReason;continue;}
+        complete(k,d=>{
+          const claims=manual.domains[k].claims;
+          if(claims.some(x=>x.itemId!==null)){
+            const v=source("itemCatalog");d.at=Math.min(d.at,v.at);
+            if(!Array.isArray(v.data.rows)||claims.some(x=>x.itemId!==null&&v.data.rows.filter(y=>y.id===x.itemId).length!==1))
+              throw Error("Unknown reviewed commitment item identity");
+          }
+          d.claims=claims.map(x=>({id:"manual:"+x.id,itemId:x.itemId,quantity:x.quantity}));
+          d.reason="Explicit manual review (not API observation)";
+        });
+      }
       const assertCurrent=()=>{
         const time=now();
         if(!int(time,at,expiresAt)||!same(capture(id),c))throw Error("Activity review context changed or expired");
@@ -120,7 +146,10 @@ const tornTrainingActivityCoverage=(()=>{
     async function prepare(id,reviewed){
       const candidate=await inspect(id,reviewed);
       if(Object.values(candidate.report.domains).some(d=>!d.complete))throw Error("Incomplete activity domain coverage; review required");
-      return candidate;
+      // Adapter-compatible shape; diagnostics retain manual provenance.
+      const {playerId,generation,started,index,domains}=candidate.report;
+      const coverage=freeze({playerId,generation,started,index,domains:Object.fromEntries(Object.entries(domains).map(([k,d])=>[k,{complete:true,at:d.at,claims:copy(d.claims),intervals:copy(d.intervals)}]))});
+      return Object.freeze({...candidate,coverage});
     }
     return Object.freeze({inspect,prepare});
   }

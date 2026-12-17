@@ -63,6 +63,24 @@ const tornAccountStorage=(()=>{
     new Set(v.map(x=>JSON.stringify([x.id,x.purpose]))).size===v.length&&
     [...new Set(v.map(x=>x.id))].every(id=>Number.isSafeInteger(v.filter(x=>x.id===id).reduce((n,x)=>n+x.target,0)));
   const reserveRecord=v=>shape(v,["version","targets"])&&Object.keys(v).length===2&&v.version===1&&reserveTargets(v.targets);
+  const reviewDomains=["crime","events","general"];
+  const reviewClaim=x=>shape(x,["id","itemId","quantity"])&&Object.keys(x).length===3&&str(x.id,96)&&/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(x.id)&&
+    (x.itemId===null||int(x.itemId,1))&&int(x.quantity,1);
+  const commitmentReview=v=>{
+    if(!shape(v,["version","reviewedAt","expiresAt","basis","domains"])||Object.keys(v).length!==5||v.version!==1||
+      !observedDate(v.reviewedAt)||!int(v.expiresAt,v.reviewedAt+1,v.reviewedAt+86400000)||
+      !shape(v.basis,["revisions","eventDigest"])||Object.keys(v.basis).length!==2||
+      !(v.basis.eventDigest===null||typeof v.basis.eventDigest==="string"&&/^[0-9a-f]{64}$/.test(v.basis.eventDigest))||
+      !list(v.basis.revisions,x=>shape(x,["section","revision"])&&Object.keys(x).length===2&&safeKey(x.section)&&
+        typeof x.revision==="string"&&/^[0-9a-f]{32}$/.test(x.revision),1500)||
+      new Set(v.basis.revisions.map(x=>x.section)).size!==v.basis.revisions.length||
+      !shape(v.domains,reviewDomains)||Object.keys(v.domains).length!==3||
+      !reviewDomains.every(k=>shape(v.domains[k],["attested","claims"])&&Object.keys(v.domains[k]).length===2&&
+        v.domains[k].attested===true&&list(v.domains[k].claims,reviewClaim,100)))return false;
+    const claims=reviewDomains.flatMap(k=>v.domains[k].claims);
+    return new Set(claims.map(x=>x.id)).size===claims.length&&
+      [...new Set(claims.map(x=>x.itemId))].every(id=>Number.isSafeInteger(claims.filter(x=>x.itemId===id).reduce((n,x)=>n+x.quantity,0)));
+  };
   const obs=v=>obj(v)&&Object.keys(v).length<=100&&Object.entries(v).every(([k,x])=>/^(Search for Cash|Shoplifting)\|[a-z]+\|(meter|phase|grounds|camera|checkpoint|guard)$/.test(k)&&shape(x,["value","at"])&&int(x.at,0,8640000000000000)&&(int(x.value,0,100)||one(x.value,["off","on","rush","inactive","active","enabled","disabled"])));
   const profile=(id,s)=>prefix+"v1:profile:"+id+":"+s;
   const definitions=[
@@ -79,6 +97,7 @@ const tornAccountStorage=(()=>{
     ["training-cycle-history",id=>prefix+"activity-training-history:"+id,json(v=>tornTrainingRecovery.validHistory(v))],
     ["restock",id=>prefix+"restock-settings:"+id,json(restock)],
     ["inventory-reserve-targets",id=>prefix+"inventory-reserve-targets:v1:"+id,json(reserveRecord)],
+    ["activity-commitment-review",id=>prefix+"activity-commitment-review:v1:"+id,json(commitmentReview)],
     ["oc-bands",id=>prefix+"oc-bands:"+id,json(v=>list(v,x=>int(x,1,10),10))],
     ["war-settings",id=>prefix+"energy-war:"+id,json(v=>shape(v,["mode","adjustment","lead","version"])&&one(v.mode,["off","scheduled","faction"])&&int(v.adjustment,-120,120)&&int(v.lead,0,120)&&opt(v.version,x=>int(x,1,2)))],
     ["recommendations",id=>prefix+"rec-types:"+id,setList(types)],

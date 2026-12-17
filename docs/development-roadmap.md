@@ -596,3 +596,8 @@ See [inventory reserve authority](account-inventory-reserves-20261217.md). New p
 ### Derived activity domain coverage, narrow slice — 17 December 2026
 
 See [activity coverage contract](training-activity-coverage-20261217.md). Scoped faction/chain and individual OC receipts, verified-record-derived future training claims and manual interval links, travel/race/rehab checks and unresolved crime/event/general coverage. 156 adapted assertions across two fixtures; four files parsed. Incomplete reports cannot authorize reservations. Native and authenticated acceptance pending; release HOLD.
+
+
+### Protected manual activity commitment authority — 17 December 2026
+
+See [activity commitment review](account-activity-commitments-20261217.md). Explicit expiring crime/event/general attestations and exact resource claims, non-session revision and seasonal workspace digest binding, protected reviewed CAS; full nine-domain coverage can compose with dormant reservation producer when all evidence is present. 145 adapted assertions across three fixtures; six files parsed. Manual commitments are not API evidence; actual authenticated host/response acceptance, production and older-client isolation remain HOLD.

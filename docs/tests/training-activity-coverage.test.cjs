@@ -1,7 +1,7 @@
 "use strict";
 const assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path");
 const read=n=>fs.readFileSync(path.join(__dirname,"..",n+".js"),"utf8");
-const {r,l,g,p}=new Function(["training-recovery","account-storage","account-revisions","account-calendar-lineage","account-transaction-store","training-activity-coverage"].map(read).join("\n")+"\nreturn {r:tornAccountRevisions,l:tornCalendarLineage,g:tornAccountTransactionStore,p:tornTrainingActivityCoverage};")();
+const {r,l,g,p,reserves}=new Function(["training-recovery","account-storage","account-revisions","account-calendar-lineage","account-transaction-store","training-activity-coverage","inventory-planner","training-reservation-producer"].map(read).join("\n")+"\nreturn {r:tornAccountRevisions,l:tornCalendarLineage,g:tornAccountTransactionStore,p:tornTrainingActivityCoverage,reserves:tornTrainingReservations};")();
 const id="123",now=Date.now(),started=now-60000,stamp=now-1000,copy=x=>JSON.parse(JSON.stringify(x));
 const before={energy:120,happy:4200,drug:0,booster:0,stat:1005};
 const candy={type:"candy",at:0,end:0,quantity:1,energy:null,before,after:{...before,happy:4225,booster:1800},reason:null};
@@ -12,9 +12,13 @@ const session={version:1,label:"Happy jump",source:"optimal-budget",stat:"Streng
  notBefore:started,completed:{},manualConfirmations:{},timing:{xanaxCD:25200,ecstasyCD:12900,boosterCap:86400,candyCD:1800,dvdCD:21600},gym:{name:"Gym",energy:10},maxEnergy:150};
 const event={id:"trip",kind:"travel",title:"Future trip",start:now+3600000,end:now+7200000,blocking:true,source:"manual"};
 const src=data=>({playerId:id,at:stamp,origin:"API",cached:false,error:false,failure:false,coverage:"complete",data});
-async function fixture(options,{s=session,events=[event],targets=true,markers=[]}={}){
+async function fixture(options,{s=session,events=[event],targets=true,markers=[],review=null}={}){
  const records=[{section:"training-session-review",value:JSON.stringify(s)},{section:"calendar-events",value:JSON.stringify(events)},{section:"activity-spend",value:"[]"},...(targets?[{section:"inventory-reserve-targets",value:'{"version":1,"targets":[]}'}]:[])].sort((a,b)=>a.section.localeCompare(b.section));
- const omitted=[],manifest=await r.observe(r.empty(id),{records,omitted,deleted:markers},id,options),lineage=await l.initialize({records,omitted,manifest},id,options);
+ const omitted=[];let manifest=await r.observe(r.empty(id),{records,omitted,deleted:markers},id,options);
+ if(review){const basis=await g.activityReviewBasis({manifestRaw:JSON.stringify(manifest)},review.raw,options);
+ records.push({section:"activity-commitment-review",value:JSON.stringify({version:1,reviewedAt:review.at??now-1000,expiresAt:review.expiresAt??now+3600000,basis,domains:review.domains})});
+ records.sort((a,b)=>a.section.localeCompare(b.section));manifest=await r.observe(manifest,{records,omitted,deleted:markers},id,options);}
+ const lineage=await l.initialize({records,omitted,manifest},id,options);
  return {playerId:id,record:{version:1,playerId:id,generation:2,bundle:{records,omitted,markers,manifestRaw:JSON.stringify(manifest),lineageRaw:JSON.stringify(lineage)},trainingState:{kind:"active",stageRaw:null}},journalPending:false};
 }
 async function run(options={}){
@@ -55,6 +59,30 @@ async function run(options={}){
  reset();c.record.bundle.records.find(x=>x.section==="inventory-reserve-targets").value='{"version":1,"targets":[{"id":206,"purpose":"War","target":4}]}';await assert.rejects(inspect,/digest/);
  reset();sources.oc.at=now-119999;assert.equal((await inspect()).expiresAt,now+1);
  reset();sources.oc.data.claims.push(copy(sources.oc.data.claims[0]));assert.equal((await inspect()).report.domains.oc.complete,false);
+ reset();
+ const manual={raw:JSON.stringify({eventPlans:{halloween:{targets:{xanax:100}}}}),domains:{crime:{attested:true,claims:[]},events:{attested:true,claims:[{id:"event-x",itemId:206,quantity:4}]},general:{attested:true,claims:[{id:"points",itemId:null,quantity:30}]}}};
+ const reviewed=await fixture(options,{review:manual});c={...reviewed,eventWorkspaceRaw:manual.raw};
+ const candidate=await host.prepare(id,c);assert.equal(Object.values(candidate.report.domains).every(x=>x.complete),true);
+ assert.deepEqual(candidate.coverage.domains.events.claims,[{id:"manual:event-x",itemId:206,quantity:4}]);
+ assert.equal(candidate.coverage.domains.general.claims[0].quantity,30);assert.equal(candidate.report.domains.events.reason,"Explicit manual review (not API observation)");
+ assert.equal(Object.hasOwn(candidate.coverage.domains.events,"reason"),false);
+ sources.factionWars=src({ranked:null});
+ const reservationContext={playerId:id,record:c.record,journalPending:false,sources,workspace:null,coverage:candidate.coverage};
+ const reservation=reserves.create({read:()=>reservationContext,guard:candidate.assertCurrent,now:()=>clock}).prepare(id,reservationContext);
+ assert.equal(reservation.context.reservations.points,30);
+ assert.deepEqual(reservation.context.reservations.items,[{id:206,purpose:"Events",quantity:4},{id:206,purpose:"Organized Crime",quantity:2},{id:206,purpose:"Training",quantity:1}]);
+ assert.equal(reservation.assertCurrent(),true);
+ c.eventWorkspaceRaw=manual.raw+" ";assert.throws(()=>candidate.assertCurrent(),/changed/);
+ await assert.rejects(()=>host.prepare(id,c),/Incomplete/);
+ c={...copy(reviewed)};await assert.rejects(()=>host.prepare(id,c),/Incomplete/);
+ c={...copy(reviewed),eventWorkspaceRaw:manual.raw};sources.itemCatalog.data.rows=[];await assert.rejects(()=>host.prepare(id,c),/Incomplete/);
+ reset();c={...await fixture(options,{review:{...manual,at:now-3600001,expiresAt:now-1}}),eventWorkspaceRaw:manual.raw};
+ assert.equal((await inspect()).report.domains.events.complete,false);
+ reset();c={...await fixture(options,{review:manual}),eventWorkspaceRaw:manual.raw};
+ const records=c.record.bundle.records.map(row=>row.section==="inventory-reserve-targets"?{...row,value:'{"version":1,"targets":[{"id":206,"purpose":"War","target":4}]}'}:row);
+ const manifest=await r.observe(JSON.parse(c.record.bundle.manifestRaw),{records,omitted:[],deleted:[]},id,options);
+ c.record.bundle={...c.record.bundle,records,manifestRaw:JSON.stringify(manifest)};
+ assert.equal((await inspect()).report.domains.events.complete,false);
  console.log("PASS derived activity coverage: exact verified record, live receipt scope, future commitments and explicit unresolved domains.");
 }
 module.exports=run;

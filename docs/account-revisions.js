@@ -156,5 +156,5 @@ const tornAccountRevisions=(()=>{
     }
     return {request,flush};
   }
-  return {empty,key,read,validate,verify,observe,compare,planMerge,applyMerge,capture,restore,createCaptureQueue};
+  return {empty,key,read,validate,verify,observe,compare,planMerge,applyMerge,capture,restore,createCaptureQueue,hash};
 })();

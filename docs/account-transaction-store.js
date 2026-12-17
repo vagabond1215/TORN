@@ -146,6 +146,63 @@ const tornAccountTransactionStore=(()=>{
     assertCurrent();
     return {before,after:record(id,before.generation+1,bundle),assertCurrent};
   }
+  // Bind manual commitment review to all non-session revision identities
+  // and exact seasonal workspace bytes, not a permissive UI normalization.
+  async function activityReviewBasis(bundle,eventWorkspaceRaw,options={}){
+    if(eventWorkspaceRaw!==null){
+      if(!safeSize(eventWorkspaceRaw,250000))throw Error("Seasonal workspace observation required");
+      const parsed=JSON.parse(eventWorkspaceRaw);
+      if(!parsed||typeof parsed!=="object"||Array.isArray(parsed))throw Error("Invalid seasonal workspace");
+    }
+    const revisions=JSON.parse(bundle.manifestRaw).entries.filter(e=>!["activity-commitment-review","training-session-review"].includes(e.section))
+      .map(e=>({section:e.section,revision:e.revision})).sort((a,b)=>a.section.localeCompare(b.section));
+    const eventDigest=eventWorkspaceRaw===null?null:await (options.digest??tornAccountRevisions.hash)(eventWorkspaceRaw);
+    if(eventDigest!==null&&(typeof eventDigest!=="string"||!/^[0-9a-f]{64}$/.test(eventDigest)))throw Error("Invalid seasonal workspace digest");
+    return {revisions,eventDigest};
+  }
+  async function prepareActivityCommitments(playerId,reviewed,change,approved,readContext,guard,options={}){
+    const id=owner(playerId),section="activity-commitment-review",now=options.now??Date.now;
+    if(approved!==true||typeof readContext!=="function"||typeof now!=="function")throw Error("Explicit activity commitment review required");
+    const review=clone(reviewed),d=clone(change),at=now();
+    if(!Number.isSafeInteger(at)||at<=0||!exact(d,["domains","expiresAt"])||!Number.isSafeInteger(d.expiresAt)||
+      d.expiresAt<=at||d.expiresAt>at+86400000)throw Error("Bounded explicit activity review required");
+    const capture=()=>{
+      check(guard);const c=readContext();
+      if(!exact(c,["playerId","record","journalPending","eventWorkspaceRaw"])||c.playerId!==id||c.journalPending!==false||
+        !(c.eventWorkspaceRaw===null||safeSize(c.eventWorkspaceRaw,250000)))throw Error("Foreign account or recovery hold");
+      const result=clone(c);check(guard);return result;
+    };
+    const assertCurrent=()=>{
+      const time=now();
+      if(!Number.isSafeInteger(time)||time<at||time>=d.expiresAt||!same(capture(),review))
+        throw Error("Activity commitment review changed or expired");
+      return true;
+    };
+    assertCurrent();
+    const before=review.record;checked(before,id);
+    if(!before)throw Error("Existing authoritative account required");
+    const b=before.bundle,prior=await verify(b,id,options);
+    if(b.markers.includes(section)||prior.entries.some(x=>x.section===section&&x.digest===null))
+      throw Error("Deleted activity review requires separate recovery");
+    if(b.markers.includes("inventory-reserve-targets")||!b.records.some(x=>x.section==="inventory-reserve-targets"))
+      throw Error("Protected inventory reserve authority required");
+    // Manual attestations must be explicit, including an empty domain.
+    // Claims are not derived from event projections or prices.
+    const basis=await activityReviewBasis(b,review.eventWorkspaceRaw,options);
+    const v={version:1,reviewedAt:at,expiresAt:d.expiresAt,basis,domains:d.domains};
+    tornAccountStorage.validRecords([{section,value:JSON.stringify(v)}],id);
+    v.domains=Object.fromEntries(["crime","events","general"].map(k=>[k,{attested:true,claims:v.domains[k].claims.slice().sort((a,b)=>a.id.localeCompare(b.id))}]));
+    const value=JSON.stringify(v),old=b.records.find(x=>x.section===section);
+    if(old?.value===value)throw Error("Activity commitments unchanged");
+    const records=b.records.filter(x=>x.section!==section).concat({section,value}).sort((a,b)=>a.section.localeCompare(b.section));
+    const manifest=await tornAccountRevisions.observe(prior,{records,omitted:[],deleted:b.markers},id,options);
+    for(const e of prior.entries)if(e.section!==section&&!same(e,manifest.entries.find(x=>x.section===e.section)))throw Error("Unrelated revision changed");
+    const bundle={records,omitted:[],markers:clone(b.markers),manifestRaw:JSON.stringify(manifest),lineageRaw:b.lineageRaw};
+    await verify(bundle,id,options);
+    if(before.generation===Number.MAX_SAFE_INTEGER)throw Error("Account generation exhausted");
+    assertCurrent();
+    return {before,after:record(id,before.generation+1,bundle),assertCurrent};
+  }
   function open({indexedDB=globalThis.indexedDB,name=DB_NAME}={}){
     if(!indexedDB)return Promise.reject(Error("IndexedDB unavailable"));
     return new Promise((resolve,reject)=>{
@@ -239,6 +296,15 @@ const tornAccountTransactionStore=(()=>{
     async function editInventoryReserves(playerId,reviewed,change,approved,readContext,guard,options={}){
       const id=owner(playerId);checkLive(guard);
       const candidate=await prepareInventoryReserves(id,reviewed,change,approved,readContext,guard,options);
+      return run(id,"readwrite",guard,(current,store,on,done)=>{
+        if(!current||!same(current,candidate.before)){done({status:"stale",generation:current?.generation??null});return;}
+        candidate.assertCurrent();
+        on(store.put(candidate.after),()=>{candidate.assertCurrent();done({status:"committed",generation:candidate.after.generation});});
+      });
+    }
+    async function reviewActivityCommitments(playerId,reviewed,change,approved,readContext,guard,options={}){
+      const id=owner(playerId);checkLive(guard);
+      const candidate=await prepareActivityCommitments(id,reviewed,change,approved,readContext,guard,options);
       return run(id,"readwrite",guard,(current,store,on,done)=>{
         if(!current||!same(current,candidate.before)){done({status:"stale",generation:current?.generation??null});return;}
         candidate.assertCurrent();
@@ -372,8 +438,8 @@ const tornAccountTransactionStore=(()=>{
     const retainUnresolvedTrainingResource=(id,review,approved,read,guard,options={})=>trainingMutation(id,review,approved,read,guard,options,"unresolvedResource");
     const appendManualSpend=(id,review,approved,read,guard)=>appendExpense(id,review,approved,read,guard,"activity-spend");
     const appendTrainingEstimate=(id,review,approved,read,guard)=>appendExpense(id,review,approved,read,guard,"training-spend-estimates");
-    return Object.freeze({read,initialize,inspectCopy,editPreference,editInventoryReserves,planRehab,completeRehab,mutateCalendar,mutateOperationalCalendar,
+    return Object.freeze({read,initialize,inspectCopy,editPreference,editInventoryReserves,reviewActivityCommitments,planRehab,completeRehab,mutateCalendar,mutateOperationalCalendar,
       appendManualSpend,appendTrainingEstimate,readTrainingRetirement,createTraining,confirmTrainingAction,armTrainingObservation,confirmObservedTrainingAction,replanTraining,recoverTrainingCheckpoint,resumeHeldTraining,reviewTrainingSchedule,resumeHeldTrainingSchedule,recoverTrainingResource,retainUnresolvedTrainingResource,retireTraining,retireUncertainTraining,abortPending,close});
   }
-  return Object.freeze({open,reviewLegacy,verify,verifyTrainingRecord,preparePreference,prepareInventoryReserves,DB_NAME,VERSION});
+  return Object.freeze({open,reviewLegacy,verify,verifyTrainingRecord,preparePreference,prepareInventoryReserves,prepareActivityCommitments,activityReviewBasis,DB_NAME,VERSION});
 })();
