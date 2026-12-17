@@ -606,3 +606,8 @@ See [activity commitment review](account-activity-commitments-20261217.md). Expl
 ### Dormant guarded scheduling composition — 17 December 2026
 
 See [guarded review contract](training-guarded-review-20261217.md). Exact durable authority, pinned scoped receipts, nine-domain coverage, reservation and evidence composition, single-use immutable approval and existing full-record schedule CAS. 2629 adapted assertions across two fixtures; three files parsed. Native/authenticated host acceptance, legacy isolation and changed-state policy remain HOLD.
+
+
+### Narrow changed-state reconciliation — 17 December 2026
+
+See [changed-state contract](training-changed-state-20261217.md). Explicit gym-only changed Energy capacity and externally observed daily refill use, immutable historical assumptions, same-day contradictory refill hold including archived evidence, conservative deadline shortening and preservation. 3343 adapted assertions across two fixtures; four changed JS/CJS files parsed. Changed booster capacity/effects, gym change and deadline extension still require separate authority. Release HOLD.

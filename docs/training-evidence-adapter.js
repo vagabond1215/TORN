@@ -123,18 +123,27 @@ const tornTrainingEvidence=(()=>{
           reserveXanax:k==="xanax"?reserved:null,boosterCap:boost(k)?perks.boosterCap:null,
           unitSeconds:k==="candy"?perks.candySeconds:k==="dvd"?perks.dvdSeconds:null};
       }else if(intent.itemId!==null)throw Error("Unexpected resource for gym review");
+      // This explicit path is deliberately gym-only. Retained maximum
+      // Energy and timing are historical fields, never silently rewritten.
+      let reconciliation;
+      if(Object.hasOwn(intent,"reconcile")){
+        if(intent.reconcile!==true||k!=="train"||Object.hasOwn(intent,"advisory"))
+          throw Error("Explicit changed gym-only state review required");
+        reconciliation={kind:"gym-state",retainedCap:s.maxEnergy,observedCap:b.cap,
+          refillUsedOutsideSession:refill.used&&s.refillDay!==Math.floor(tornTrainingRecovery.observationLow(sample)/86400000)};
+      }
       const e={sample,policy,calendarRaw:readValue(record,"calendar-events"),warSettingsRaw:readValue(record,"war-settings"),manualWarRaw:readValue(record,"manual-war"),
         ...(resources?{resources,savedBounds:{drugUntil:s.drugUntil??0,boosterUntil:s.boosterUntil??0}}:{}),
-        ...(Object.hasOwn(intent,"advisory")?{advisory:intent.advisory}:{})};
+        ...(Object.hasOwn(intent,"advisory")?{advisory:intent.advisory}:{}),...(reconciliation?{reconciliation}:{})};
       const limit=tornTrainingRecovery.schedulerLimit(e,s,at,id,at),prior=s.deadline??null;
       const deadline=prior===null?limit:limit===null?prior:Math.min(prior,limit);
       const notBefore=Math.max(s.notBefore,at+1,Math.ceil(s.started+intent.remaining[0].at*1000));
       tornTrainingRecovery.schedulerPlan(e,s,at,id,at,intent.remaining,notBefore,deadline,prior);
-      const {itemId,...decision}=intent;
-      return {decision:{...decision,kind:"schedule",at,sample,policy,...(resources?{resources}:{})},expiry:tornTrainingRecovery.schedulerExpiry(e)};
+      const {itemId,reconcile,...decision}=intent;
+      return {decision:{...decision,kind:"schedule",at,sample,policy,...(resources?{resources}:{}),...(reconciliation?{reconciliation}:{})},expiry:tornTrainingRecovery.schedulerExpiry(e)};
     }
     function prepare(id,reviewed,intent,approved){
-      if(!owner(id)||approved!==true||!exact(intent,["started","index","reason","attestedNoAdditionalActions","remaining","cycleSpend","itemId",...(Object.hasOwn(intent??{},"advisory")?["advisory"]:[])])||
+      if(!owner(id)||approved!==true||!exact(intent,["started","index","reason","attestedNoAdditionalActions","remaining","cycleSpend","itemId",...(Object.hasOwn(intent??{},"advisory")?["advisory"]:[]),...(Object.hasOwn(intent??{},"reconcile")?["reconcile"]:[])])||
         intent.attestedNoAdditionalActions!==true||!text(intent.reason,300)||!intent.reason.trim()||!Array.isArray(intent.remaining)||!intent.remaining.length)
         throw Error("Explicit exact training intent required");
       const at=now();

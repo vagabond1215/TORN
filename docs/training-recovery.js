@@ -175,8 +175,15 @@ const tornTrainingRecovery=(()=>{
     (Math.floor(low(e.sample)/86400000)+1)*86400000-1);
   const schedulerBound=s=>(s.planChanges??[]).some(c=>own(c,"scheduler"));
   const latestScheduler=s=>s.planChanges?.at(-1);
+  // A previously observed used refill is a same-day prohibition, not
+  // evidence that this training session executed or paid for a refill.
+  function observedRefillConflict(s,at){
+    const day=Math.floor(at/86400000);
+    return (s.planChanges??[]).some(c=>c.at<at&&c.scheduler?.sample?.sample?.refillUsed===true&&
+      Math.floor(low(c.scheduler.sample)/86400000)===day);
+  }
   function schedulerLimit(e,s,at,id,now){
-    if(!shape(e,["sample","policy","calendarRaw","warSettingsRaw","manualWarRaw","resources","savedBounds","advisory"],["sample","policy","calendarRaw","warSettingsRaw","manualWarRaw"])||
+    if(!shape(e,["sample","policy","calendarRaw","warSettingsRaw","manualWarRaw","resources","savedBounds","advisory","reconciliation"],["sample","policy","calendarRaw","warSettingsRaw","manualWarRaw"])||
        !observation(e.sample,id,s.statKey,now)||high(e.sample)>at||at-low(e.sample)>120000)
       throw Error("Fresh scheduler observation required");
     const p=e.policy;
@@ -445,9 +452,21 @@ const tornTrainingRecovery=(()=>{
       !date(notBefore)||at>=schedulerExpiry(e)||notBefore>schedulerExpiry(e)||deadline!==null&&notBefore>=deadline)
       throw Error("Reviewed scheduler deadline or resource-backed plan required");
     const v=e.sample.sample,first=remaining[0],day=Math.floor(low(e.sample)/86400000);
-    if(v.cap!==s.maxEnergy||v.energy!==first.before.energy||v.happy!==first.before.happy||
-       v.stat!==first.before.stat||v.drug!==first.before.drug||v.booster!==first.before.booster||
-       v.refillUsed!==(s.refillDay===day))throw Error("Remaining plan does not match fresh account state");
+    const retainedRefill=s.refillDay===day,externalRefill=v.refillUsed&&!retainedRefill;
+    if(!v.refillUsed&&(retainedRefill||observedRefillConflict(s,at)))
+      throw Error("Refill observation contradicts retained same-day evidence");
+    if(own(e,"reconciliation")){
+      const q=e.reconciliation;
+      if(!shape(q,["kind","retainedCap","observedCap","refillUsedOutsideSession"])||
+        q.kind!=="gym-state"||q.retainedCap!==s.maxEnergy||q.observedCap!==v.cap||
+        q.refillUsedOutsideSession!==externalRefill||v.cap===s.maxEnergy&&!externalRefill||
+        own(e,"resources")||own(e,"advisory")||remaining.some(a=>a.type!=="train"))
+        throw Error("Exact changed gym-only state review required");
+    }else if(v.cap!==s.maxEnergy||v.refillUsed!==retainedRefill)
+      throw Error("Remaining plan does not match fresh account state");
+    if(v.energy!==first.before.energy||v.happy!==first.before.happy||
+       v.stat!==first.before.stat||v.drug!==first.before.drug||v.booster!==first.before.booster)
+      throw Error("Remaining plan does not match fresh account state");
     let energy=v.energy,stat=v.stat,tail=remaining;
     if(own(e,"resources")){
       const projected=paidPlan(e,s,at,id,remaining,notBefore,deadline);
@@ -802,7 +821,8 @@ const tornTrainingRecovery=(()=>{
       const day=Math.floor(at/86400000);
       return Math.floor(row.started/86400000)<=day&&day<=Math.floor(row.ended/86400000);
     }
-    return unresolvedRefillConflict(JSON.parse(proof.sessionRaw),at);
+    const session=JSON.parse(proof.sessionRaw);
+    return unresolvedRefillConflict(session,at)||observedRefillConflict(session,at);
   }
   function retirementSession(proof,playerId,now=Date.now()){
     const id=String(playerId);
@@ -917,5 +937,5 @@ const tornTrainingRecovery=(()=>{
     if(!num(result.gain)||!num(result.used))throw Error("Invalid remaining projection");
     return {savedConfirmed:review.savedConfirmed,reviewedConfirmed:review.reviewedConfirmed,remaining:result.actions,generatedAt:result.generatedAt,gain:result.gain,used:result.used,complete:expected.length===0};
   }
-  return {validSession,validHistory,retirementSession,prepareReview,reviewKey,stageValue,parseStage,readStage,held,journalHeld,discardStage,evidenceReport,reviewPrefix,validatePreview,observation,observedMatch,observationLow:low,observationHigh:high,replanWatermark,unknownPeriods,checkpointMatch,reviewWatermark,heldOrigin,heldEvidence,heldBounds,schedulerLimit,schedulerPlan,schedulerBound,scheduledConfirmation,schedulerExpiry,heldChronology,scheduledPaidConfirmation,paidBounds,historicalResourceMatch,validUnresolvedResources,unresolvedRefillConflict,dispositionCategory,retirementProjection,archivedRefillConflict,archivedEstimateConflict};
+  return {validSession,validHistory,retirementSession,prepareReview,reviewKey,stageValue,parseStage,readStage,held,journalHeld,discardStage,evidenceReport,reviewPrefix,validatePreview,observation,observedMatch,observationLow:low,observationHigh:high,replanWatermark,unknownPeriods,checkpointMatch,reviewWatermark,heldOrigin,heldEvidence,heldBounds,schedulerLimit,schedulerPlan,schedulerBound,scheduledConfirmation,schedulerExpiry,heldChronology,scheduledPaidConfirmation,paidBounds,historicalResourceMatch,validUnresolvedResources,unresolvedRefillConflict,observedRefillConflict,dispositionCategory,retirementProjection,archivedRefillConflict,archivedEstimateConflict};
 })();

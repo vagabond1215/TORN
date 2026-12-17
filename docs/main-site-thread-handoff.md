@@ -1,6 +1,6 @@
 # Main website development — independent thread handoff
 
-> **Current checkpoint (17 December 2026):** [Main-site persistence continuation](main-site-persistence-continuation-20261217.md) is authoritative for the active persistence work order. Continue `codex/account-persistence-safety-1216` from its verified remote tip, not main or PR #61. Dormant guarded scheduling composition implemented; 2629 adapted assertions, native acceptance pending, release **HOLD**. Historical branch names, instructions and counts below apply only to their dated checkpoints. Do not merge, deploy or activate from this work order.
+> **Current checkpoint (17 December 2026):** [Main-site persistence continuation](main-site-persistence-continuation-20261217.md) is authoritative for the active persistence work order. Continue `codex/account-persistence-safety-1216` from its verified remote tip, not main or PR #61. Dormant narrow changed-state reconciliation implemented; 3343 adapted assertions, native acceptance pending, release **HOLD**. Historical branch names, instructions and counts below apply only to their dated checkpoints. Do not merge, deploy or activate from this work order.
 
 Historical opening (16DEC2026 TCT). The [adaptive continuation checkpoint](main-site-adaptive-continuation-20261216.md) is reference for its independent draft; earlier entries below are historical. Compact continuation record for the main website thread only. Read root AGENTS.md first; canonical repository `vagabond1215/TORN`, scope `docs/`, Pages main branch: https://vagabond1215.github.io/TORN/. Never operate in another repo or independent Faction Ledger / RainMeter Travel Assistant subtrees. Re-read current main and open PRs before changes.
 
@@ -208,3 +208,8 @@ See [activity commitment review](account-activity-commitments-20261217.md). Expl
 ### Dormant guarded scheduling composition — 17 December 2026
 
 See [guarded review contract](training-guarded-review-20261217.md). Exact durable authority, pinned scoped receipts, nine-domain coverage, reservation and evidence composition, single-use immutable approval and existing full-record schedule CAS. 2629 adapted assertions across two fixtures; three files parsed. Native/authenticated host acceptance, legacy isolation and changed-state policy remain HOLD.
+
+
+### Narrow changed-state reconciliation — 17 December 2026
+
+See [changed-state contract](training-changed-state-20261217.md). Explicit gym-only changed Energy capacity and externally observed daily refill use, immutable historical assumptions, same-day contradictory refill hold including archived evidence, conservative deadline shortening and preservation. 3343 adapted assertions across two fixtures; four changed JS/CJS files parsed. Changed booster capacity/effects, gym change and deadline extension still require separate authority. Release HOLD.

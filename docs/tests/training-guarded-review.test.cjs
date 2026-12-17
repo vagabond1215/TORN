@@ -1,7 +1,7 @@
 "use strict";
 const assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path");
 const read=n=>fs.readFileSync(path.join(__dirname,"..",n+".js"),"utf8");
-const {r,l,g,p}=new Function(["training-recovery","account-storage","account-revisions","account-calendar-lineage","account-transaction-store","account-training-lifecycle","training-activity-coverage","training-reservation-producer","training-evidence-adapter","inventory-planner","training-guarded-review"].map(read).join("\n")+"\nreturn {r:tornAccountRevisions,l:tornCalendarLineage,g:tornAccountTransactionStore,p:tornTrainingGuardedReview};")();
+const {r,l,g,p,recovery}=new Function(["training-recovery","account-storage","account-revisions","account-calendar-lineage","account-transaction-store","account-training-lifecycle","training-activity-coverage","training-reservation-producer","training-evidence-adapter","inventory-planner","training-guarded-review"].map(read).join("\n")+"\nreturn {r:tornAccountRevisions,l:tornCalendarLineage,g:tornAccountTransactionStore,p:tornTrainingGuardedReview,recovery:tornTrainingRecovery};")();
 const id="123",now=Date.now(),started=now-60000,stamp=now-1000,copy=x=>JSON.parse(JSON.stringify(x));
 const before={energy:120,happy:4200,drug:0,booster:0,stat:1005};
 const candy={type:"candy",at:0,end:0,quantity:1,energy:null,before,after:{...before,happy:4225,booster:1800},reason:null};
@@ -15,8 +15,8 @@ const originalSources={bars:src({energy:120,cap:150,happy:4200,maxHappy:5000}),c
  inventory:src({category:"Candy",rows:[{item_id:1234,name:"Lollipop",quantity:5}]}),itemCatalog:src({rows:[{id:1234,name:"Lollipop",type:"Candy"}]}),
  perks:src({drugAllowed:true,boosterCap:86400,candySeconds:1800,dvdSeconds:21600,effects:[{id:1234,happyGain:25}]}),war:src({factionId:42,ranked:null}),oc:src({assignment:null,claims:[]})};
 const eventRaw=JSON.stringify({eventPlans:{halloween:{targets:{candy:100}}}});
-async function fixture(options,{manual=true,targets=true}={}){
- const records=[{section:"calendar-events",value:"[]"},{section:"activity-spend",value:"[]"},{section:"training-session-review",value:JSON.stringify(session)},
+async function fixture(options,{manual=true,targets=true,events=[],retainedDeadline=null}={}){
+ const records=[{section:"calendar-events",value:JSON.stringify(events)},{section:"activity-spend",value:"[]"},{section:"training-session-review",value:JSON.stringify({...session,...(retainedDeadline===null?{}:{deadline:retainedDeadline})})},
  {section:"focus",value:'{"odRisk":"medium"}'},{section:"calendar-settings",value:'{"restrict":5}'},...(targets?[{section:"inventory-reserve-targets",value:'{"version":1,"targets":[{"id":1234,"purpose":"Events","target":2}]}'}]:[])].sort((a,b)=>a.section.localeCompare(b.section));
  const omitted=[],markers=[];let manifest=await r.observe(r.empty(id),{records,omitted,deleted:markers},id,options);
  if(manual){const basis=await g.activityReviewBasis({manifestRaw:JSON.stringify(manifest)},eventRaw,options);
@@ -86,7 +86,59 @@ async function run(options={}){
  const h=con.guardedTrainingReviews({readContext:()=>c,lease,now:()=>clock},options);
  const post=await h.preview(id,c,intent);other.afterCommit(()=>{current=false;});
  assert.deepEqual(await h.commit(post,true),{status:"committed",generation:3,started,index:0,current:false});con.close();
- console.log("PASS composed guarded training review, scoped sources, single-use approval, exact CAS and rollback.");
+ // Changed capacity and external refill: retain immutable historical
+ // assumptions, never fabricate an executed action or credit a refill.
+ reset();const changedDB=db(initial.record),changedConn=await g.open({indexedDB:changedDB.indexedDB});
+ const changedHost=changedConn.guardedTrainingReviews({readContext:()=>c,lease,now:()=>clock},options);
+ const gym={type:"train",at:0,end:0,quantity:1,energy:10,before,after:{...before,energy:110,stat:1010},reason:null};
+ const gi={...intent,itemId:null,remaining:[gym]},ri={...gi,reconcile:true};
+ const cp=(i=ri)=>changedHost.preview(id,c,i);
+ await assert.rejects(cp,/changed gym-only/);
+ sources.bars.data.cap=100;
+ await assert.rejects(()=>cp(gi),/fresh account state/);
+ const lower=await cp();assert.deepEqual(lower.decision.reconciliation,{kind:"gym-state",retainedCap:150,observedCap:100,refillUsedOutsideSession:false});
+ sources.bars.data.cap=200;await assert.rejects(()=>changedHost.commit(lower,true),/changed/);
+ sources.refill.data.used=true;
+ await assert.rejects(()=>cp({...intent,reconcile:true}),/gym-only/);
+ const reviewed=await cp();assert.equal(reviewed.decision.reconciliation.observedCap,200);
+ assert.equal(reviewed.decision.reconciliation.refillUsedOutsideSession,true);
+ assert.deepEqual(await changedHost.commit(reviewed,true),{status:"committed",generation:3,started,index:0,current:true});
+ const out=JSON.parse(changedDB.current.bundle.records.find(x=>x.section==="training-session-review").value);
+ assert.equal(out.maxEnergy,150);assert.equal(out.index,0);assert.equal(out.confirmedSpend,0);
+ assert.equal(Object.hasOwn(out,"refillDay"),false);assert.deepEqual(out.completed,{});
+ assert.deepEqual(out.planChanges.at(-1).scheduler.reconciliation,reviewed.decision.reconciliation);
+ assert.equal(recovery.validSession(out,clock,id),true);
+ assert.equal(recovery.observedRefillConflict(out,clock+1),true);
+ assert.equal(recovery.observedRefillConflict(out,(Math.floor(clock/86400000)+1)*86400000),false);
+ assert.equal(recovery.archivedRefillConflict({retirement:{sessionRaw:JSON.stringify(out)}},clock+1),true);
+ const tampered=copy(out);tampered.planChanges.at(-1).scheduler.reconciliation.observedCap=201;
+ assert.equal(recovery.validSession(tampered,clock,id),false);
+ c={...c,record:changedDB.current};clock=now+2000;
+ for(const v of Object.values(sources))v.at=now+1000;
+ sources.refill.data.used=false;sources.bars.data.cap=150;
+ await assert.rejects(()=>cp(gi),/contradicts retained same-day/);
+ sources.refill.data.used=true;const repeat=await cp();
+ assert.equal(repeat.decision.reconciliation.refillUsedOutsideSession,true);
+ changedConn.close();
+ // A new nearer deadline can shorten, but disappearance of an old
+ // commitment is not authorization to extend the retained deadline.
+ reset();const oldDeadline=now+3600000,newDeadline=now+120000;
+ c=await fixture(options,{retainedDeadline:oldDeadline,events:[{id:"future-trip",kind:"travel",title:"Trip",start:newDeadline,end:newDeadline+3600000,source:"manual",blocking:true}]});
+ const deadlineDB=db(c.record),deadlineConn=await g.open({indexedDB:deadlineDB.indexedDB});
+ const dh=deadlineConn.guardedTrainingReviews({readContext:()=>c,lease,now:()=>clock},options);
+ const d=await dh.preview(id,c,gi);await dh.commit(d,true);
+ assert.equal(JSON.parse(deadlineDB.current.bundle.records.find(x=>x.section==="training-session-review").value).deadline,newDeadline);
+ deadlineConn.close();
+ reset();c=await fixture(options,{retainedDeadline:oldDeadline});const heldDB=db(c.record),heldConn=await g.open({indexedDB:heldDB.indexedDB});
+ const hh=heldConn.guardedTrainingReviews({readContext:()=>c,lease,now:()=>clock},options);
+ await hh.commit(await hh.preview(id,c,gi),true);
+ assert.equal(JSON.parse(heldDB.current.bundle.records.find(x=>x.section==="training-session-review").value).deadline,oldDeadline);
+ heldConn.close();
+ reset();sources.perks.data.boosterCap=172800;const blockedDB=db(c.record),blockedConn=await g.open({indexedDB:blockedDB.indexedDB});
+ const bh=blockedConn.guardedTrainingReviews({readContext:()=>c,lease,now:()=>clock},options);
+ await assert.rejects(()=>bh.preview(id,c,intent),/capacity conflict/);
+ sources.gym.data.energy=5;await assert.rejects(()=>bh.preview(id,c,gi),/gym/);blockedConn.close();
+ console.log("PASS composed guarded training review, scoped sources, single-use approval, exact CAS, rollback and changed-state reconciliation.");
  }finally{Date.now=realNow;}
 }
 module.exports=run;
