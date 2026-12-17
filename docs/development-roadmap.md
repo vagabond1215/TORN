@@ -535,3 +535,7 @@ Kept existing Gym/Calc/Plan and all training optimizer/projection calculations u
 
 ### Merits workspace (2026-12-05)
 Organized Nice Planner (existing default), Recommendations, Award Catalog and Merit Spending. Preserved existing Nice solver, rail model, Affronted tracker and shortlist logic. Account-scoped tab/filter/query/target preferences; catalog 50 per page and separate unverified filter. Upgrade planning uses triangular incremental merit cost, current API levels, available merits, and preserves unresolved target IDs. No auto-spending or new endpoint. 15 adapted model/render assertions and syntax passed; native/authenticated verification pending. Next development focus: native stabilization across implemented pages, durable Log acceptance, and consistency review rather than parallel feature duplication.
+
+### Main-site account safety · 16 December 2026
+
+[Writer inventory, native commands, exact commits and rollback gates](account-persistence-safety-20261216.md) on the separate `codex/account-persistence-safety-1216` branch. Isolated V4/V5, V6, V7, interrupted V8 bootstrap and manual expense tests passed. Next gates include the active-session lifecycle, reviewed migration and recovery UI, legacy tab retirement, V3 file routing, early rehab policy and downgrade rehearsal. Production storage remains unchanged.
