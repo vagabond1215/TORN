@@ -646,3 +646,8 @@ See [transactional restore contract](account-transaction-restore-20261217.md). A
 ### Durable reviewed-copy migration receipt (17 December 2026)
 
 See [migration receipt contract](account-migration-receipt-20261217.md). Device-local receipt and initial exact generation-one copy in one IDB transaction (or explicitly adopt identical generation-one copy); owner/build/schema/source digest, restart inspection, divergence and orphan holds. Only reviewed-copy phase, never activation. Legacy and V4 initialization cannot recreate a missing account beside a surviving receipt. Final 157 adapted assertions across migration, backup and restore, three JS/CJS syntax parses; 22 existing account-store assertions also passed before final restore-specific integration. Native crypto/IDB, actual host authority, old-client isolation remain HOLD. Next: older-client isolation and durable authority gates.
+
+
+### Dormant startup authority inspection and old-client isolation gate (17 December 2026)
+
+See [authority gate contract](account-authority-gate-20261217.md). Read-only connection rejects creation/upgrade and all write transactions; exact owner/build/origin/epoch/visibility context, permanent invalidation on detected context change, migration diagnostics only, no operational data or legacy fallback. Actual old clients remain unfenced; independent origin and reviewed transfer proposed, not provisioned or proved. 216 adapted assertions (159 gate, 57 migration), two JS/CJS parses. Next: native acceptance and concrete isolation/transfer design; no activation. Release HOLD.

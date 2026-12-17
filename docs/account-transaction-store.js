@@ -238,17 +238,17 @@ const tornAccountTransactionStore=(()=>{
     assertCurrent();
     return {before,after:record(id,before.generation+1,bundle),assertCurrent};
   }
-  function open({indexedDB=globalThis.indexedDB,name=DB_NAME}={}){
+  function open({indexedDB=globalThis.indexedDB,name=DB_NAME,reviewOnly=false}={}){
     if(!indexedDB)return Promise.reject(Error("IndexedDB unavailable"));
     return new Promise((resolve,reject)=>{
       let blocked=false;const req=indexedDB.open(name,VERSION);
-      req.onupgradeneeded=e=>{if(e.oldVersion!==0){req.transaction.abort();return;}req.result.createObjectStore(STORE,{keyPath:"playerId"});};
+      req.onupgradeneeded=e=>{if(reviewOnly||e.oldVersion!==0){req.transaction.abort();return;}req.result.createObjectStore(STORE,{keyPath:"playerId"});};
       req.onblocked=()=>{blocked=true;reject(Error("Account database upgrade blocked"));};
       req.onerror=()=>reject(req.error??Error("Account database open failed"));
-      req.onsuccess=()=>{if(blocked){req.result.close();return;}resolve(connection(req.result));};
+      req.onsuccess=()=>{if(blocked){req.result.close();return;}resolve(connection(req.result,reviewOnly));};
     });
   }
-  function connection(db){
+  function connection(db,reviewOnly=false){
     let closed=false;const pending=new Set();
     const checkLive=guard=>{if(closed)throw Error("Account database closed");check(guard);};
     const abortPending=()=>{for(const tx of pending)try{tx.abort();}catch{}};
@@ -256,7 +256,7 @@ const tornAccountTransactionStore=(()=>{
     db.onversionchange=close;
     function run(id,mode,guard,work,training=false){
       return new Promise((resolve,reject)=>{
-        let tx;try{checkLive(guard);tx=db.transaction(STORE,mode);}catch(e){reject(e);return;}
+        let tx;try{checkLive(guard);if(reviewOnly&&mode!=="readonly")throw Error("Authority review connection is read-only");tx=db.transaction(STORE,mode);}catch(e){reject(e);return;}
         pending.add(tx);let result,failure;
         const abort=e=>{failure=e;try{tx.abort();}catch{}};
         tx.onabort=()=>{pending.delete(tx);reject(failure??tx.error??Error("Account transaction aborted"));};
@@ -673,5 +673,56 @@ const tornAccountTransactionStore=(()=>{
     return Object.freeze({read,initialize,inspectCopy,migrationReviews,editPreference,editInventoryReserves,reviewActivityCommitments,planRehab,completeRehab,completeEarlyRehab,mutateCalendar,mutateOperationalCalendar,
       appendManualSpend,appendTrainingEstimate,readTrainingRetirement,readPortableBackup,portableRestoration,createTraining,confirmTrainingAction,armTrainingObservation,confirmObservedTrainingAction,replanTraining,recoverTrainingCheckpoint,resumeHeldTraining,reviewTrainingSchedule,guardedTrainingReviews,resumeHeldTrainingSchedule,recoverTrainingResource,retainUnresolvedTrainingResource,retireTraining,retireUncertainTraining,abortPending,close});
   }
-  return Object.freeze({open,reviewLegacy,verify,verifyTrainingRecord,verifyPortableRecord,preparePreference,prepareInventoryReserves,prepareActivityCommitments,activityReviewBasis,DB_NAME,VERSION});
+  // Inspection only. No active phase, operational data or fallback route.
+  async function openAuthorityReview({indexedDB=globalThis.indexedDB,store,readContext,guard,legacyOrigin,build,now=Date.now},options={}){
+    const originOK=v=>typeof v==="string"&&/^https:\/\/[a-z0-9.-]+(?::[0-9]{1,5})?$/.test(v);
+    if(!originOK(legacyOrigin)||!buildOK(build)||typeof readContext!=="function"||typeof now!=="function")
+      throw Error("Exact authority review host required");
+    check(guard);
+    let closed=false,db=null;
+    function invalidate(){if(!closed){closed=true;db?.close();}}
+    function capture(){
+      check(guard);
+      const c=readContext();
+      if(!exact(c,["playerId","build","origin","epoch","visible"])||c.playerId!==owner(c.playerId)||
+        c.build!==build||!originOK(c.origin)||typeof c.epoch!=="string"||!c.epoch.length||c.epoch.length>128||c.visible!==true)
+        throw Error("Verified visible account and build required");
+      const snapshot=clone(c);check(guard);return snapshot;
+    }
+    const initial=capture();
+    const current=()=>{
+      if(closed)throw Error("Authority review invalidated");
+      try{
+        if(!same(capture(),initial))throw Error("Authority review context changed");
+        return true;
+      }catch(e){invalidate();throw e;}
+    };
+    // Never initialize/upgrade on startup inspection; no write transaction
+    // can be opened even if an internal caller misroutes an operation.
+    db=await open({indexedDB,reviewOnly:true});
+    let inspector;
+    try{current();inspector=db.migrationReviews(store,build,current,{...options,now});}
+    catch(e){invalidate();throw e;}
+    const hold=(status,generation=null)=>Object.freeze({playerId:initial.playerId,build,
+      origin:initial.origin,legacyOrigin,status,generation,
+      isolation:initial.origin===legacyOrigin?"same-origin-unfenced":"separate-origin-unverified",
+      mode:"hold",canReadOperational:false,canWrite:false,allowLegacyFallback:false});
+    async function inspect(){
+      try{
+        current();
+        // A separate origin cannot directly inspect the old localStorage.
+        // A caller-provided proxy is not transfer or isolation proof.
+        if(initial.origin!==legacyOrigin)return hold("cross-origin-transfer-unverified");
+        const v=await inspector.inspect(initial.playerId);
+        current();
+        return hold(v.status,v.generation??null);
+      }catch{return hold("authority-unresolved");}
+    }
+    async function requireOperational(){
+      const result=await inspect();
+      throw Error("Account authority HOLD: "+result.status);
+    }
+    return Object.freeze({inspect,requireOperational,invalidate});
+  }
+  return Object.freeze({open,openAuthorityReview,reviewLegacy,verify,verifyTrainingRecord,verifyPortableRecord,preparePreference,prepareInventoryReserves,prepareActivityCommitments,activityReviewBasis,DB_NAME,VERSION});
 })();
