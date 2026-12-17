@@ -1149,3 +1149,8 @@ See [changed booster contract](training-changed-booster-20261217.md). Explicit s
 ### Replay-safe changed gym identity and Energy cost — 17 December 2026
 
 See [changed gym contract](training-changed-gym-20261217.md). Explicit fresh gym-only reconciliation binds original and observed name/cost to normalized gym policy; exact Energy divisibility/funding uses the reviewed cost, original gym and confirmed prefix remain immutable. Each later index needs fresh review; changed gym during preview/write blocks. 6269 adapted assertions across three fixtures; three JS/CJS files parsed. Explicit deadline release authority next; native/authenticated acceptance remains pending. Release HOLD.
+
+
+### Explicit elapsed calendar deadline release — 17 December 2026
+
+See [deadline release contract](training-deadline-release-20261217.md). One explicit gym-only release per session of a uniquely scheduler-derived, unchanged elapsed travel/racing/personal calendar cutoff; requires fresh post-window observations and explicit ended attestation. Original/manual and other historical/current ceilings remain enforced. Missing or edited row, tied source, active window, stale evidence or repeated release holds. 7454 adapted assertions across three fixtures; four JS/CJS syntax parses. Rehab early-return reconciliation next; native/authenticated acceptance remains pending. Release HOLD.

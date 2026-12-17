@@ -161,7 +161,7 @@ const tornTrainingLifecycle=(()=>{
     if(!fresh(d.at,now)||d.at<=Math.max(s.lastConfirmed??s.started-1,tornTrainingRecovery.reviewWatermark(s),s.observationBaseline?high(s.observationBaseline):0))
       throw Error("Replan review time conflicts with retained evidence");
     if((s.planChanges?.length??0)>=12)throw Error("Training plan review history full");
-    if(d.deadline!==null&&(!Number.isSafeInteger(d.deadline)||d.deadline<=now)||s.deadline!=null&&(d.deadline===null||d.deadline>s.deadline))
+    if(d.deadline!==null&&(!Number.isSafeInteger(d.deadline)||d.deadline<=now)||s.deadline!=null&&(d.deadline===null||d.deadline>s.deadline)&&scheduler?.reconciliation?.kind!=="deadline-release")
       throw Error("Cannot remove or extend retained deadline without separate policy review");
     if(d.cycleSpend!==null&&(!Number.isFinite(d.cycleSpend)||d.cycleSpend<0||d.cycleSpend>Number.MAX_SAFE_INTEGER))
       throw Error("Invalid reviewed cycle estimate");
@@ -202,8 +202,7 @@ const tornTrainingLifecycle=(()=>{
     sample(d.sample,s,id,now);
     if(!fresh(d.at,now)||low(d.sample)<=Math.max(s.lastConfirmed??s.started-1,tornTrainingRecovery.reviewWatermark(s)))
       throw Error("Scheduler review time conflicts with retained evidence");
-    const limit=tornTrainingRecovery.schedulerLimit(scheduler,s,d.at,id,now);
-    const deadline=s.deadline==null?limit:limit===null?s.deadline:Math.min(s.deadline,limit);
+    const deadline=tornTrainingRecovery.schedulerDeadline(scheduler,s,d.at,id,now,s.deadline??null);
     const notBefore=Math.max(s.notBefore,d.at+1,Math.ceil(s.started+d.remaining?.[0]?.at*1000));
     if(now>tornTrainingRecovery.schedulerExpiry(scheduler))throw Error("Fresh scheduler review expired");
     tornTrainingRecovery.schedulerPlan(scheduler,s,d.at,id,now,d.remaining,notBefore,deadline,s.deadline??null);

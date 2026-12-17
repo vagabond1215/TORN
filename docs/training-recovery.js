@@ -463,9 +463,52 @@ const tornTrainingRecovery=(()=>{
       previous=row.at;
     }
   }
-  function schedulerPlan(e,s,at,id,now,remaining,notBefore,deadline,priorDeadline){
+  // Narrow positive release of a retained manual calendar window.
+  // Replay uses only earlier reviews; absent/edited rows and ties hold.
+  function deadlineRelease(e,s,at,id,now,priorDeadline,eventId){
+    const fail=()=>{throw Error("Exact elapsed calendar deadline release authority required");};
+    if(!date(priorDeadline)||!str(eventId,160)||e.calendarRaw===null)fail();
+    const history=(s.planChanges??[]).filter(c=>c.at<at);
+    if(!history.length||history.at(-1).after.deadline!==priorDeadline||
+      history.some(c=>c.scheduler?.reconciliation?.kind==="deadline-release"))fail();
+    const current=JSON.parse(e.calendarRaw).find(v=>v.id===eventId);
+    if(!current||!["travel","racing","personal"].includes(current.kind)||current.source!=="manual"||
+      current.blocking!==true||current.start!==priorDeadline||current.end>=low(e.sample)||
+      ["profile","travel","races"].some(k=>e.policy.sources[k]<=current.end))fail();
+    let i=history.length-1;
+    while(i>=0&&history[i].before.deadline===priorDeadline)i--;
+    const origin=history[i];
+    if(!origin?.scheduler||origin.after.deadline!==priorDeadline||
+      origin.before.deadline!==null&&origin.before.deadline<=priorDeadline)fail();
+    let ceiling=origin.before.deadline;
+    const combine=(a,b)=>a===null?b:b===null?a:Math.min(a,b);
+    for(const c of history.slice(i)){
+      if(!c.scheduler||c.after.deadline!==priorDeadline||c.scheduler.calendarRaw===null)fail();
+      const old=JSON.parse(c.scheduler.calendarRaw),row=old.find(v=>v.id===eventId);
+      if(!row||!same(row,current)||row.end<=c.at)fail();
+      if(schedulerLimit(c.scheduler,s,c.at,id,now)!==priorDeadline)fail();
+      const without={...c.scheduler,calendarRaw:JSON.stringify(old.filter(v=>v.id!==eventId))};
+      const other=schedulerLimit(without,s,c.at,id,now);
+      if(other!==null&&other<=priorDeadline)fail();
+      // Preserve all other historical ceilings, even if not displayed now.
+      ceiling=combine(ceiling,other);
+    }
+    const limit=schedulerLimit(e,s,at,id,now),deadline=combine(ceiling,limit);
+    if(deadline!==null&&(deadline<=at||deadline<=priorDeadline))fail();
+    return {reconciliation:{kind:"deadline-release",eventId,priorDeadline,originAt:origin.at,
+      retainedCeiling:ceiling,attestedEnded:true},deadline};
+  }
+  function schedulerDeadline(e,s,at,id,now,priorDeadline){
+    if(e.reconciliation?.kind==="deadline-release"){
+      const expected=deadlineRelease(e,s,at,id,now,priorDeadline,e.reconciliation.eventId);
+      if(!same(e.reconciliation,expected.reconciliation))throw Error("Exact elapsed calendar deadline release authority required");
+      return expected.deadline;
+    }
     const limit=schedulerLimit(e,s,at,id,now);
-    const expected=priorDeadline===null?limit:limit===null?priorDeadline:Math.min(priorDeadline,limit);
+    return priorDeadline===null?limit:limit===null?priorDeadline:Math.min(priorDeadline,limit);
+  }
+  function schedulerPlan(e,s,at,id,now,remaining,notBefore,deadline,priorDeadline){
+    const expected=schedulerDeadline(e,s,at,id,now,priorDeadline);
     if(deadline!==expected||!rows(remaining)||!remaining.length||(!own(e,"resources")&&remaining.some(a=>a.type!=="train"))||
       !date(notBefore)||at>=schedulerExpiry(e)||notBefore>schedulerExpiry(e)||deadline!==null&&notBefore>=deadline)
       throw Error("Reviewed scheduler deadline or resource-backed plan required");
@@ -474,7 +517,11 @@ const tornTrainingRecovery=(()=>{
     if(!v.refillUsed&&(retainedRefill||observedRefillConflict(s,at)))
       throw Error("Refill observation contradicts retained same-day evidence");
     let gymCost=s.gym.energy;
-    if(e.reconciliation?.kind==="gym-identity"){
+    if(e.reconciliation?.kind==="deadline-release"){
+      if(v.cap!==s.maxEnergy||v.refillUsed!==retainedRefill||
+        own(e,"resources")||own(e,"savedBounds")||own(e,"advisory")||remaining.some(a=>a.type!=="train"))
+        throw Error("Deadline release requires compatible gym-only state");
+    }else if(e.reconciliation?.kind==="gym-identity"){
       const q=e.reconciliation,g=e.policy.gym;
       if(!shape(q,["kind","retainedGym","observedGym"])||
         !shape(q.retainedGym,["name","energy"])||!same(q.retainedGym,{name:s.gym.name,energy:s.gym.energy})||
@@ -547,7 +594,8 @@ const tornTrainingRecovery=(()=>{
         !Array.isArray(c.before.remaining)||!c.before.remaining.length||!Array.isArray(c.after.remaining)||!c.after.remaining.length||
         !nullable(c.before.deadline,date)||!nullable(c.before.cycleSpend,amount)||!planPeriods(c.before.periods)||
         !nullable(c.before.sequence,sequence)||c.before.sequence&&templates[c.before.sequence[0].id]!==x.label||
-        !deadlineOK(c.before.deadline,c.after.deadline)||!reserveOK(c.before.cycleSpend,c.after.cycleSpend)||
+        (!deadlineOK(c.before.deadline,c.after.deadline)&&c.scheduler?.reconciliation?.kind!=="deadline-release")||
+        !reserveOK(c.before.cycleSpend,c.after.cycleSpend)||
         !date(c.before.notBefore)||!date(c.after.notBefore)||c.after.notBefore<Math.max(c.before.notBefore,c.at+1,
           Math.ceil(x.started+c.after.remaining[0].at*1000))||
         c.after.deadline!==null&&(c.after.notBefore>=c.after.deadline||
@@ -969,5 +1017,5 @@ const tornTrainingRecovery=(()=>{
     if(!num(result.gain)||!num(result.used))throw Error("Invalid remaining projection");
     return {savedConfirmed:review.savedConfirmed,reviewedConfirmed:review.reviewedConfirmed,remaining:result.actions,generatedAt:result.generatedAt,gain:result.gain,used:result.used,complete:expected.length===0};
   }
-  return {validSession,validHistory,retirementSession,prepareReview,reviewKey,stageValue,parseStage,readStage,held,journalHeld,discardStage,evidenceReport,reviewPrefix,validatePreview,observation,observedMatch,observationLow:low,observationHigh:high,replanWatermark,unknownPeriods,checkpointMatch,reviewWatermark,heldOrigin,heldEvidence,heldBounds,schedulerLimit,schedulerPlan,schedulerBound,scheduledConfirmation,schedulerExpiry,heldChronology,scheduledPaidConfirmation,paidBounds,reviewedBoosterTiming,historicalResourceMatch,validUnresolvedResources,unresolvedRefillConflict,observedRefillConflict,dispositionCategory,retirementProjection,archivedRefillConflict,archivedEstimateConflict};
+  return {validSession,validHistory,retirementSession,prepareReview,reviewKey,stageValue,parseStage,readStage,held,journalHeld,discardStage,evidenceReport,reviewPrefix,validatePreview,observation,observedMatch,observationLow:low,observationHigh:high,replanWatermark,unknownPeriods,checkpointMatch,reviewWatermark,heldOrigin,heldEvidence,heldBounds,schedulerLimit,schedulerDeadline,deadlineRelease,schedulerPlan,schedulerBound,scheduledConfirmation,schedulerExpiry,heldChronology,scheduledPaidConfirmation,paidBounds,reviewedBoosterTiming,historicalResourceMatch,validUnresolvedResources,unresolvedRefillConflict,observedRefillConflict,dispositionCategory,retirementProjection,archivedRefillConflict,archivedEstimateConflict};
 })();

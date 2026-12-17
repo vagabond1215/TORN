@@ -268,6 +268,69 @@ async function run(options={}){
  const done=readSession(gymDB.current);assert.equal(done.index,2);assert.equal(done.confirmedSpend,0);assert.deepEqual(done.gym,session.gym);
  assert.deepEqual(done.actions,[step15,second]);assert.equal(recovery.validSession(done,clock,id),true);
  await g.verifyTrainingRecord(gymDB.current,id,options);gc.close();
+ // Explicit release of a scheduler-originated calendar cutoff.
+ reset();
+ const trip={id:"trip-release",kind:"travel",title:"Trip",start:now+15000,end:now+30000,blocking:true,source:"manual"};
+ const future={id:"later-personal",kind:"personal",title:"Later",start:now+180000,end:now+240000,blocking:true,source:"manual"};
+ c=await fixture(options,{events:[trip,future]});
+ const dlDB=db(c.record),dlConn=await g.open({indexedDB:dlDB.indexedDB});
+ const dl=dlConn.guardedTrainingReviews({readContext:()=>c,lease,now:()=>clock},options);
+ const release={...gi,releaseDeadline:{eventId:trip.id,attestedEnded:true}};
+ await assert.rejects(()=>dl.preview(id,c,release),/release authority/);
+ await dl.commit(await dl.preview(id,c,gi),true);
+ const planned=readSession(dlDB.current),orig=copy(planned.planChanges[0]);assert.equal(planned.deadline,trip.start);
+ c={...c,record:dlDB.current};
+ clock=now+5000;for(const v of Object.values(sources))v.at=clock-1000;
+ await assert.rejects(()=>dl.preview(id,c,release),/release authority/);
+ clock=now+20000;for(const v of Object.values(sources))v.at=clock-1000;
+ await assert.rejects(()=>dl.preview(id,c,release),/release authority|blocks training/);
+ clock=now+35000;for(const v of Object.values(sources))v.at=clock-1000;
+ await assert.rejects(()=>dl.preview(id,c,gi),/scheduler deadline/);
+ await assert.rejects(()=>dl.preview(id,c,{...release,releaseDeadline:{eventId:trip.id,attestedEnded:false}}),/Explicit elapsed/);
+ await assert.rejects(()=>dl.preview(id,c,{...release,releaseDeadline:{eventId:"missing",attestedEnded:true}}),/release authority/);
+ await assert.rejects(()=>dl.preview(id,c,{...intent,releaseDeadline:release.releaseDeadline}),/Explicit elapsed/);
+ sources.travel.at=trip.end-1;await assert.rejects(()=>dl.preview(id,c,release));sources.travel.at=clock-1000;
+ const freshRelease=await dl.preview(id,c,release);
+ assert.deepEqual(freshRelease.decision.reconciliation,{kind:"deadline-release",eventId:trip.id,priorDeadline:trip.start,originAt:orig.at,retainedCeiling:future.start,attestedEnded:true});
+ const staleRelease=await dl.preview(id,c,release);sources.profile.data.status="hospital";
+ await assert.rejects(()=>dl.commit(staleRelease,true),/changed/);sources.profile.data.status="okay";
+ const midRelease=await dl.preview(id,c,release);dlDB.afterPut(()=>{sources.races.data.idle=false;});
+ await assert.rejects(()=>dl.commit(midRelease,true),/changed/);dlDB.afterPut(null);sources.races.data.idle=true;
+ assert.equal(dlDB.current.generation,3);
+ assert.deepEqual(await dl.commit(freshRelease,true),{status:"committed",generation:4,started,index:0,current:true});
+ const released=readSession(dlDB.current);
+ assert.equal(released.deadline,future.start);assert.deepEqual(released.planChanges[0],orig);
+ assert.equal(released.planChanges[1].before.deadline,trip.start);assert.equal(released.confirmedSpend,0);assert.equal(released.index,0);
+ assert.equal(recovery.validSession(released,clock,id),true);
+ const entry=released.planChanges[1],sched=entry.scheduler;
+ for(const mutate of [
+  x=>x.planChanges[1].scheduler.reconciliation.priorDeadline++,
+  x=>x.planChanges[1].scheduler.reconciliation.originAt++,
+  x=>x.planChanges[1].scheduler.reconciliation.retainedCeiling=null,
+  x=>x.planChanges[1].scheduler.reconciliation.attestedEnded=false,
+  x=>x.planChanges[1].scheduler.calendarRaw=JSON.stringify([future]),
+  x=>x.planChanges[1].scheduler.calendarRaw=JSON.stringify([{...trip,title:"Edited"},future]),
+  x=>x.planChanges[0].scheduler.policy.reservations.push({id:"tied",kind:"racing",start:trip.start,end:trip.end}),
+  x=>{x.planChanges[1].after.deadline=null;x.deadline=null;}
+ ]){const bad=copy(released);mutate(bad);assert.equal(recovery.validSession(bad,clock,id),false);}
+ assert.equal(recovery.schedulerDeadline({...sched,calendarRaw:JSON.stringify([trip])},planned,entry.at,id,clock,trip.start),future.start);
+ assert.throws(()=>recovery.schedulerDeadline({...sched,calendarRaw:JSON.stringify([future])},planned,entry.at,id,clock,trip.start),/release authority/);
+ c={...c,record:dlDB.current};clock+=2000;for(const v of Object.values(sources))v.at=clock-1000;
+ await assert.rejects(()=>dl.preview(id,c,release),/release authority/);dlConn.close();
+ for(const originalDeadline of [null,now+180000,trip.start]){
+  reset();c=await fixture(options,{events:[trip],retainedDeadline:originalDeadline});
+  const b=db(c.record),conn2=await g.open({indexedDB:b.indexedDB});
+  const h2=conn2.guardedTrainingReviews({readContext:()=>c,lease,now:()=>clock},options);
+  await h2.commit(await h2.preview(id,c,gi),true);c={...c,record:b.current};
+  clock=now+35000;for(const v of Object.values(sources))v.at=clock-1000;
+  if(originalDeadline===trip.start)await assert.rejects(()=>h2.preview(id,c,release),/release authority/);
+  else{
+    await h2.commit(await h2.preview(id,c,release),true);
+    const result=readSession(b.current);assert.equal(result.deadline,originalDeadline);
+    assert.equal(recovery.validSession(result,clock,id),true);
+  }
+  conn2.close();
+ }
  console.log("PASS composed guarded training review, scoped sources, single-use approval, exact CAS, rollback and changed-state reconciliation.");
  }finally{Date.now=realNow;}
 }
