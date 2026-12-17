@@ -31,7 +31,30 @@ const server = createServer(async (request, response) => {
   }
 });
 
-async function probe(context, origin) {
+// Optional observation only. Never retry, replace a revision, or delay the
+// contenders to get a clean result. Sample convergence after both captures.
+async function traceLock(tab, namespace) {
+  await tab.evaluate(namespace => {
+    const key = namespace + tornAccountRevisions.key("999999910");
+    const read = () => JSON.parse(localStorage.getItem(key)).entries.find(e => e.section === "notes:gym").revision;
+    const clock = () => performance.timeOrigin + performance.now();
+    const request = navigator.locks.request.bind(navigator.locks);
+    window.probe.trace = { read };
+    navigator.locks.request = (name, options, work) => request(name, options, async lock => {
+      const trace = window.probe.trace;
+      trace.mode = lock.mode;
+      trace.start = clock();
+      trace.before = read();
+      try { return await work(lock); }
+      finally {
+        trace.after = read();
+        trace.end = clock();
+      }
+    });
+  }, namespace);
+}
+
+async function probe(context, origin, trace) {
   const tabs = await Promise.all([context.newPage(), context.newPage()]);
   const namespace = "torn-native-probe:" + randomUUID() + ":";
   await Promise.all(tabs.map(async tab => {
@@ -71,8 +94,18 @@ async function probe(context, origin) {
   }));
   const [a, b] = tabs;
   await a.evaluate(() => window.probe.initialize());
+  if (trace) await Promise.all(tabs.map(tab => traceLock(tab, namespace)));
   await b.evaluate(() => window.probe.edit());
-  return Promise.all(tabs.map(tab => tab.evaluate(() => window.probe.capture())));
+  const results = await Promise.all(tabs.map(tab => tab.evaluate(() => window.probe.capture())));
+  if (trace) {
+    await new Promise(resolve => setTimeout(resolve, 100));
+    const observations = await Promise.all(tabs.map(tab => tab.evaluate(() => {
+      const { read, ...sample } = window.probe.trace;
+      return { ...sample, later: read() };
+    })));
+    console.log("Trace", JSON.stringify(observations));
+  }
+  return results;
 }
 
 async function main() {
@@ -87,7 +120,7 @@ async function main() {
     for (let i = 1; i <= trials; i++) {
       const context = await browser.newContext();
       try {
-        const results = await probe(context, origin);
+        const results = await probe(context, origin, process.argv.includes("--trace"));
         if (results.filter(result => result.changed).length !== 1 ||
             results[0].entry.revision !== results[1].entry.revision) {
           failures++;
