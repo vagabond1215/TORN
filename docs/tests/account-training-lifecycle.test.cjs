@@ -140,6 +140,7 @@ async function run(options={}){
  assert.deepEqual((await db.readTrainingRetirement(id,yes,options)).record,durable);db.close();
  await observedRun(options);
  await replanRun(options);
+ await checkpointRun(options);
  console.log("PASS reviewed training creation, manual and observed prefix, estimates, stale/held/epoch, timing, retirement lineage and controlled transaction failures.");
 }
 async function observedRun(options){
@@ -320,6 +321,72 @@ async function replanRun(options){
  fake.quota(false);assert.equal((await invoke()).status,"committed");const durable=fake.current;
  assert.equal((await invoke()).status,"stale");assert.deepEqual(fake.current,durable);
  assert.deepEqual(JSON.parse(val(durable,sess)).planChanges,out.planChanges);db.close();
+}
+async function checkpointRun(options){
+ const initial=await fixture(options),s=copy(session);
+ const midnight=Math.floor((started+50000)/86400000)*86400000;
+ s.started=started<midnight?started-50000:started;
+ const secondTrain={...train,at:20,end:20,before:{...train.after},after:{...train.after,energy:380,stat:1020}};
+ const thirdTrain={...secondTrain,at:30,end:30,before:{...secondTrain.after},after:{...secondTrain.after,energy:370,stat:1030}};
+ s.actions=[xanax,train,secondTrain,thirdTrain];
+ let c={...initial,decision:{kind:"create",session:s}},guard=yes;
+ const prep=(mode,review=c,approved=true)=>t.prepare(id,review,approved,()=>c,guard,mode,options);
+ const active=(await prep("create")).after;
+ c=decision(active,s.started+100,100);const first=(await prep("confirm")).after;
+ const sample=(at,patch={})=>({playerId:id,source:"API",statKey:"strength",sample:{at,barAt:at,cdAt:at+100,statAt:at+200,refillAt:at+300,energy:400,cap:150,happy:5000,maxHappy:5000,drug:988,booster:0,stat:1000,refillUsed:false,...patch}});
+ const before=sample(s.started+12000),after=sample(s.started+32000,{energy:380,stat:1020,drug:968,happy:4990});
+ c={playerId:id,record:first,journalPending:false,decision:{kind:"baseline",started:s.started,index:1,action:s.actions[1],sample:before}};
+ const armed=(await prep("baseline")).after;
+ const review={playerId:id,record:armed,journalPending:false,decision:{kind:"recover",started:s.started,index:1,through:3,at:s.started+33000,reason:"Reviewed historical gym prefix",attestedPrefix:true,attestedNoOtherActions:true,sample:after}};
+ c=review;const recovered=(await prep("recover")).after,out=JSON.parse(val(recovered,sess));
+ assert.equal(recovered.generation,armed.generation+1);assert.equal(out.index,3);
+ assert.deepEqual(out.completed,{0:s.started+100,1:null,2:null});assert.deepEqual(out.recovered,{1:true,2:true});
+ assert.deepEqual(out.manualConfirmations,{0:{at:s.started+100,estimatedCost:100}});assert.equal(out.confirmedSpend,100);
+ assert.deepEqual(out.actions,s.actions);assert.equal(out.lastConfirmed,review.decision.at);assert.equal(out.observationBaseline,undefined);
+ assert.equal(out.checkpointConfirmations.length,1);assert.equal(out.checkpointConfirmations[0].actualQuantities,null);
+ assert.equal(out.checkpointConfirmations[0].estimatedCost,null);assert.deepEqual(out.checkpointConfirmations[0].baseline,before);
+ assert.deepEqual(out.checkpointConfirmations[0].after,after);assert.equal(val(recovered,spend),val(armed,spend));
+ assert.equal(val(recovered,"activity-spend"),val(armed,"activity-spend"));
+ assert.equal(out.drugUntil,Math.max(JSON.parse(val(armed,sess)).drugUntil,after.sample.cdAt+after.sample.drug*1000));
+ assert.equal(recovery.validSession(out,Date.now(),"456"),false);
+ for(const patch of [{attestedPrefix:false},{attestedNoOtherActions:false},{through:2},{through:4},{at:before.sample.at},{reason:""},{sample:{...after,source:"cache"}},{sample:{...after,sample:{...after.sample,refillUsed:true}}},{sample:{...after,sample:{...after.sample,stat:1001}}}]){
+  c={...review,decision:{...review.decision,...patch}};await assert.rejects(()=>prep("recover"),/review|checkpoint|coherent|evidence/i);
+ }
+ c={...review,record:first};await assert.rejects(()=>prep("recover"),/baseline required/);
+ c=review;await assert.rejects(()=>prep("recover",review,false),/review/);
+ c={...review,journalPending:true};await assert.rejects(()=>prep("recover"),/hold/);
+ c=review;guard=()=>false;await assert.rejects(()=>prep("recover"),/epoch/);guard=yes;
+ for(const mutate of [x=>x.completed[1]=after.sample.at,x=>x.checkpointConfirmations[0].estimatedCost=100,x=>x.checkpointConfirmations[0].actualQuantities=[1,1],x=>x.checkpointConfirmations[0].through=2,x=>x.checkpointConfirmations[0].after.sample.stat=1000,x=>x.manualConfirmations[1]={at:after.sample.at,estimatedCost:0}]){
+  const v=copy(out);mutate(v);assert.equal(recovery.validSession(v),false);
+ }
+ // A later suffix replan must retain historical candidate scope and evidence.
+ const replacement={...thirdTrain,at:45,end:45,after:{...thirdTrain.after,stat:1040,energy:350},energy:30};
+ c={playerId:id,record:recovered,journalPending:false,decision:{kind:"replan",started:s.started,index:3,at:s.started+44000,reason:"Reviewed remaining gym plan",attestedNoAdditionalActions:true,remaining:[replacement],deadline:null,cycleSpend:null}};
+ const replanned=(await prep("replan")).after,rs=JSON.parse(val(replanned,sess));
+ assert.deepEqual(rs.checkpointConfirmations,out.checkpointConfirmations);assert.equal(rs.notBefore,s.started+45000);
+ c=decision(replanned,s.started+45000,0);const complete=(await prep("confirm")).after;
+ const final=JSON.parse(val(complete,sess));assert.deepEqual(final.completed,{0:s.started+100,1:null,2:null,3:s.started+45000});
+ assert.deepEqual(final.checkpointConfirmations,out.checkpointConfirmations);
+ const rc={playerId:id,record:complete,journalPending:false};
+ const retired=(await retire.prepare(id,rc,true,()=>rc,yes,options)).after;
+ assert.equal(rows(retired,spend).at(-1).cost,900);
+ assert.deepEqual(JSON.parse(rows(retired,hist)[0].retirement.sessionRaw).checkpointConfirmations,out.checkpointConfirmations);
+ const near={...secondTrain,after:{...secondTrain.after,stat:1011}},ambiguous={...after,sample:{...after.sample,stat:1010,energy:390}};
+ assert.equal(recovery.checkpointMatch([train,near],0,before,ambiguous,10),null);
+ assert.equal(recovery.checkpointMatch([xanax,train],0,before,after,10),null);
+ // Deterministic long-gap match in a single UTC day (pure evidence test).
+ const noon=Math.floor(s.started/86400000)*86400000+43200000,b=sample(noon);
+ const long=sample(noon+360000,{energy:380,stat:1020,drug:628,happy:4990});
+ assert.equal(recovery.checkpointMatch(s.actions,1,b,long,10),3);
+ const tooLong=sample(noon+7*3600000,{energy:380,stat:1020,drug:0,happy:4990});
+ assert.equal(recovery.checkpointMatch(s.actions,1,b,tooLong,10),null);
+ const fake=fakeDatabase(armed),db=await g.open({indexedDB:fake.indexedDB});
+ c=review;const invoke=()=>db.recoverTrainingCheckpoint(id,copy(c),true,()=>c,guard,options);
+ fake.afterPut(()=>{c={...review,journalPending:true}});await assert.rejects(()=>invoke(),/hold/);assert.deepEqual(fake.current,armed);
+ c=review;fake.afterPut(null);fake.quota(true);await assert.rejects(()=>invoke(),/Quota/);assert.deepEqual(fake.current,armed);
+ fake.quota(false);assert.equal((await invoke()).status,"committed");const durable=fake.current;
+ assert.equal((await invoke()).status,"stale");assert.deepEqual(fake.current,durable);
+ assert.deepEqual(JSON.parse(val(durable,sess)).checkpointConfirmations,out.checkpointConfirmations);db.close();
 }
 module.exports=run;
 if(require.main===module)run().catch(e=>{console.error(e);process.exitCode=1;});

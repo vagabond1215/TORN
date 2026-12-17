@@ -1037,3 +1037,8 @@ See [transactional observed training progression](training-observed-transaction-
 ### Reviewed remaining-plan reconciliation · 16 December 2026
 
 See [transactional remaining-plan reconciliation](training-replan-transaction-20261216.md) for dormant reviewed suffix replacement, retained baseline and plan evidence, monotonic review history, conservative expenditure reserve, 696 adapted assertions and unexecuted native replan probe. Historical checkpoint reconciliation and held recovery remain pending. All production activation and independent PR gates remain HOLD.
+
+
+### Reviewed historical checkpoint reconciliation · 16 December 2026
+
+See [reviewed historical checkpoint reconciliation](training-checkpoint-transaction-20261216.md) for the dormant gym-only grouped recovery boundary, explicit unknown event times/quantities/cost, historical scope preservation across replan, 751 adapted assertions and unexecuted native checkpoint mode. Missing baseline, mixed/paid or ambiguous prefixes and held-session recovery remain pending. All production activation and independent PR gates remain HOLD.

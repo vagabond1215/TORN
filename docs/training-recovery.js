@@ -108,8 +108,64 @@ const tornTrainingRecovery=(()=>{
     return false;
   }
   const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+  // A checkpoint is heuristic support for a reviewed gym-only prefix,
+  // never verification of an individual action or actual quantity/cost.
+  function checkpointMatch(actions,from,b,a,gymCost){
+    if(low(a)<=high(b)||high(a)-low(b)>21600000||
+       Math.floor(low(b)/86400000)!==Math.floor(high(a)/86400000))return null;
+    const before=b.sample,after=a.sample,elapsed=(after.cdAt-before.cdAt)/1000;
+    if(before.cap!==after.cap||before.maxHappy!==after.maxHappy||before.refillUsed!==after.refillUsed||
+       Math.abs(after.drug-Math.max(0,before.drug-elapsed))>10||
+       Math.abs(after.booster-Math.max(0,before.booster-elapsed))>10||
+       after.happy>before.happy+25||after.stat<=before.stat)return null;
+    const gain=after.stat-before.stat,regen=Math.ceil((high(a)-low(b))/300000)*5+5;
+    let plannedGain=0,energy=0;const matches=[];
+    for(let i=from;i<Math.min(actions.length,from+20);i++){
+      const step=actions[i],delta=step.after.stat-step.before.stat;
+      if(step.type!=="train"||delta<=0||step.energy<gymCost||!Number.isInteger(step.energy/gymCost))break;
+      plannedGain+=delta;energy+=step.energy;
+      const net=before.energy-after.energy;
+      if(Math.abs(gain-plannedGain)<=Math.max(1,plannedGain*.2)&&net<=energy&&net>=energy-regen)
+        matches.push(i+1);
+    }
+    if(actions.slice(from,from+21).length===21&&actions.slice(from,from+21).every(a=>a.type==="train"))return null;
+    return matches.length===1?matches[0]:null;
+  }
   const unknownPeriods=()=>[1,7,28].map(days=>({days,gain:null,value:null,energy:null,costs:null}));
   const replanWatermark=s=>s.planChanges?.at(-1)?.at??s.started-1;
+  const checkpointAt=(s,i)=>s.checkpointConfirmations?.find(g=>g.from<=i&&i<g.through);
+  const evidenceEnd=(s,i)=>i<0?s.started-1:s.manualConfirmations[i]?.at??checkpointAt(s,i)?.at??high(s.observedConfirmations[i].after);
+  const evidenceStart=(s,i)=>s.manualConfirmations[i]?(s.manualConfirmations[i].baseline?low(s.manualConfirmations[i].baseline):s.manualConfirmations[i].at):
+    low(checkpointAt(s,i)?.baseline??s.observedConfirmations[i].baseline);
+  function checkpointGroups(s,now,owner){
+    if(!own(s,"checkpointConfirmations"))return new Map();
+    const groups=s.checkpointConfirmations;
+    if(!Array.isArray(groups)||!groups.length||groups.length>12)throw Error("Invalid checkpoint groups");
+    const byIndex=new Map();let previous=-1;
+    for(const g of groups){
+      if(!shape(g,["from","through","at","reason","attestedPrefix","attestedNoOtherActions","baseline","after","estimatedCost","actualQuantities"])||
+        !int(g.from,0,s.index-1)||!int(g.through,g.from+1,Math.min(s.index,g.from+20))||g.from<previous||
+        !observed(g.at,now)||g.at>now||!str(g.reason,300)||g.attestedPrefix!==true||g.attestedNoOtherActions!==true||
+        g.estimatedCost!==null||g.actualQuantities!==null||
+        !observation(g.baseline,owner,s.statKey,now)||!observation(g.after,g.baseline.playerId,s.statKey,now)||
+        g.at<high(g.after)||g.at-low(g.after)>120000)throw Error("Invalid historical checkpoint");
+      // Reconstruct the remaining plan as it stood when the group was
+      // reviewed; later suffix changes cannot alter match alternatives.
+      let reviewedActions=s.actions;
+      if(s.planChanges!==undefined){
+        if(!Array.isArray(s.planChanges)||s.planChanges.length>12)throw Error("Invalid checkpoint plan history");
+        for(const c of [...s.planChanges].reverse())if(c.at>g.at){
+          if(c.index<g.through)throw Error("Checkpoint overlaps plan change");
+          reviewedActions=[...reviewedActions.slice(0,c.index),...c.before.remaining];
+        }
+      }
+      if(checkpointMatch(reviewedActions,g.from,g.baseline,g.after,s.gym.energy)!==g.through)
+        throw Error("Historical checkpoint no longer matches reviewed plan");
+      previous=g.through;
+      for(let i=g.from;i<g.through;i++)byIndex.set(i,g);
+    }
+    return byIndex;
+  }
   const planPeriods=p=>Array.isArray(p)&&p.length===3&&p.every(period)&&new Set(p.map(v=>v.days)).size===3;
   const deadlineOK=(before,after)=>nullable(after,date)&&(before===null||after!==null&&after<=before);
   const reserveOK=(before,after)=>nullable(after,amount)&&(before===null||after!==null&&after>=before);
@@ -124,13 +180,13 @@ const tornTrainingRecovery=(()=>{
     if(!Array.isArray(changes)||!changes.length||changes.length>12||!own(x,"manualConfirmations")||
       own(x,"sequence")||!same(x.periods,unknownPeriods()))return false;
     let actions=x.actions,deadline=x.deadline??null,reserve=x.cycleSpend,periods=x.periods,seq=null;
-    const confirmedAt=i=>i<0?x.started-1:x.manualConfirmations[i]?.at??high(x.observedConfirmations[i].after);
-    const evidenceStart=i=>x.manualConfirmations[i]?x.manualConfirmations[i].baseline?low(x.manualConfirmations[i].baseline):x.manualConfirmations[i].at:low(x.observedConfirmations[i].baseline);
+    const confirmedAt=i=>evidenceEnd(x,i);
+    const startsAt=i=>evidenceStart(x,i);
     for(let j=changes.length-1;j>=0;j--){
       const c=changes[j];
       if(!shape(c,["index","at","reason","attestedNoAdditionalActions","before","after","baseline"])||
         !int(c.index,0,x.index)||!observed(c.at,now)||c.at>now||c.at<=confirmedAt(c.index-1)||
-        c.index<x.index&&c.at>=evidenceStart(c.index)||!str(c.reason,300)||c.attestedNoAdditionalActions!==true||
+        c.index<x.index&&c.at>=startsAt(c.index)||!str(c.reason,300)||c.attestedNoAdditionalActions!==true||
         (j>0&&(c.index<changes[j-1].index||c.at<=changes[j-1].at))||
         !shape(c.before,["remaining","deadline","cycleSpend","periods","sequence","notBefore"])||
         !shape(c.after,["remaining","deadline","cycleSpend","notBefore"])||
@@ -163,7 +219,7 @@ const tornTrainingRecovery=(()=>{
   }
   function validSession(x,now=Date.now(),playerId=null){
     const required=["version","label","source","stat","statKey","budget","excludeOwned","confirmedSpend","periods","drugRisk","started","index","actions","cycleSpend","notBefore","completed","timing","gym","maxEnergy"];
-    const keys=[...required,"sequence","deadline","recovered","lastConfirmed","drugUntil","boosterUntil","refillDay","statCheckpoint","watch","manualConfirmations","observedConfirmations","observationBaseline","planChanges"];
+    const keys=[...required,"sequence","deadline","recovered","lastConfirmed","drugUntil","boosterUntil","refillDay","statCheckpoint","watch","manualConfirmations","observedConfirmations","observationBaseline","planChanges","checkpointConfirmations"];
     if(!shape(x,keys,required)||x.version!==1||!Object.values(templates).includes(x.label)||!["natural","optimal-budget"].includes(x.source)||!own(names,x.statKey)||names[x.statKey]!==x.stat||!nullable(x.budget,amount)||!bool(x.excludeOwned)||!amount(x.confirmedSpend)||!bool(x.drugRisk)||!observed(x.started,now)||!rows(x.actions)||!x.actions.length||!int(x.index,0,x.actions.length)||!nullable(x.cycleSpend,amount)||!date(x.notBefore)||!timing(x.timing)||!shape(x.gym,["name","energy","estimated"],["name","energy"])||!str(x.gym.name,120)||!int(x.gym.energy,1,1000)||!opt(x.gym.estimated,bool)||!int(x.maxEnergy,1,10000))return false;
     if(!Array.isArray(x.periods)||x.periods.length!==3||!x.periods.every(period)||new Set(x.periods.map(p=>p.days)).size!==3||!opt(x.sequence,sequence)||!opt(x.deadline,v=>nullable(v,date)))return false;
     if(x.sequence&&templates[x.sequence[0].id]!==x.label)return false;
@@ -174,23 +230,33 @@ const tornTrainingRecovery=(()=>{
     if(Object.values(x.completed).some(t=>t!==null&&(x.lastConfirmed===undefined||t>x.lastConfirmed)))return false;
     // Exact partition: legacy sessions remain readable, but transactional
     // sessions cannot mix unattributed recovered prefixes with evidence.
-    if(own(x,"observedConfirmations")||own(x,"observationBaseline")){
+    if(own(x,"observedConfirmations")||own(x,"observationBaseline")||own(x,"checkpointConfirmations")){
       if(!own(x,"manualConfirmations"))return false;
     }
     if(own(x,"manualConfirmations")){
       const m=x.manualConfirmations,o=own(x,"observedConfirmations")?x.observedConfirmations:{},r=own(x,"recovered")?x.recovered:{};
+      let groups;
+      try{groups=checkpointGroups(x,now,playerId);}catch{return false;}
       const cost=(v,i)=>nullable(v,n=>int(n))&&(x.actions[i].type!=="train"||v===0||v===null);
       if(!mapOf(m,x.index,(v,i)=>shape(v,["at","estimatedCost","baseline"],["at","estimatedCost"])&&v.at===x.completed[i]&&
         observed(v.at,now)&&v.at!==null&&cost(v.estimatedCost,i)&&(!own(v,"baseline")||observation(v.baseline,playerId,x.statKey,now)))||
         !mapOf(o,x.index,(v,i)=>shape(v,["baseline","after","estimatedCost"])&&cost(v.estimatedCost,i)&&
           observation(v.baseline,playerId,x.statKey,now)&&observation(v.after,v.baseline.playerId,x.statKey,now)&&
           observedMatch(x.actions[i],v.baseline,v.after,x.timing,x.gym.energy))||
-        !mapOf(r,x.index,v=>v===true)||Object.keys(r).length!==Object.keys(o).length||
-        (own(x,"recovered")&&!Object.keys(o).length)||own(x,"watch"))return false;
+        !mapOf(r,x.index,v=>v===true)||Object.keys(r).length!==Object.keys(o).length+groups.size||
+        (own(x,"recovered")&&!Object.keys(r).length)||own(x,"watch"))return false;
       let total=0,previous=x.started-1,refillDay=null,boundOwner=playerId;
       for(let i=0;i<x.index;i++){
-        const manual=own(m,i),obs=own(o,i);
-        if(manual===obs||obs!==own(r,i))return false;
+        const manual=own(m,i),obs=own(o,i),group=groups.get(i);
+        if(Number(manual)+Number(obs)+Number(Boolean(group))!==1||(obs||Boolean(group))!==own(r,i))return false;
+        if(group){
+          if(x.completed[i]!==null)return false;
+          if(i===group.from){
+            if(low(group.baseline)<=previous||boundOwner!==null&&group.baseline.playerId!==boundOwner)return false;
+            boundOwner=group.baseline.playerId;previous=group.at;
+          }
+          continue;
+        }
         const v=manual?m[i]:o[i];
         if(manual){
           if(v.at<=previous)return false;
@@ -337,5 +403,5 @@ const tornTrainingRecovery=(()=>{
     if(!num(result.gain)||!num(result.used))throw Error("Invalid remaining projection");
     return {savedConfirmed:review.savedConfirmed,reviewedConfirmed:review.reviewedConfirmed,remaining:result.actions,generatedAt:result.generatedAt,gain:result.gain,used:result.used,complete:expected.length===0};
   }
-  return {validSession,validHistory,retirementSession,prepareReview,reviewKey,stageValue,parseStage,readStage,held,journalHeld,discardStage,evidenceReport,reviewPrefix,validatePreview,observation,observedMatch,observationLow:low,observationHigh:high,replanWatermark,unknownPeriods};
+  return {validSession,validHistory,retirementSession,prepareReview,reviewKey,stageValue,parseStage,readStage,held,journalHeld,discardStage,evidenceReport,reviewPrefix,validatePreview,observation,observedMatch,observationLow:low,observationHigh:high,replanWatermark,unknownPeriods,checkpointMatch};
 })();

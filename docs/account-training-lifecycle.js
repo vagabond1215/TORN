@@ -31,7 +31,7 @@ const tornTrainingLifecycle=(()=>{
     if(!exact(d,["kind","session"])||d.kind!=="create")throw Error("Exact creation decision required");
     const s=d.session;
     if(!tornTrainingRecovery.validSession(s,now)||!fresh(s.started,now)||s.index!==0||s.confirmedSpend!==0||s.notBefore!==0||
-       ["recovered","lastConfirmed","drugUntil","boosterUntil","refillDay","statCheckpoint","manualConfirmations","observedConfirmations","observationBaseline","planChanges"].some(k=>Object.hasOwn(s,k))||
+       ["recovered","lastConfirmed","drugUntil","boosterUntil","refillDay","statCheckpoint","manualConfirmations","observedConfirmations","observationBaseline","planChanges","checkpointConfirmations"].some(k=>Object.hasOwn(s,k))||
        (s.watch&&(s.watch.sample!==null||Object.hasOwn(s.watch,"issue"))))throw Error("Fresh unstarted training plan required");
     if(s.deadline!=null&&s.deadline<=now)throw Error("Reviewed training deadline expired");
     availableStart(s,historyRows,receipts);
@@ -183,9 +183,43 @@ const tornTrainingLifecycle=(()=>{
     if(JSON.stringify(historyRows).length+JSON.stringify(JSON.stringify(out)).length>=500000)throw Error("Training archive byte capacity requires review");
     return out;
   }
+  // Review a bounded historical gym-only prefix against the durable
+  // earlier baseline. This is not the automatic legacy checkpoint writer.
+  function recover(d,s,id,historyRows,receipts,now){
+    if(!Object.hasOwn(s,"manualConfirmations")||
+      !exact(d,["kind","started","index","through","at","reason","attestedPrefix","attestedNoOtherActions","sample"])||
+      d.kind!=="recover"||d.started!==s.started||d.index!==s.index||
+      !Number.isSafeInteger(d.through)||d.through<=s.index||d.through>s.actions.length||d.through-s.index>20||
+      d.attestedPrefix!==true||d.attestedNoOtherActions!==true||typeof d.reason!=="string"||!d.reason.trim()||d.reason.length>300)
+      throw Error("Explicit historical checkpoint and prefix review required");
+    const b=s.observationBaseline,a=d.sample;
+    if(!b)throw Error("Persisted historical baseline required");
+    sample(a,s,id,now);
+    if(!fresh(d.at,now)||d.at<high(a)||d.at-low(a)>120000||
+      d.at<=Math.max(s.lastConfirmed??s.started-1,tornTrainingRecovery.replanWatermark(s),high(b)))
+      throw Error("Historical checkpoint review time conflicts with evidence");
+    if(s.deadline!=null&&high(a)>=s.deadline)throw Error("Historical checkpoint crosses reviewed deadline");
+    if((s.checkpointConfirmations?.length??0)>=12)throw Error("Historical checkpoint history full");
+    if(tornTrainingRecovery.checkpointMatch(s.actions,s.index,b,a,s.gym.energy)!==d.through)
+      throw Error("Historical checkpoint does not uniquely support reviewed gym prefix");
+    availableStart(s,historyRows,receipts);
+    const completed={...s.completed},recovered={...s.recovered};
+    for(let i=s.index;i<d.through;i++){completed[i]=null;recovered[i]=true;}
+    const next=s.actions[d.through],last=s.actions[d.through-1],at=d.at;
+    const out={...s,index:d.through,completed,recovered,lastConfirmed:at,
+      checkpointConfirmations:[...s.checkpointConfirmations??[],{from:s.index,through:d.through,at,reason:d.reason,
+        attestedPrefix:true,attestedNoOtherActions:true,baseline:b,after:a,estimatedCost:null,actualQuantities:null}],
+      drugUntil:Math.max(s.drugUntil??0,Math.ceil(a.sample.cdAt+a.sample.drug*1000)),
+      boosterUntil:Math.max(s.boosterUntil??0,Math.ceil(a.sample.cdAt+a.sample.booster*1000)),
+      notBefore:next?Math.max(s.notBefore,Math.ceil(at+Math.max(0,next.at-last.at)*1000),at+1):0};
+    if(next?.midnightRefill)out.notBefore=Math.max(out.notBefore,(day(at)+1)*86400000);
+    delete out.observationBaseline;delete out.watch;delete out.statCheckpoint;
+    if(JSON.stringify(historyRows).length+JSON.stringify(JSON.stringify(out)).length>=500000)throw Error("Training archive byte capacity requires review");
+    return out;
+  }
   async function prepare(playerId,reviewed,approved,read,guard,mode,options={}){
     const id=tornAccountStorage.owner(playerId);
-    if(approved!==true||typeof read!=="function"||!["create","confirm","baseline","observe","replan"].includes(mode))throw Error("Explicit training review required");
+    if(approved!==true||typeof read!=="function"||!["create","confirm","baseline","observe","replan","recover"].includes(mode))throw Error("Explicit training review required");
     const c=context(id,read,guard);
     if(!same(c,reviewed))throw Error("Training context changed; review again");
     const before=c.record,b=before.bundle;
@@ -201,7 +235,7 @@ const tornTrainingLifecycle=(()=>{
     }
     const {historyRows,receipts}=ledgerRows(b,prior),now=Date.now();
     const session=mode==="create"?create(c.decision,historyRows,receipts,now):mode==="confirm"?confirm(c.decision,s,historyRows,receipts,now):
-      mode==="baseline"?baseline(c.decision,s,id,now):mode==="observe"?observe(c.decision,s,id,historyRows,receipts,now):replan(c.decision,s,historyRows,receipts,now);
+      mode==="baseline"?baseline(c.decision,s,id,now):mode==="observe"?observe(c.decision,s,id,historyRows,receipts,now):mode==="replan"?replan(c.decision,s,historyRows,receipts,now):recover(c.decision,s,id,historyRows,receipts,now);
     if(!tornTrainingRecovery.validSession(session,now,id))throw Error("Invalid resulting training session");
     const records=b.records.filter(r=>r.section!==section);
     records.push({section,value:JSON.stringify(session)});
@@ -217,7 +251,10 @@ const tornTrainingLifecycle=(()=>{
     const assertCurrent=()=>{
       if(!same(context(id,read,guard),c))throw Error("Training context changed; review again");
       const now=Date.now(),stamp=mode==="create"?c.decision.session.started:c.decision.at;
-      if(mode==="baseline"||mode==="observe")sample(c.decision.sample,session,id,now);
+      if(mode==="baseline"||mode==="observe"||mode==="recover"){
+        sample(c.decision.sample,session,id,now);
+        if(mode==="recover"&&!fresh(stamp,now))throw Error("Historical checkpoint review expired");
+      }
       else if(!fresh(stamp,now)||(["create","replan"].includes(mode)&&session.deadline!=null&&session.deadline<=now))throw Error("Training review expired");
     };
     assertCurrent();

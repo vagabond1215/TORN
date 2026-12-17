@@ -47,3 +47,8 @@ node docs/tests/manual/account-training-retirement-tabs.cjs --quota
 ## Next bounded work
 
 Reviewed historical checkpoint reconciliation, retaining exact original evidence and explicitly unknown event times and consumption quantities. Never equate a heuristic checkpoint with proof of individual actions. Design a separate reviewed provenance for recovered prefixes (including legacy held review), no invented timestamps/charges, no automatic settlement of unverified Max Candy, retain uncertainty and no additional game actions. Then held-session recovery, fresh scheduler/deadline replan and early-return rehab, portable lineage-aware backup/recovery, durable migration and older-client isolation. Activation and rollback separately approved. Full native acceptance, inherited four faction/war failures, legacy cross-tab storage fork, authenticated account/inventory Restock, actual UI contention, older/suspended clients and combined #60/#61/persistence acceptance remain HOLD gates. No independent branch changes.
+
+
+### Reviewed historical checkpoint reconciliation · 16 December 2026
+
+See [reviewed historical checkpoint reconciliation](training-checkpoint-transaction-20261216.md) for the dormant gym-only grouped recovery boundary, explicit unknown event times/quantities/cost, historical scope preservation across replan, 751 adapted assertions and unexecuted native checkpoint mode. Missing baseline, mixed/paid or ambiguous prefixes and held-session recovery remain pending. All production activation and independent PR gates remain HOLD.

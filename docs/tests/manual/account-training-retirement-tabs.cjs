@@ -74,7 +74,7 @@ async function page(context,origin,name,id){
      },{once:true});
      return req;
     };
-    try{return await db[({create:"createTraining",confirm:"confirmTrainingAction",baseline:"armTrainingObservation",observe:"confirmObservedTrainingAction",replan:"replanTraining"})[decision.kind]](id,evidence,true,()=>evidence,guard);}
+    try{return await db[({create:"createTraining",confirm:"confirmTrainingAction",baseline:"armTrainingObservation",observe:"confirmObservedTrainingAction",replan:"replanTraining",recover:"recoverTrainingCheckpoint"})[decision.kind]](id,evidence,true,()=>evidence,guard);}
     finally{IDBObjectStore.prototype.put=original;IDBDatabase.prototype.transaction=transaction;}
    },
    read:()=>db.readTrainingRetirement(id,lease()),
@@ -172,15 +172,16 @@ async function completedEpoch(context,origin){
   await assert.rejects(()=>a.evaluate(review=>fixture.retire({review}),review),/epoch/);
  }finally{await Promise.all([a.close(),b.close()]);}
 }
-async function lifecycle(context,origin,observedMode=false,replanMode=false){
+async function lifecycle(context,origin,observedMode=false,replanMode=false,checkpointMode=false){
  const name="torn-lifecycle-fixture:"+randomUUID(),id="999999913",a=await page(context,origin,name,id),b=await page(context,origin,name,id);
  try{
   assert.equal((await a.evaluate(()=>fixture.seedIdle())).status,"committed");
   const idle=(await a.evaluate(()=>fixture.ordinaryRead())).record,baseStart=Date.now()-60000;
-  const started=(observedMode||replanMode)&&Math.floor(baseStart/86400000)!==Math.floor((baseStart+40000)/86400000)?baseStart-45000:baseStart;
+  const started=(observedMode||replanMode||checkpointMode)&&Math.floor(baseStart/86400000)!==Math.floor((baseStart+40000)/86400000)?baseStart-45000:baseStart;
   const state={energy:150,happy:5000,drug:0,booster:0,stat:1000},boost={...state,energy:400,drug:1000};
   const actions=[{type:"xanax",at:0,end:0,quantity:1,energy:null,before:state,after:boost,reason:null},
    {type:"train",at:10,end:10,quantity:1,energy:10,before:boost,after:{...boost,energy:390,stat:1010},reason:null}];
+  if(checkpointMode)actions.push({...actions[1],at:20,end:20,before:actions[1].after,after:{...actions[1].after,energy:380,stat:1020}});
   const session={version:1,label:"Maximum Energy",source:"optimal-budget",stat:"Strength",statKey:"strength",budget:900,excludeOwned:true,confirmedSpend:0,periods:[1,7,28].map(days=>({days,gain:null,value:null,energy:null,costs:null})),drugRisk:true,started,index:0,actions,cycleSpend:900,notBefore:0,completed:{},timing:{xanaxCD:1000,ecstasyCD:1000,boosterCap:86400,candyCD:100,dvdCD:100},gym:{name:"Gym",energy:10},maxEnergy:150};
   const create={kind:"create",session};
   const first=await a.evaluate(()=>fixture.review());
@@ -215,8 +216,27 @@ async function lifecycle(context,origin,observedMode=false,replanMode=false){
   assert.deepEqual(s.manualConfirmations,{0:{at:started+100,estimatedCost:100}});
   assert.deepEqual(s.actions,actions);assert.equal(val(confirmed,"activity-spend"),val(idle,"activity-spend"));
   assert.equal(val(confirmed,"training-spend-estimates"),val(idle,"training-spend-estimates"));
-  let complete,expectedManual={0:{at:started+100,estimatedCost:100}},expectedObserved,expectedChanges;
-  if(replanMode){
+  let complete,expectedManual={0:{at:started+100,estimatedCost:100}},expectedObserved,expectedChanges,expectedCheckpoint;
+  if(checkpointMode){
+   const sample=(at,patch={})=>({playerId:id,source:"API",statKey:"strength",sample:{at,barAt:at,cdAt:at+100,statAt:at+200,refillAt:at+300,energy:400,cap:150,happy:5000,maxHappy:5000,drug:988,booster:0,stat:1000,refillUsed:false,...patch}});
+   const before=sample(started+12000),after=sample(started+32000,{energy:380,stat:1020,drug:968,happy:4990});
+   const armed=await race({kind:"baseline",started,index:1,action:actions[1],sample:before});
+   await b.evaluate(()=>fixture.reopen());assert.deepEqual((await b.evaluate(()=>fixture.read())).record,armed);
+   const decision={kind:"recover",started,index:1,through:3,at:started+33000,reason:"Reviewed historical gym prefix",attestedPrefix:true,attestedNoOtherActions:true,sample:after};
+   for(const interrupt of ["hold","epoch","close"]){
+    const review=await a.evaluate(()=>fixture.review());
+    await assert.rejects(()=>a.evaluate(args=>fixture.lifecycle(args),{review,decision,interrupt}),/hold|epoch|closed|abort/i);
+    assert.deepEqual((await b.evaluate(()=>fixture.read())).record,armed);
+    if(interrupt==="close")await a.evaluate(()=>fixture.reopen());
+   }
+   complete=await race(decision);
+   expectedCheckpoint=[{from:1,through:3,at:decision.at,reason:decision.reason,attestedPrefix:true,attestedNoOtherActions:true,baseline:before,after,estimatedCost:null,actualQuantities:null}];
+   const recovered=JSON.parse(val(complete,"training-session-review"));
+   assert.deepEqual(recovered.completed,{0:started+100,1:null,2:null});
+   assert.deepEqual(recovered.checkpointConfirmations,expectedCheckpoint);
+   assert.equal(recovered.confirmedSpend,100);assert.deepEqual(recovered.manualConfirmations,expectedManual);
+   assert.equal(recovered.observationBaseline,undefined);
+  }else if(replanMode){
    const stamp=started+12000,sample={playerId:id,source:"API",statKey:"strength",sample:{at:stamp,barAt:stamp,cdAt:stamp+100,statAt:stamp+200,refillAt:stamp+300,energy:400,cap:150,happy:5000,maxHappy:5000,drug:988,booster:0,stat:1000,refillUsed:false}};
    const armed=await race({kind:"baseline",started,index:1,action:actions[1],sample});
    const replacement={...actions[1],at:30,end:30,energy:20,after:{...actions[1].after,energy:380,stat:1020}};
@@ -262,21 +282,22 @@ async function lifecycle(context,origin,observedMode=false,replanMode=false){
    complete=(await b.evaluate(()=>fixture.read())).record;
    expectedManual[1]={at:started+10100,estimatedCost:null};
   }
-  assert.equal(complete.generation,replanMode?6:observedMode?5:4);assert.equal(JSON.parse(val(complete,"training-session-review")).index,2);
+  assert.equal(complete.generation,replanMode?6:observedMode||checkpointMode?5:4);assert.equal(JSON.parse(val(complete,"training-session-review")).index,checkpointMode?3:2);
   const retirement=await b.evaluate(()=>fixture.review());
   assert.equal((await b.evaluate(review=>fixture.retire({review}),retirement)).status,"committed");
   const final=(await a.evaluate(()=>fixture.ordinaryRead())).record;check(complete,final,false);
-  assert.equal(final.generation,replanMode?7:observedMode?6:5);
+  assert.equal(final.generation,replanMode?7:observedMode||checkpointMode?6:5);
   const archived=JSON.parse(JSON.parse(val(final,"training-cycle-history"))[0].retirement.sessionRaw);
   assert.deepEqual(archived.manualConfirmations,expectedManual);
   assert.deepEqual(archived.observedConfirmations,expectedObserved);
   assert.deepEqual(archived.planChanges,expectedChanges);
+  assert.deepEqual(archived.checkpointConfirmations,expectedCheckpoint);
   await b.evaluate(()=>fixture.reopen());assert.deepEqual((await b.evaluate(()=>fixture.ordinaryRead())).record,final);
   assert.equal((await a.evaluate(()=>fixture.otherOwner())).status,"absent");
  }finally{await Promise.all([a.close(),b.close()]);}
 }
 async function main(){
- const arg=process.argv[2]??"10",quota=arg==="--quota",observedMode=arg==="--observed",replanMode=arg==="--replan",lifecycleMode=arg==="--lifecycle"||observedMode||replanMode,trials=quota?1:lifecycleMode?Number(process.argv[3]??"10"):Number(arg);
+ const arg=process.argv[2]??"10",quota=arg==="--quota",observedMode=arg==="--observed",replanMode=arg==="--replan",checkpointMode=arg==="--checkpoint",lifecycleMode=arg==="--lifecycle"||observedMode||replanMode||checkpointMode,trials=quota?1:lifecycleMode?Number(process.argv[3]??"10"):Number(arg);
  assert.ok(Number.isInteger(trials)&&trials>=1&&trials<=100);
  let browser;
  try{
@@ -285,7 +306,7 @@ async function main(){
   browser=await chromium.launch({channel:"chrome",ignoreDefaultArgs:["--no-sandbox"]});
   for(let i=0;i<trials;i++){
    const context=await browser.newContext();
-   try{if(lifecycleMode)await lifecycle(context,origin,observedMode,replanMode);else{await scenario(context,origin,false,quota);if(!quota)await scenario(context,origin,true);await completedEpoch(context,origin);}}
+   try{if(lifecycleMode)await lifecycle(context,origin,observedMode,replanMode,checkpointMode);else{await scenario(context,origin,false,quota);if(!quota)await scenario(context,origin,true);await completedEpoch(context,origin);}}
    finally{await context.close();}
    console.log("PASS "+(lifecycleMode?"lifecycle":"retirement")+" trial "+(i+1));
   }
