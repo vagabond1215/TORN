@@ -32,12 +32,21 @@ const tornAccountStorage=(()=>{
   const nullableMoney=v=>v===null||num(v);
   const observedDate=v=>date(v)&&v<=Date.now()+1000;
   const rehabBaseline=v=>v===null||shape(v,["count","cost","at"])&&int(v.count)&&nullableMoney(v.cost)&&observedDate(v.at);
+  // Durable receipt for explicitly reviewed early return; timestamps are
+  // observations, not an inferred flight or individual rehabilitation log.
+  const earlyReturn=(v,e)=>shape(v,["plannedEnd","count","cost","statsAt","profileAt","travelAt","racesAt","cooldownsAt","drug","booster","attestedReturned"])&&Object.keys(v).length===11&&
+    int(v.plannedEnd,e.completedAt+1,8640000000000000)&&int(v.count,e.rehabBaseline.count+1,e.rehabBaseline.count+1)&&
+    (v.cost===null||int(v.cost))&&(e.rehabBaseline.cost===null||v.cost===null||v.cost>=e.rehabBaseline.cost)&&
+    e.rehabCost===(e.rehabBaseline.cost===null||v.cost===null?null:v.cost-e.rehabBaseline.cost)&&
+    int(v.statsAt,e.start,e.completedAt)&&v.statsAt>e.rehabBaseline.at&&e.completedAt-v.statsAt<=120000&&
+    ["profileAt","travelAt","racesAt","cooldownsAt"].every(k=>int(v[k],v.statsAt,e.completedAt))&&
+    num(v.drug,0,30*86400)&&num(v.booster,0,30*86400)&&v.attestedReturned===true;
   const event=e=>{
-    if(!shape(e,["id","kind","title","start","end","blocking","source","rehabBaseline","completedAt","rehabCost","recoveryReview"])||!safeKey(e.id)||!one(e.kind,eventsKinds)||!str(e.title,100)||!e.title.trim()||!date(e.start)||!int(e.end,e.start+1,8640000000000000)||!bool(e.blocking)||e.source!=="manual")return false;
-    if(e.kind!=="rehab")return ["rehabBaseline","completedAt","rehabCost","recoveryReview"].every(k=>!own(e,k));
+    if(!shape(e,["id","kind","title","start","end","blocking","source","rehabBaseline","completedAt","rehabCost","recoveryReview","earlyReturn"])||!safeKey(e.id)||!one(e.kind,eventsKinds)||!str(e.title,100)||!e.title.trim()||!date(e.start)||!int(e.end,e.start+1,8640000000000000)||!bool(e.blocking)||e.source!=="manual")return false;
+    if(e.kind!=="rehab")return ["rehabBaseline","completedAt","rehabCost","recoveryReview","earlyReturn"].every(k=>!own(e,k));
     if(!opt(e.rehabBaseline,rehabBaseline)||e.rehabBaseline&&e.rehabBaseline.at>e.start+1000)return false;
-    if(own(e,"completedAt"))return observedDate(e.completedAt)&&e.completedAt>=e.start&&e.end===Math.max(e.start+1,e.completedAt)&&e.blocking===false&&e.rehabBaseline!=null&&own(e,"rehabCost")&&nullableMoney(e.rehabCost)&&!own(e,"recoveryReview");
-    return !own(e,"rehabCost")&&(!own(e,"recoveryReview")||e.recoveryReview===true&&e.rehabBaseline!=null);
+    if(own(e,"completedAt"))return observedDate(e.completedAt)&&e.completedAt>=e.start&&e.end===Math.max(e.start+1,e.completedAt)&&e.blocking===false&&e.rehabBaseline!=null&&own(e,"rehabCost")&&nullableMoney(e.rehabCost)&&!own(e,"recoveryReview")&&(!own(e,"earlyReturn")||earlyReturn(e.earlyReturn,e));
+    return !own(e,"earlyReturn")&&!own(e,"rehabCost")&&(!own(e,"recoveryReview")||e.recoveryReview===true&&e.rehabBaseline!=null);
   };
   const events=v=>list(v,event,300)&&new Set(v.map(e=>e.id)).size===v.length;
   function restoredValue(row){

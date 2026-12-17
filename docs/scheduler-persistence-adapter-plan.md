@@ -133,3 +133,8 @@ See [changed gym contract](training-changed-gym-20261217.md). Explicit fresh gym
 ### Explicit elapsed calendar deadline release — 17 December 2026
 
 See [deadline release contract](training-deadline-release-20261217.md). One explicit gym-only release per session of a uniquely scheduler-derived, unchanged elapsed travel/racing/personal calendar cutoff; requires fresh post-window observations and explicit ended attestation. Original/manual and other historical/current ceilings remain enforced. Missing or edited row, tied source, active window, stale evidence or repeated release holds. 7454 adapted assertions across three fixtures; four JS/CJS syntax parses. Rehab early-return reconciliation next; native/authenticated acceptance remains pending. Release HOLD.
+
+
+### Reviewed rehabilitation early return — 17 December 2026
+
+See [early-return transaction contract](rehab-early-return-transaction-20261217.md). Separate dormant lease-backed in-window completion; explicit return/cost approval, unique counter increase, current home/profile/race/cooldown receipts, original planned end retained, exact transactional calendar/ledger/lineage CAS. No automatic posting, no action-time inference or training deadline release. Pre-start/held/active training cases and native/authenticated acceptance remain blocked. 234 adapted assertions across three fixtures; seven changed JS/CJS parses. Portable lineage-aware transactional backup/restore next. Release HOLD.

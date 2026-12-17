@@ -157,4 +157,13 @@ h.success("organizedcrime",{organizedcrime:{...oc.organizedCrime,slots:[{id:10,u
 assert.throws(()=>activity.readActivity("oc"),/requirements/);
 h.success("organizedcrime",{organizedcrime:null,organizedCrime:null});assert.throws(()=>activity.readActivity("oc"),/assignment/);
 h.rotate();assert.throws(()=>activity.readActivity("war"),/epoch/);
+const rehabHarness=make(),rehabLease=rehabHarness.lease();
+const counters={personalstats:[{name:"rehabs",value:6},{name:"rehabcost",value:350000}]};
+rehabHarness.success("rehabStats",counters);assert.deepEqual(rehabLease.read("rehabStats").data,{count:6,cost:350000});
+rehabHarness.success("rehabStats",{personalstats:[{name:"rehabs",value:6}]});assert.deepEqual(rehabLease.read("rehabStats").data,{count:6,cost:null});
+for(const bad of [{personalstats:[]},{personalstats:[{name:"rehabs",value:6},{name:"rehabs",value:6}]},{personalstats:[{name:"rehabs",value:"6"}]},{personalstats:[{name:"rehabs",value:6},{name:"rehabcost",value:-1}]},{...counters,_metadata:{links:{next:"next"}}}]){
+ rehabHarness.success("rehabStats",bad);assert.throws(()=>rehabLease.read("rehabStats"),/counter receipt|counters/);
+}
+rehabHarness.success("rehabStats",counters,"multi");assert.throws(()=>rehabLease.read("rehabStats"),/individual/);
+rehabHarness.success("rehabStats",counters);rehabHarness.fail("rehabStats");assert.throws(()=>rehabLease.read("rehabStats"),/receipt/);
 console.log("PASS coordinator receipt lease, source identity, exact field mapping and unsupported policy holds.");

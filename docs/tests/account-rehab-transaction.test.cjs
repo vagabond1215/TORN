@@ -63,7 +63,54 @@ async function run(){
  c=initial;fake.setAfterPut(null);const committed=await complete();assert.equal(committed.status,"committed");assert.equal(committed.cost,250000);
  const result=fake.current;assert.equal(result.generation,2);const stale=await complete();assert.equal(stale.status,"stale");assert.deepEqual(fake.current,result);
  c={...c,record:result};assert.equal((await complete()).status,"review");assert.deepEqual(fake.current,result);
- db.close();console.log("Transactional rehab completion: reviewed counter evidence, old expenses, unknown cost, duplicate/capacity/ambiguity, freshness, epoch, post-put abort, stale CAS and no second charge passed.");
+ db.close();
+ // New early-return path requires explicit approval and real lease
+ // receipts, not a home assumption from profile status.
+ const src=data=>({playerId:id,at:at-1000,origin:"API",cached:false,error:false,failure:false,coverage:"complete",data});
+ const base={rehabStats:src({count:6,cost:350000}),profile:src({status:"okay"}),travel:src({home:true}),races:src({idle:true}),cooldowns:src({drug:123,booster:456})};
+ let sources=copy(base),epoch=true,clock=at;
+ const lease={playerId:id,isCurrent:()=>epoch,read:k=>copy(sources[k])};
+ const read=()=>{const {observation,...raw}=c;return raw;};
+ const opts={...options,now:()=>clock};
+ const review=()=>g.readEarly(id,read,lease,opts.now);
+ const makeDecision=(v=review(),cost=250000)=>({eventId:event.id,cost,evidence:copy(v.observation),attestedReturned:true});
+ const earlyPrep=()=>{const v=review();return g.prepareEarly(id,v,makeDecision(v),true,read,lease,opts);};
+ const reset=async()=>{c=await fixture();sources=copy(base);epoch=true;clock=at;};
+ await reset();const e=await earlyPrep(),row=JSON.parse(value(e.after,"calendar-events"))[0];
+ assert.equal(e.status,"candidate");assert.equal(row.start,event.start);assert.equal(row.end,at);assert.equal(row.completedAt,at);assert.equal(row.blocking,false);
+ assert.equal(row.earlyReturn.plannedEnd,event.end);assert.equal(row.earlyReturn.drug,123);assert.equal(row.earlyReturn.booster,456);
+ assert.equal(row.earlyReturn.attestedReturned,true);assert.equal(row.rehabCost,250000);assert.equal(e.assertCurrent(),true);
+ assert.deepEqual(JSON.parse(value(e.after,"activity-spend")),[oldSpend,{id:"rehab-fixture",kind:"rehab",at:at-1000,cost:250000,source:"API counter delta"}]);
+ await tx.verify(e.after.bundle,id,options);
+ for(const patch of [{plannedEnd:at},{count:7},{cost:1},{travelAt:at-2000},{drug:-1},{attestedReturned:false}]){
+  const bad=copy(row);Object.assign(bad.earlyReturn,patch);
+  await assert.rejects(()=>fixture([bad]),/invalid|Invalid/);
+ }
+ await assert.rejects(()=>g.prepareEarly(id,review(),makeDecision(),false,read,lease,opts),/approval/);
+ await assert.rejects(()=>g.prepareEarly(id,review(),{...makeDecision(),attestedReturned:false},true,read,lease,opts),/Exact/);
+ for(const [k,patch] of [["travel",{data:{home:false}}],["races",{data:{idle:false}}],["profile",{data:{status:"traveling"}}],
+ ["cooldowns",{data:{drug:-1,booster:0}}],["travel",{at:at-1001}],["rehabStats",{data:{count:7,cost:350000}}],["rehabStats",{data:{count:6,cost:1}}]]){
+  await reset();Object.assign(sources[k],patch);assert.equal((await earlyPrep()).status,"review");
+ }
+ for(const patch of [{cached:true},{playerId:"456"},{at:at-120001},{failure:true}]){
+  await reset();Object.assign(sources.travel,patch);assert.throws(review,/receipt/);
+ }
+ await reset();c=await fixture([{...event,start:at+1000,end:at+60000}]);assert.equal((await earlyPrep()).status,"review");
+ await reset();c=await fixture([{...event,end:at-500}]);assert.equal((await earlyPrep()).status,"review");
+ await reset();c=await fixture([event,{id:"travel",kind:"travel",title:"Other trip",start:at-10000,end:at+10000,blocking:true,source:"manual"}]);assert.equal((await earlyPrep()).status,"review");
+ await reset();c=await fixture([event,{...event,id:"future",start:at+1000,end:at+120000}]);assert.equal((await earlyPrep()).status,"review");
+ await reset();sources.rehabStats.data.cost=null;const noPrice=review();
+ const unpricedEarly=await g.prepareEarly(id,noPrice,makeDecision(noPrice,null),true,read,lease,opts);
+ assert.equal(unpricedEarly.cost,null);assert.equal(value(unpricedEarly.after,"activity-spend"),value(c.record,"activity-spend"));
+ await reset();const pending=await earlyPrep();clock=at+5001;assert.throws(()=>pending.assertCurrent(),/expired|time/);
+ await reset();const earlyFake=fakeDatabase(c.record),earlyDB=await tx.open({indexedDB:earlyFake.indexedDB}),before=copy(c.record);
+ const finish=()=>{const v=review();return earlyDB.completeEarlyRehab(id,v,makeDecision(v),true,read,lease,opts);};
+ earlyFake.setAfterPut(()=>{sources.travel.data.home=false;});await assert.rejects(finish,/context changed/);assert.deepEqual(earlyFake.current,before);
+ sources=copy(base);earlyFake.setAfterPut(()=>{epoch=false;});await assert.rejects(finish,/epoch/);assert.deepEqual(earlyFake.current,before);
+ epoch=true;earlyFake.setAfterPut(null);const resultEarly=await finish();assert.equal(resultEarly.status,"committed");assert.equal(resultEarly.cost,250000);
+ const written=earlyFake.current;assert.equal(written.generation,2);assert.equal((await finish()).status,"stale");
+ c={...c,record:written};assert.equal((await finish()).status,"review");assert.deepEqual(earlyFake.current,written);
+ earlyDB.close();console.log("Transactional rehab completion: reviewed counter evidence, old expenses, unknown cost, duplicate/capacity/ambiguity, freshness, epoch, post-put abort, stale CAS and no second charge passed.");
 }
 module.exports=run;
 if(require.main===module)run().catch(e=>{console.error(e);process.exitCode=1});

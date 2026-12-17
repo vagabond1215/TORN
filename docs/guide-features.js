@@ -203,7 +203,7 @@ const tornGuideApi=(()=>{
   }
   // Training evidence covers precise fields, not entire selections or a
   // complete training policy. Do not infer missing values from UI defaults.
-  const trainingSelectionKeys=new Set(["bars","cooldowns","battlestats","refills","money","profile","inventory:Candy","inventory:Drug","inventory:Booster","itemCatalog","gym","gymCatalog","travel","races","factionWars","education","icons","perks","factionChain","organizedcrime"]);
+  const trainingSelectionKeys=new Set(["bars","cooldowns","battlestats","refills","money","profile","inventory:Candy","inventory:Drug","inventory:Booster","itemCatalog","gym","gymCatalog","travel","races","factionWars","education","icons","perks","factionChain","organizedcrime","rehabStats"]);
   const trainingValue=name=>name.startsWith("inventory:")?state.inventory[name.slice(10)]:state.data[name];
   function noteTrainingReceipt(name,mode="single"){
     if(!trainingSelectionKeys.has(name))return;
@@ -313,6 +313,16 @@ const tornGuideApi=(()=>{
           a!==undefined&&b!==undefined&&a!==b||typeof (a??b)!=="boolean"||
           Math.floor(info.at/86400000)!==Math.floor(at/86400000))throw Error("Incomplete or conflicting API refill status");
         data={used:a??b};
+      }else if(kind==="rehabStats"){
+        // Narrow individual personalstats response. Never normalize a
+        // missing/ambiguous cumulative counter to zero.
+        if(receipt.mode!=="single"||raw._metadata?.links?.next||!Array.isArray(raw.personalstats))
+          throw Error("Complete individual rehab counter receipt required");
+        const counts=raw.personalstats.filter(x=>x?.name==="rehabs"),costs=raw.personalstats.filter(x=>x?.name==="rehabcost");
+        if(counts.length!==1||!integer(counts[0].value)||costs.length>1||
+          costs.length===1&&costs[0].value!==null&&!integer(costs[0].value))
+          throw Error("Explicit unambiguous rehabilitation counters required");
+        data={count:counts[0].value,cost:costs.length?costs[0].value:null};
       }else if(kind==="money"){
         const points=raw.money?.points;
         if(!integer(points))throw Error("Incomplete API points");

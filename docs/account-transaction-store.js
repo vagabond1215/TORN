@@ -340,6 +340,9 @@ const tornAccountTransactionStore=(()=>{
       const candidate=await tornRehabTransaction.prepare(id,reviewed,decision,approved,readContext,guard,options);
       checkLive(guard);
       if(candidate.status!=="candidate")return candidate;
+      return commitRehabCandidate(id,candidate,guard);
+    }
+    function commitRehabCandidate(id,candidate,guard){
       const before=candidate.before,next=candidate.after;
       return run(id,"readwrite",guard,(current,store,on,done)=>{
         if(!current||current.generation!==before.generation||!same(current,before)){done({status:"stale",generation:current?.generation??null});return;}
@@ -349,6 +352,14 @@ const tornAccountTransactionStore=(()=>{
           done({status:"committed",generation:next.generation,eventId:candidate.eventId,cost:candidate.cost,attribution:candidate.attribution});
         });
       });
+    }
+    async function completeEarlyRehab(playerId,reviewed,decision,approved,readContext,lease,options={}){
+      const id=owner(playerId),guard=()=>lease?.isCurrent()===true;
+      checkLive(guard);
+      if(typeof tornRehabTransaction==="undefined")throw Error("Rehab completion adapter unavailable");
+      const candidate=await tornRehabTransaction.prepareEarly(id,reviewed,decision,approved,readContext,lease,options);
+      checkLive(guard);
+      return candidate.status==="candidate"?commitRehabCandidate(id,candidate,guard):candidate;
     }
     // Narrow ordinary calendar mutations, distinct from imported merges
     // and the V6/V7 rehab evidence paths. No generic after-state writer.
@@ -445,7 +456,7 @@ const tornAccountTransactionStore=(()=>{
     const retainUnresolvedTrainingResource=(id,review,approved,read,guard,options={})=>trainingMutation(id,review,approved,read,guard,options,"unresolvedResource");
     const appendManualSpend=(id,review,approved,read,guard)=>appendExpense(id,review,approved,read,guard,"activity-spend");
     const appendTrainingEstimate=(id,review,approved,read,guard)=>appendExpense(id,review,approved,read,guard,"training-spend-estimates");
-    return Object.freeze({read,initialize,inspectCopy,editPreference,editInventoryReserves,reviewActivityCommitments,planRehab,completeRehab,mutateCalendar,mutateOperationalCalendar,
+    return Object.freeze({read,initialize,inspectCopy,editPreference,editInventoryReserves,reviewActivityCommitments,planRehab,completeRehab,completeEarlyRehab,mutateCalendar,mutateOperationalCalendar,
       appendManualSpend,appendTrainingEstimate,readTrainingRetirement,createTraining,confirmTrainingAction,armTrainingObservation,confirmObservedTrainingAction,replanTraining,recoverTrainingCheckpoint,resumeHeldTraining,reviewTrainingSchedule,guardedTrainingReviews,resumeHeldTrainingSchedule,recoverTrainingResource,retainUnresolvedTrainingResource,retireTraining,retireUncertainTraining,abortPending,close});
   }
   return Object.freeze({open,reviewLegacy,verify,verifyTrainingRecord,preparePreference,prepareInventoryReserves,prepareActivityCommitments,activityReviewBasis,DB_NAME,VERSION});
