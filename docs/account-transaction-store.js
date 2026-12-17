@@ -96,6 +96,56 @@ const tornAccountTransactionStore=(()=>{
     if(before.generation===Number.MAX_SAFE_INTEGER)throw Error("Account generation exhausted; review required");
     return record(id,before.generation+1,bundle);
   }
+  // Separate protected reservation mutation. Legacy workspace is read-only
+  // evidence for the first reviewed import, never the ongoing authority.
+  async function prepareInventoryReserves(playerId,reviewed,change,approved,readContext,guard,options={}){
+    const id=owner(playerId),section="inventory-reserve-targets";
+    if(approved!==true||typeof readContext!=="function")throw Error("Explicit reservation review required");
+    const review=clone(reviewed),d=clone(change);
+    const capture=()=>{
+      check(guard);
+      const c=readContext();
+      if(!exact(c,["playerId","record","journalPending","legacyRaw"])||c.playerId!==id||c.journalPending!==false||
+        !(c.legacyRaw===null||safeSize(c.legacyRaw,500000)))throw Error("Foreign account or recovery hold");
+      const result=clone(c);check(guard);return result;
+    };
+    const assertCurrent=()=>{if(!same(capture(),review))throw Error("Reservation review context changed");return true;};
+    assertCurrent();
+    const before=review.record;checked(before,id);
+    if(!before)throw Error("Existing authoritative account required");
+    const b=before.bundle,prior=await verify(b,id,options);
+    const old=b.records.find(x=>x.section===section);
+    if(b.markers.includes(section)||prior.entries.some(x=>x.section===section&&x.digest===null))
+      throw Error("Deleted reservation authority requires separate recovery");
+    let targets;
+    if(exact(d,["kind"])&&d.kind==="import"){
+      if(old||review.legacyRaw===null)throw Error("First explicit legacy import required");
+      const w=JSON.parse(review.legacyRaw);
+      if(!w||typeof w!=="object"||Array.isArray(w)||w.tab!=="review"||
+        Object.keys(w).some(k=>!["tab","targets","scope","sort","query"].includes(k))||!Array.isArray(w.targets))
+        throw Error("Invalid legacy inventory workspace");
+      targets=w.targets;
+    }else if(exact(d,["kind"])&&d.kind==="initialize-empty"){
+      if(old||review.legacyRaw!==null)throw Error("Explicit empty initialization requires absent legacy workspace and authority");
+      targets=[];
+    }else if(exact(d,["kind","targets"])&&d.kind==="replace"){
+      if(!old||!Array.isArray(d.targets))throw Error("Existing reservation authority required");
+      targets=d.targets;
+    }else throw Error("Unsupported reservation mutation");
+    const value=JSON.stringify({version:1,targets});
+    tornAccountStorage.validRecords([{section,value}],id);
+    const normalized=JSON.stringify({version:1,targets:[...targets].sort((a,b)=>a.id-b.id||a.purpose.localeCompare(b.purpose))});
+    if(old?.value===normalized||old&&same(JSON.parse(old.value).targets.slice().sort((a,b)=>a.id-b.id||a.purpose.localeCompare(b.purpose)),JSON.parse(normalized).targets))
+      throw Error("Reservation targets unchanged");
+    const records=b.records.filter(x=>x.section!==section).concat({section,value:normalized}).sort((a,b)=>a.section.localeCompare(b.section));
+    const manifest=await tornAccountRevisions.observe(prior,{records,omitted:[],deleted:b.markers},id,options);
+    for(const e of prior.entries)if(e.section!==section&&!same(e,manifest.entries.find(x=>x.section===e.section)))throw Error("Unrelated revision changed");
+    const bundle={records,omitted:[],markers:clone(b.markers),manifestRaw:JSON.stringify(manifest),lineageRaw:b.lineageRaw};
+    await verify(bundle,id,options);
+    if(before.generation===Number.MAX_SAFE_INTEGER)throw Error("Account generation exhausted");
+    assertCurrent();
+    return {before,after:record(id,before.generation+1,bundle),assertCurrent};
+  }
   function open({indexedDB=globalThis.indexedDB,name=DB_NAME}={}){
     if(!indexedDB)return Promise.reject(Error("IndexedDB unavailable"));
     return new Promise((resolve,reject)=>{
@@ -184,6 +234,15 @@ const tornAccountTransactionStore=(()=>{
         // the same authoritative transaction as the write. No await here.
         if(!current||current.generation!==before.generation||!same(current,before)){done({status:"stale",generation:current?.generation??null});return;}
         on(store.put(next),()=>done({status:"committed",generation:next.generation}));
+      });
+    }
+    async function editInventoryReserves(playerId,reviewed,change,approved,readContext,guard,options={}){
+      const id=owner(playerId);checkLive(guard);
+      const candidate=await prepareInventoryReserves(id,reviewed,change,approved,readContext,guard,options);
+      return run(id,"readwrite",guard,(current,store,on,done)=>{
+        if(!current||!same(current,candidate.before)){done({status:"stale",generation:current?.generation??null});return;}
+        candidate.assertCurrent();
+        on(store.put(candidate.after),()=>{candidate.assertCurrent();done({status:"committed",generation:candidate.after.generation});});
       });
     }
     // Narrow V7 entrypoint. Never accept an arbitrary caller-built
@@ -313,8 +372,8 @@ const tornAccountTransactionStore=(()=>{
     const retainUnresolvedTrainingResource=(id,review,approved,read,guard,options={})=>trainingMutation(id,review,approved,read,guard,options,"unresolvedResource");
     const appendManualSpend=(id,review,approved,read,guard)=>appendExpense(id,review,approved,read,guard,"activity-spend");
     const appendTrainingEstimate=(id,review,approved,read,guard)=>appendExpense(id,review,approved,read,guard,"training-spend-estimates");
-    return Object.freeze({read,initialize,inspectCopy,editPreference,planRehab,completeRehab,mutateCalendar,mutateOperationalCalendar,
+    return Object.freeze({read,initialize,inspectCopy,editPreference,editInventoryReserves,planRehab,completeRehab,mutateCalendar,mutateOperationalCalendar,
       appendManualSpend,appendTrainingEstimate,readTrainingRetirement,createTraining,confirmTrainingAction,armTrainingObservation,confirmObservedTrainingAction,replanTraining,recoverTrainingCheckpoint,resumeHeldTraining,reviewTrainingSchedule,resumeHeldTrainingSchedule,recoverTrainingResource,retainUnresolvedTrainingResource,retireTraining,retireUncertainTraining,abortPending,close});
   }
-  return Object.freeze({open,reviewLegacy,verify,verifyTrainingRecord,preparePreference,DB_NAME,VERSION});
+  return Object.freeze({open,reviewLegacy,verify,verifyTrainingRecord,preparePreference,prepareInventoryReserves,DB_NAME,VERSION});
 })();

@@ -1114,3 +1114,8 @@ See [perk policy contract](training-perk-policy-20261217.md). Exact receipt-base
 ### Dormant generation-bound reservation producer — 17 December 2026
 
 See [reservation producer contract](training-reservation-producer-20261217.md). Exact account/index and raw inventory workspace, explicit per-domain coverage, distinct claims and nonduplicated calendar intervals, max(target, allocated) per item/purpose, war floors, guarded read-only composition with evidence adapter. 264 adapted assertions across two fixtures; native acceptance and authenticated host remain pending. Release HOLD.
+
+
+### Protected transactional inventory reserve targets — 17 December 2026
+
+See [inventory reserve authority](account-inventory-reserves-20261217.md). New protected registry section, explicit first legacy import or reviewed empty initialization, exact reviewed replacement and full-record CAS with epoch/context checks. Dormant reservation producer uses retained authority preferentially and rejects legacy override. 105 adapted assertions across two fixtures; five JS/CJS files parsed. No live migration or UI integration. Actual domain coverage, authenticated faction scope and guarded schedule transaction remain pending; release HOLD.

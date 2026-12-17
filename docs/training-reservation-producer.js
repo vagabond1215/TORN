@@ -39,13 +39,22 @@ const tornTrainingReservations=(()=>{
         !int(v.at,1,at)||at-v.at>AGE)throw Error("Fresh reservation source required: "+k);
       expiry=Math.min(expiry,v.at+AGE);return v.data;
     };
+    // Once a protected target record exists, only its generation-bound
+    // bytes are authoritative. Legacy workspace cannot override it.
+    const durable=section("inventory-reserve-targets");
+    let w;
+    if(durable!==null){
+      if(workspace!==null)throw Error("Legacy workspace conflicts with durable reservation authority");
+      w=JSON.parse(durable);
+    }else{
     if(!exact(workspace,["playerId","generation","key","raw"])||workspace.playerId!==id||workspace.generation!==record.generation||
       workspace.key!=="torn-guide:workspace:v1:inventory-reserves:"+id||typeof workspace.raw!=="string"||workspace.raw.length>500000)
       throw Error("Exact inventory reserve workspace required");
-    const w=JSON.parse(workspace.raw);
+    w=JSON.parse(workspace.raw);
     if(!w||typeof w!=="object"||Array.isArray(w)||w.tab!=="review"||
       Object.keys(w).some(k=>!["tab","targets","scope","sort","query"].includes(k))||
       !Array.isArray(w.targets)||w.targets.length>200)throw Error("Complete explicit inventory targets required");
+    }
     const floors=new Map(),alloc=new Map(),pair=(item,p)=>JSON.stringify([item,p]);
     for(const x of w.targets){
       if(!exact(x,["id","purpose","target"])||!int(x.id,1)||!Object.values(purpose).includes(x.purpose)||!int(x.target,1)||

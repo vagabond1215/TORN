@@ -58,6 +58,11 @@ const tornAccountStorage=(()=>{
   const settings=v=>shape(v,fields)&&["preferred","recommended","restrict","prewar"].every(k=>opt(v[k],x=>num(x,0,9)))&&opt(v.travel,x=>one(x,["standard","airstrip","wlt","business"]))&&opt(v.rehabMinutes,x=>num(x,15,180))&&opt(v.rehabSessions,x=>int(x,1,100))&&opt(v.sharedBudget,bool)&&["warReserve","rehabReserve"].every(k=>opt(v[k],x=>num(x,0,1e12)))&&opt(v.view,x=>one(x,["agenda","timeline","week","month"]))&&opt(v.activityPriority,x=>one(x,["balanced","travel","racing"]))&&opt(v.minimumTripValue,x=>int(x,0,1e12))&&opt(v.minimumTripChance,x=>int(x,0,100))&&opt(v.xanaxDelayMinutes,x=>int(x,0,15));
   const focus=v=>shape(v,["priority","risk","odRisk","jailRisk","weeklyBudget"])&&opt(v.priority,x=>one(x,["growth","networth","company","education","completion","crime","money"]))&&["risk","odRisk","jailRisk"].every(k=>opt(v[k],x=>one(x,risks)))&&opt(v.weeklyBudget,x=>x===null||num(x));
   const restock=v=>shape(v,["items","ocBands","forecastDays"])&&opt(v.items,x=>list(x,r=>shape(r,["key","monitored","minimum"])&&safeKey(r.key)&&bool(r.monitored)&&(r.minimum===null||int(r.minimum)),5000))&&opt(v.ocBands,x=>list(x,y=>int(y,1,10),10))&&opt(v.forecastDays,x=>int(x,1,28));
+  const reserveTargets=v=>list(v,x=>shape(x,["id","purpose","target"])&&Object.keys(x).length===3&&int(x.id,1)&&
+    one(x.purpose,["Training","War","Crime","Travel","Events","Organized Crime","General"])&&int(x.target,1),200)&&
+    new Set(v.map(x=>JSON.stringify([x.id,x.purpose]))).size===v.length&&
+    [...new Set(v.map(x=>x.id))].every(id=>Number.isSafeInteger(v.filter(x=>x.id===id).reduce((n,x)=>n+x.target,0)));
+  const reserveRecord=v=>shape(v,["version","targets"])&&Object.keys(v).length===2&&v.version===1&&reserveTargets(v.targets);
   const obs=v=>obj(v)&&Object.keys(v).length<=100&&Object.entries(v).every(([k,x])=>/^(Search for Cash|Shoplifting)\|[a-z]+\|(meter|phase|grounds|camera|checkpoint|guard)$/.test(k)&&shape(x,["value","at"])&&int(x.at,0,8640000000000000)&&(int(x.value,0,100)||one(x.value,["off","on","rush","inactive","active","enabled","disabled"])));
   const profile=(id,s)=>prefix+"v1:profile:"+id+":"+s;
   const definitions=[
@@ -73,6 +78,7 @@ const tornAccountStorage=(()=>{
     ["activity-spend",id=>prefix+"activity-spend-ledger:"+id,json(activitySpend)],
     ["training-cycle-history",id=>prefix+"activity-training-history:"+id,json(v=>tornTrainingRecovery.validHistory(v))],
     ["restock",id=>prefix+"restock-settings:"+id,json(restock)],
+    ["inventory-reserve-targets",id=>prefix+"inventory-reserve-targets:v1:"+id,json(reserveRecord)],
     ["oc-bands",id=>prefix+"oc-bands:"+id,json(v=>list(v,x=>int(x,1,10),10))],
     ["war-settings",id=>prefix+"energy-war:"+id,json(v=>shape(v,["mode","adjustment","lead","version"])&&one(v.mode,["off","scheduled","faction"])&&int(v.adjustment,-120,120)&&int(v.lead,0,120)&&opt(v.version,x=>int(x,1,2)))],
     ["recommendations",id=>prefix+"rec-types:"+id,setList(types)],

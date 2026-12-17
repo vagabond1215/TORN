@@ -77,5 +77,10 @@ reset();const empty=JSON.parse(c.workspace.raw);empty.targets=[];c.workspace.raw
 assert.equal(prep().context.reservations.items.find(x=>x.id===1234).quantity,4);
 reset();const guarded=prep();const e=adapter.create({read:()=>guarded.context,guard:guarded.assertCurrent,now:()=>clock});
 const rev=e.prepare(id,guarded.context,intent,true);c.workspace.raw=JSON.stringify({...JSON.parse(c.workspace.raw),query:"change"});assert.throws(()=>rev.assertCurrent(),/changed/);
+reset();c.record.bundle.records.push({section:"inventory-reserve-targets",value:JSON.stringify({version:1,targets:[target(1234,"Travel",8)]})});
+assert.throws(()=>prep(),/conflicts/);c.workspace=null;
+assert.equal(prep().context.reservations.items.find(x=>x.id===1234&&x.purpose==="Travel").quantity,8);
+c.record.bundle.markers.push("inventory-reserve-targets");assert.throws(()=>prep(),/deleted/);
+reset();c.workspace=null;assert.throws(()=>prep(),/workspace/);
 console.log("PASS reservation producer: explicit coverage, raw targets, distinct commitments, war floors, account/expiry guard and dormant adapter composition.");
 }finally{Date.now=realNow;}
