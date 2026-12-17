@@ -143,3 +143,8 @@ See [policy and balance contract](training-policy-balance-20261217.md). Added st
 ### Narrow perk, education and drug policy mapping — 17 December 2026
 
 See [perk policy contract](training-perk-policy-20261217.md). Exact receipt-based education status/protection, explicit addiction penalty, supported named modifiers and explicit capacity/effects; retained Focus and addiction threshold gate drug review. 308 adapted assertions across two fixtures; four JS/CJS files parsed. Actual endpoint coverage, faction scope, complete reservation producer and guarded transaction integration remain HOLD.
+
+
+### Dormant generation-bound reservation producer — 17 December 2026
+
+See [reservation producer contract](training-reservation-producer-20261217.md). Exact account/index and raw inventory workspace, explicit per-domain coverage, distinct claims and nonduplicated calendar intervals, max(target, allocated) per item/purpose, war floors, guarded read-only composition with evidence adapter. 264 adapted assertions across two fixtures; native acceptance and authenticated host remain pending. Release HOLD.

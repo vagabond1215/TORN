@@ -1,0 +1,15 @@
+# Dormant generation-bound reservation producer — 17 December 2026
+
+**Dormant first slice; release HOLD.** Parent f3bc20b9571f737e7c7a07e0c927f2f99e0b696c; docs/ only.
+
+## Implementation
+
+New training-reservation-producer.js derives adapter-compatible reservations from a guarded, exact reviewed account snapshot, actual inventory-reserve workspace raw bytes and an explicit normalized activity coverage roster. The existing workspace key is outside the account registry and not transactional: no claim it is durable or authenticated. Reject missing/invalid workspace rather than interpreting absence as empty; explicit persisted empty targets are supported. Nine domains must be explicitly complete, current and bound to owner, generation and reviewed training index; host must exclude the current head and attest distinct commitments. This is a host contract, not actual authenticated coverage. Distinct resource claims sum; a workspace target is a floor, max(target, allocated) for the same item/purpose. Across purposes sum conservatively; the current training target is not automatically released. Reject duplicate IDs, ambiguous targets, unknown catalog identity, overflow and missing domains. Linked external intervals must match an existing blocking calendar row exactly and are not duplicated; independent future intervals stay in scheduler policy. No external war bypass: canonical manual/API war evidence controls four-Xanax and current UTC combat-day 30-point floors, max with explicit War commitments. Existing scheduler still applies cutoffs and daily restrictions. Cash reserves are not converted to inventory or points; no inferred purchases. Elapsed unresolved rehab baseline or restored review blocks rather than silently clearing. Existing record validation reused; cryptographic manifest and lineage verification remains the transaction store's responsibility. Five-second (or earlier domain/source expiry or UTC rollover) guard rechecks exact input bytes and epoch. Composes with dormant evidence adapter using the guarded context; no production host or new storage/API operations.
+
+## Validation
+
+264 adapted assertions: reservation producer 56, evidence adapter 208. Two new files parsed. Initial fixture used a future synthetic clock relative to registry Date.now and was corrected by fixing both clocks; no validator relaxation. Actual test bodies with assertion/filesystem shim and synthetic records/API/domain coverage; no authenticated data, native Node/browser, real IDB or full regression acceptance. Prior lifecycle count not rerun. Inherited DNS checkout blocker. Native commands: node docs/tests/training-reservation-producer.test.cjs; node docs/tests/training-evidence-adapter.test.cjs; node docs/run-regression.cjs.
+
+## Next
+
+Build authenticated domain coverage producers and durable generation-bound inventory reserve authority, verify faction scope and actual API response completeness, then bind candidate guards through transactional compare-and-swap. No production cutover, extra polling, deployment or merge. Rehab early-return and remaining persistence gates pending.
