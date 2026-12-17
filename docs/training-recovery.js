@@ -335,12 +335,17 @@ const tornTrainingRecovery=(()=>{
       throw Error("Held envelope chronology requires review");
     return stage;
   }
+  function heldChronology(stage,review,id,now){
+    const s=stage.session,b=review.sample;
+    return observation(b,id,s.statKey,now)&&int(review.at)&&review.at<=now&&
+      low(b)>stage.restoredAt&&high(b)<=review.at&&review.at-low(b)<=120000&&
+      (s.deadline==null||review.at<s.deadline);
+  }
   function heldEvidence(stage,review,id,now){
     const s=stage.session,b=review.sample,step=s.actions[s.index];
-    if(!observation(b,id,s.statKey,now)||!int(review.at)||review.at>now||
-      low(b)<=stage.restoredAt||high(b)>review.at||review.at-low(b)>120000||
+    if(!heldChronology(stage,review,id,now)||
       low(b)<Math.max(s.notBefore,Math.ceil(s.started+step.at*1000))||
-      s.deadline!=null&&(review.at>=s.deadline||s.actions.slice(s.index).some(a=>review.at+1+(a.end-step.at)*1000>=s.deadline)))
+      s.deadline!=null&&s.actions.slice(s.index).some(a=>review.at+1+(a.end-step.at)*1000>=s.deadline))
       return false;
     // Intentionally exact remaining-state compatibility, not a replan
     // or game eligibility proof. Changes require separate reconciliation.
@@ -356,11 +361,13 @@ const tornTrainingRecovery=(()=>{
   }
   function validHeldRecovery(x,now,playerId){
     const h=x.heldRecovery;
-    if(!shape(h,["stageRaw","at","reason","attestedNoAdditionalActions","sample"])||
+    if(!shape(h,["stageRaw","at","reason","attestedNoAdditionalActions","sample","mode"],["stageRaw","at","reason","attestedNoAdditionalActions","sample"])||
+      !opt(h.mode,v=>v==="scheduler")||
       !str(h.reason,300)||!h.reason.trim()||h.attestedNoAdditionalActions!==true||!own(x,"manualConfirmations"))return false;
     const id=playerId??h.sample?.playerId;
     const stage=heldOrigin(h.stageRaw,id,now),s=stage.session;
-    if(!heldEvidence(stage,h,id,now)||x.index<s.index)return false;
+    const reconciled=h.mode==="scheduler";
+    if(!(reconciled?heldChronology(stage,h,id,now):heldEvidence(stage,h,id,now))||x.index<s.index)return false;
     for(const key of ["version","label","source","stat","statKey","budget","excludeOwned","started","timing","gym","maxEnergy"])
       if(!same(x[key],s[key]))return false;
     const prefix=m=>Object.fromEntries(Object.entries(m??{}).filter(([k])=>Number(k)<s.index));
@@ -368,7 +375,17 @@ const tornTrainingRecovery=(()=>{
       if(!same(prefix(x[key]),s[key]??{}))return false;
     if(!same((x.checkpointConfirmations??[]).filter(g=>g.from<s.index),s.checkpointConfirmations??[]))return false;
     const changes=x.planChanges??[],prior=s.planChanges??[];
-    if(!same(changes.slice(0,prior.length),prior)||changes.slice(prior.length).some(c=>c.at<=h.at||c.index<s.index))return false;
+    const added=changes.slice(prior.length);
+    if(!same(changes.slice(0,prior.length),prior))return false;
+    if(reconciled){
+      const c=added[0];
+      // One atomic release and suffix review, not two independently
+      // reusable reviews. Both retained copies must agree exactly.
+      if(!c?.scheduler||c.index!==s.index||c.at!==h.at||c.reason!==h.reason||
+        c.attestedNoAdditionalActions!==h.attestedNoAdditionalActions||!same(c.scheduler.sample,h.sample)||
+        c.before.notBefore!==s.notBefore||added.slice(1).some(v=>v.at<=h.at||v.index<s.index))return false;
+      if(x.drugUntil!==heldBounds(s,h).drugUntil||x.boosterUntil!==heldBounds(s,h).boosterUntil)return false;
+    }else if(added.some(c=>c.at<=h.at||c.index<s.index))return false;
     let actions=x.actions,deadline=x.deadline??null,reserve=x.cycleSpend,periods=x.periods,seq=x.sequence??null;
     for(const c of changes.slice(prior.length).reverse()){
       actions=[...actions.slice(0,c.index),...c.before.remaining];
@@ -575,5 +592,5 @@ const tornTrainingRecovery=(()=>{
     if(!num(result.gain)||!num(result.used))throw Error("Invalid remaining projection");
     return {savedConfirmed:review.savedConfirmed,reviewedConfirmed:review.reviewedConfirmed,remaining:result.actions,generatedAt:result.generatedAt,gain:result.gain,used:result.used,complete:expected.length===0};
   }
-  return {validSession,validHistory,retirementSession,prepareReview,reviewKey,stageValue,parseStage,readStage,held,journalHeld,discardStage,evidenceReport,reviewPrefix,validatePreview,observation,observedMatch,observationLow:low,observationHigh:high,replanWatermark,unknownPeriods,checkpointMatch,reviewWatermark,heldOrigin,heldEvidence,heldBounds,schedulerLimit,schedulerPlan,schedulerBound,scheduledConfirmation,schedulerExpiry};
+  return {validSession,validHistory,retirementSession,prepareReview,reviewKey,stageValue,parseStage,readStage,held,journalHeld,discardStage,evidenceReport,reviewPrefix,validatePreview,observation,observedMatch,observationLow:low,observationHigh:high,replanWatermark,unknownPeriods,checkpointMatch,reviewWatermark,heldOrigin,heldEvidence,heldBounds,schedulerLimit,schedulerPlan,schedulerBound,scheduledConfirmation,schedulerExpiry,heldChronology};
 })();

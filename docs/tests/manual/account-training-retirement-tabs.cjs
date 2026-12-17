@@ -74,7 +74,7 @@ async function page(context,origin,name,id){
      },{once:true});
      return req;
     };
-    try{return await db[({create:"createTraining",confirm:"confirmTrainingAction",baseline:"armTrainingObservation",observe:"confirmObservedTrainingAction",replan:"replanTraining",recover:"recoverTrainingCheckpoint",resume:"resumeHeldTraining",schedule:"reviewTrainingSchedule"})[decision.kind]](id,evidence,true,()=>evidence,guard);}
+    try{return await db[({create:"createTraining",confirm:"confirmTrainingAction",baseline:"armTrainingObservation",observe:"confirmObservedTrainingAction",replan:"replanTraining",recover:"recoverTrainingCheckpoint",resume:"resumeHeldTraining",schedule:"reviewTrainingSchedule",resumeSchedule:"resumeHeldTrainingSchedule"})[decision.kind]](id,evidence,true,()=>evidence,guard);}
     finally{IDBObjectStore.prototype.put=original;IDBDatabase.prototype.transaction=transaction;}
    },
    read:()=>db.readTrainingRetirement(id,lease()),
@@ -117,12 +117,14 @@ function check(before,after,held){
  assert.equal(val(after,"activity-spend"),val(before,"activity-spend"));assert.equal(val(after,"notes:gym"),val(before,"notes:gym"));
  assert.equal(after.bundle.lineageRaw,before.bundle.lineageRaw);
  const ledger=JSON.parse(val(before,"training-spend-estimates"));
- if(held)assert.equal(val(after,"training-spend-estimates"),val(before,"training-spend-estimates"));
- else assert.deepEqual(JSON.parse(val(after,"training-spend-estimates")),[...ledger,{started:s.started,at:archive[0].ended,cost:900}]);
+ const reserve=s.index?Math.max(s.cycleSpend??0,s.confirmedSpend):0;
+ const added=reserve>0;
+ if(!added)assert.equal(val(after,"training-spend-estimates"),val(before,"training-spend-estimates"));
+ else assert.deepEqual(JSON.parse(val(after,"training-spend-estimates")),[...ledger,{started:s.started,at:archive[0].ended,cost:reserve}]);
  const prior=JSON.parse(before.bundle.manifestRaw).entries,next=JSON.parse(after.bundle.manifestRaw).entries;
  for(const e of prior){
   const n=next.find(x=>x.section===e.section);
-  if(e.section==="training-session-review"||!held&&e.section==="training-spend-estimates")assert.equal(n.ancestors[0],e.revision);
+  if(e.section==="training-session-review"||added&&e.section==="training-spend-estimates")assert.equal(n.ancestors[0],e.revision);
   else assert.deepEqual(n,e);
  }
  assert.equal(next.find(x=>x.section==="training-session-review").digest,null);
@@ -322,7 +324,7 @@ async function lifecycle(context,origin,observedMode=false,replanMode=false,chec
   assert.equal((await a.evaluate(()=>fixture.otherOwner())).status,"absent");
  }finally{await Promise.all([a.close(),b.close()]);}
 }
-async function heldRecoveryScenario(context,origin){
+async function heldRecoveryScenario(context,origin,changed=false){
  const name="torn-held-recovery:"+randomUUID(),id="999999913",a=await page(context,origin,name,id),b=await page(context,origin,name,id);
  try{
   const held=await a.evaluate(()=>fixture.seed({held:true,resumable:true}));
@@ -333,6 +335,16 @@ async function heldRecoveryScenario(context,origin){
   const sample={playerId:id,source:"API",statKey:s.statKey,sample:{at:stamp,barAt:stamp,cdAt:stamp+100,statAt:stamp+200,refillAt:stamp+300,energy:150,cap:150,happy:5000,maxHappy:5000,drug:0,booster:0,stat:1000,refillUsed:false}};
   assert.ok(stamp>stage.restoredAt);
   const decision={kind:"resume",started:s.started,index:s.index,at:stamp+400,reason:"Reviewed restored plan",attestedNoAdditionalActions:true,sample};
+  if(changed){
+   const state={energy:120,happy:4200,drug:50,booster:300,stat:1005};
+   Object.assign(sample.sample,state);
+   const next={...s.actions[1],at:0,end:0,energy:20,before:state,after:{...state,energy:100,stat:1025}};
+   const start=Date.now()+600000;
+   const policy={playerId:id,source:"API",sources:Object.fromEntries(["profile","travel","races","factionWars","gym","education","icons"].map(k=>[k,stamp])),homeReady:true,racingIdle:true,war:null,reservations:[{id:"trip",kind:"travel",start,end:start+60000}]};
+   const incompatible=await a.evaluate(()=>fixture.review());
+   await assert.rejects(()=>a.evaluate(args=>fixture.lifecycle(args),{review:incompatible,decision}),/remaining state/);
+   Object.assign(decision,{kind:"resumeSchedule",remaining:[next],cycleSpend:null,policy});
+  }
   await assert.rejects(()=>a.evaluate(()=>fixture.ordinaryRead()),/authoritative/i);
   for(const interrupt of ["hold","epoch","close"]){
    const review=await a.evaluate(()=>fixture.review());
@@ -347,21 +359,29 @@ async function heldRecoveryScenario(context,origin){
   const released=(await b.evaluate(()=>fixture.read())).record,rs=JSON.parse(val(released,"training-session-review"));
   assert.equal(released.generation,2);assert.deepEqual(released.trainingState,{kind:"active",stageRaw:null});
   assert.equal(rs.heldRecovery.stageRaw,held.trainingState.stageRaw);
-  assert.deepEqual(rs.actions,s.actions);assert.equal(rs.index,0);assert.deepEqual(rs.manualConfirmations,{});
+  assert.deepEqual(rs.actions,changed?decision.remaining:s.actions);assert.equal(rs.index,0);assert.deepEqual(rs.manualConfirmations,{});
+  if(changed){
+   assert.equal(rs.heldRecovery.mode,"scheduler");assert.equal(rs.deadline,decision.policy.reservations[0].start);
+   assert.deepEqual(rs.planChanges[0].before.remaining,s.actions);
+   assert.deepEqual(rs.planChanges[0].scheduler.policy,decision.policy);
+   assert.equal(rs.confirmedSpend,0);assert.equal(rs.cycleSpend,null);
+  }
   await a.evaluate(()=>fixture.reopen());assert.deepEqual((await a.evaluate(()=>fixture.read())).record,released);
   const review=await a.evaluate(()=>fixture.review());
-  const confirm={kind:"confirm",started:s.started,index:0,action:s.actions[0],at:Date.now(),estimatedCost:100};
+  const confirm={kind:"confirm",started:s.started,index:0,action:rs.actions[0],at:Date.now(),estimatedCost:changed?null:100};
   assert.equal((await a.evaluate(args=>fixture.lifecycle(args),{review,decision:confirm})).status,"committed");
   const progressed=(await b.evaluate(()=>fixture.read())).record;
   assert.deepEqual(JSON.parse(val(progressed,"training-session-review")).heldRecovery,rs.heldRecovery);
   const retirement=await b.evaluate(()=>fixture.review());
   assert.equal((await b.evaluate(review=>fixture.retire({review}),retirement)).status,"committed");
   const final=(await a.evaluate(()=>fixture.ordinaryRead())).record;check(progressed,final,false);
-  assert.equal(JSON.parse(JSON.parse(val(final,"training-cycle-history"))[0].retirement.sessionRaw).heldRecovery.stageRaw,held.trainingState.stageRaw);
+  const archived=JSON.parse(JSON.parse(val(final,"training-cycle-history"))[0].retirement.sessionRaw);
+  assert.equal(archived.heldRecovery.stageRaw,held.trainingState.stageRaw);
+  if(changed)assert.deepEqual(archived.planChanges,rs.planChanges);
  }finally{await Promise.all([a.close(),b.close()]);}
 }
 async function main(){
- const arg=process.argv[2]??"10",quota=arg==="--quota",observedMode=arg==="--observed",replanMode=arg==="--replan",checkpointMode=arg==="--checkpoint",heldMode=arg==="--held-recovery",schedulerMode=arg==="--scheduler",lifecycleMode=arg==="--lifecycle"||observedMode||replanMode||checkpointMode||heldMode||schedulerMode,trials=quota?1:lifecycleMode?Number(process.argv[3]??"10"):Number(arg);
+ const arg=process.argv[2]??"10",quota=arg==="--quota",observedMode=arg==="--observed",replanMode=arg==="--replan",checkpointMode=arg==="--checkpoint",changedHeldMode=arg==="--changed-held",heldMode=arg==="--held-recovery"||changedHeldMode,schedulerMode=arg==="--scheduler",lifecycleMode=arg==="--lifecycle"||observedMode||replanMode||checkpointMode||heldMode||schedulerMode,trials=quota?1:lifecycleMode?Number(process.argv[3]??"10"):Number(arg);
  assert.ok(Number.isInteger(trials)&&trials>=1&&trials<=100);
  let browser;
  try{
@@ -370,7 +390,7 @@ async function main(){
   browser=await chromium.launch({channel:"chrome",ignoreDefaultArgs:["--no-sandbox"]});
   for(let i=0;i<trials;i++){
    const context=await browser.newContext();
-   try{if(heldMode)await heldRecoveryScenario(context,origin);else if(lifecycleMode)await lifecycle(context,origin,observedMode,replanMode,checkpointMode,schedulerMode);else{await scenario(context,origin,false,quota);if(!quota)await scenario(context,origin,true);await completedEpoch(context,origin);}}
+   try{if(heldMode)await heldRecoveryScenario(context,origin,changedHeldMode);else if(lifecycleMode)await lifecycle(context,origin,observedMode,replanMode,checkpointMode,schedulerMode);else{await scenario(context,origin,false,quota);if(!quota)await scenario(context,origin,true);await completedEpoch(context,origin);}}
    finally{await context.close();}
    console.log("PASS "+(lifecycleMode?"lifecycle":"retirement")+" trial "+(i+1));
   }

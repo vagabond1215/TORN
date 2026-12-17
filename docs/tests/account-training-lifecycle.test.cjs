@@ -143,6 +143,7 @@ async function run(options={}){
  await checkpointRun(options);
  await heldRun(options);
  await schedulerRun(options);
+ await changedHeldRun(options);
  console.log("PASS reviewed training creation, manual and observed prefix, estimates, stale/held/epoch, timing, retirement lineage and controlled transaction failures.");
 }
 async function observedRun(options){
@@ -564,6 +565,116 @@ async function schedulerRun(options){
  fake.quota(false);assert.equal((await invoke()).status,"committed");const durable=fake.current;
  assert.equal((await invoke()).status,"stale");assert.deepEqual(fake.current,durable);
  db.close();
+}
+async function changedHeldRun(options){
+ const initial=await fixture(options),s=copy(session);
+ const midnight=Math.floor((started+55000)/86400000)*86400000;
+ s.started=started<midnight?started-55000:started;
+ const base=s.started;
+ s.deadline=Date.now()+600000;
+ let c={...initial,decision:{kind:"create",session:s}},guard=yes;
+ const prep=(mode,review=c,approved=true)=>t.prepare(id,review,approved,()=>c,guard,mode,options);
+ const active=(await prep("create")).after;
+ c=decision(active,base+100,100);const first=(await prep("confirm")).after,typed=JSON.parse(val(first,sess));
+ const asHeld=async(record,stored,stageAt=base+2000)=>{
+  const records=record.bundle.records.filter(e=>e.section!==sess);
+  records.push({section:sess,value:JSON.stringify(stored)});records.sort((a,b)=>a.section.localeCompare(b.section));
+  const manifest=await r.observe(JSON.parse(record.bundle.manifestRaw),{records,omitted:[],deleted:record.bundle.markers},id,options);
+  return {...record,bundle:{...record.bundle,records,manifestRaw:JSON.stringify(manifest)},
+   trainingState:{kind:"held",stageRaw:recovery.stageValue(id,stored,stageAt-1000,stageAt)}};
+ };
+ const held=await asHeld(first,typed);
+ const sample=(at,patch={})=>({playerId:id,source:"API",statKey:"strength",sample:{at,barAt:at,cdAt:at+100,statAt:at+200,refillAt:at+300,energy:120,cap:150,happy:4200,maxHappy:5000,drug:980,booster:300,stat:1005,refillUsed:false,...patch}});
+ const policy=(at,patch={})=>({playerId:id,source:"API",sources:Object.fromEntries(["profile","travel","races","factionWars","gym","education","icons"].map(k=>[k,at])),homeReady:true,racingIdle:true,war:null,reservations:[],...patch});
+ const freshState={energy:120,happy:4200,drug:980,booster:300,stat:1005};
+ const next={...train,at:20,end:20,energy:20,before:freshState,after:{...freshState,energy:100,stat:1025}};
+ const later={...train,at:35,end:35,energy:10,before:next.after,after:{...next.after,energy:90,stat:1035}};
+ const deadline=Date.now()+300000,reservation={id:"trip",kind:"travel",start:deadline,end:deadline+60000};
+ const review={playerId:id,record:held,journalPending:false,decision:{kind:"resumeSchedule",started:base,index:1,at:base+20000,reason:"Reviewed changed restored state",attestedNoAdditionalActions:true,remaining:[next,later],cycleSpend:500,sample:sample(base+19000),policy:policy(base+19000,{reservations:[reservation]})}};
+ const d=review.decision;
+ c={...review,decision:{kind:"resume",started:base,index:1,at:d.at,reason:d.reason,attestedNoAdditionalActions:true,sample:d.sample}};
+ await assert.rejects(()=>prep("resume"),/remaining state/);
+ c=review;const released=(await prep("resumeSchedule")).after,out=JSON.parse(val(released,sess));
+ assert.equal(released.generation,held.generation+1);assert.deepEqual(released.trainingState,{kind:"active",stageRaw:null});
+ assert.equal(out.index,1);assert.deepEqual(out.actions,[typed.actions[0],next,later]);assert.deepEqual(out.completed,typed.completed);
+ assert.deepEqual(out.manualConfirmations,typed.manualConfirmations);assert.equal(out.confirmedSpend,100);
+ assert.equal(out.cycleSpend,900);assert.equal(out.deadline,deadline);assert.equal(out.notBefore,d.at+1);
+ assert.deepEqual(out.heldRecovery,{stageRaw:held.trainingState.stageRaw,at:d.at,reason:d.reason,attestedNoAdditionalActions:true,sample:d.sample,mode:"scheduler"});
+ assert.deepEqual(out.planChanges[0].before.remaining,[typed.actions[1]]);
+ assert.deepEqual(out.planChanges[0].after.remaining,[next,later]);
+ assert.deepEqual(out.planChanges[0].scheduler.sample,d.sample);assert.deepEqual(out.planChanges[0].scheduler.policy,d.policy);
+ assert.equal(out.drugUntil,Math.max(typed.drugUntil,d.sample.sample.cdAt+980000));
+ assert.equal(out.boosterUntil,d.sample.sample.cdAt+300000);
+ assert.equal(recovery.schedulerBound(out),true);assert.equal(recovery.validSession(out,Date.now(),"456"),false);
+ for(const row of held.bundle.records.filter(e=>e.section!==sess))assert.equal(val(released,row.section),row.value);
+ assert.equal(released.bundle.lineageRaw,held.bundle.lineageRaw);
+ for(const patch of [{attestedNoAdditionalActions:false},{index:0},{started:base+1},{reason:""},{at:base+1000},
+  {sample:sample(base+1000)},{sample:sample(base+19000,{cap:200})},{sample:sample(base+19000,{refillUsed:true})},
+  {sample:sample(base+19000,{energy:119})},{sample:{...d.sample,playerId:"456"}},{policy:{...d.policy,homeReady:false}},
+  {policy:{...d.policy,racingIdle:false}},{policy:{...d.policy,war:{start:Date.now()+3600000,end:null}}},
+  {remaining:[xanax,next]},{remaining:[{...next,energy:130,after:{...next.after,energy:0}}]},
+  {remaining:[{...next,at:1000,end:1000}]}]){
+  c={...review,decision:{...d,...patch}};await assert.rejects(()=>prep("resumeSchedule"),/review|chronology|deadline|scheduler|state|Energy|remaining|training/i);
+ }
+ c=review;await assert.rejects(()=>prep("resumeSchedule",review,false),/review/);
+ c={...review,journalPending:true};await assert.rejects(()=>prep("resumeSchedule"),/hold/);
+ c=review;guard=()=>false;await assert.rejects(()=>prep("resumeSchedule"),/epoch/);guard=yes;
+ c={...review,record:first};await assert.rejects(()=>prep("resumeSchedule"),/held training/);
+ c={...review,decision:{...d,kind:"schedule"}};await assert.rejects(()=>prep("schedule"),/Held training/);
+ c={...review,record:released};await assert.rejects(()=>prep("resumeSchedule"),/held training/);
+ for(const mutate of [v=>delete v.heldRecovery.mode,v=>v.heldRecovery.at--,v=>v.heldRecovery.reason="other review",
+  v=>v.heldRecovery.sample.sample.happy=4199,v=>v.planChanges[0].before.notBefore--,
+  v=>v.planChanges[0].scheduler.sample.sample.happy=4199,v=>v.drugUntil--,v=>v.actions[0].quantity=2]){
+  const v=copy(out);mutate(v);assert.equal(recovery.validSession(v),false);
+ }
+ c=decision(released,d.at,0);await assert.rejects(()=>prep("confirm"),/scheduler review/);
+ c=decision(released,base+21000,0);const progressed=(await prep("confirm")).after,ps=JSON.parse(val(progressed,sess));
+ assert.equal(ps.index,2);assert.deepEqual(ps.heldRecovery,out.heldRecovery);
+ c=decision(progressed,base+36000,0);await assert.rejects(()=>prep("confirm"),/Fresh scheduler review/);
+ c={...review,record:progressed,decision:{...d,kind:"schedule",index:2,at:base+37000,remaining:[later],
+  sample:sample(base+36000,{energy:100,stat:1025}),policy:policy(base+36000)}};
+ const replanned=(await prep("schedule")).after,rs=JSON.parse(val(replanned,sess));
+ assert.equal(rs.deadline,deadline);assert.deepEqual(rs.heldRecovery,out.heldRecovery);
+ assert.deepEqual(rs.planChanges[0],out.planChanges[0]);
+ c=decision(replanned,base+38000,0);const complete=(await prep("confirm")).after;
+ const rc={playerId:id,record:complete,journalPending:false},retired=(await retire.prepare(id,rc,true,()=>rc,yes,options)).after;
+ const archive=JSON.parse(rows(retired,hist)[0].retirement.sessionRaw);
+ assert.deepEqual(archive.heldRecovery,out.heldRecovery);assert.deepEqual(archive.planChanges,rs.planChanges);assert.equal(rows(retired,spend).at(-1).cost,900);
+ // Existing scheduler-bound originals retain their prior review chain.
+ // Build an independently reviewed scheduler-bound original, rather
+ // than altering an actual released session's recovery provenance.
+ c={...review,record:first,decision:{...d,kind:"schedule"}};
+ const independentlyScheduled=(await prep("schedule")).after;
+ const scheduledHeld=await asHeld(independentlyScheduled,JSON.parse(val(independentlyScheduled,sess)),base+24000);
+ const scheduledOriginal=JSON.parse(val(scheduledHeld,sess));
+ c={...review,record:scheduledHeld,decision:{...d,at:base+26000,sample:sample(base+25000),policy:policy(base+25000)}};
+ const scheduledReleased=JSON.parse(val((await prep("resumeSchedule")).after,sess));
+ assert.deepEqual(scheduledReleased.planChanges[0],scheduledOriginal.planChanges[0]);
+ assert.equal(scheduledReleased.planChanges.length,2);assert.equal(scheduledReleased.deadline,deadline);
+ // Unstarted legacy may replace its original paid plan without creating
+ // a paid confirmation or claiming any actual expenditure.
+ const untouched=await asHeld(initial.record,s);
+ const unstarted={...review,record:untouched,decision:{...d,index:0}};
+ c=unstarted;const us=JSON.parse(val((await prep("resumeSchedule")).after,sess));
+ assert.equal(us.index,0);assert.deepEqual(us.actions,[next,later]);assert.deepEqual(us.completed,{});
+ assert.equal(us.confirmedSpend,0);assert.equal(us.cycleSpend,900);
+ const legacy={...typed};delete legacy.manualConfirmations;
+ const legacyHeld=await asHeld(first,legacy);c={...review,record:legacyHeld};
+ await assert.rejects(()=>prep("resumeSchedule"),/Legacy confirmed progress/);
+ const armed={...typed,observationBaseline:sample(base+12000,{energy:400,stat:1000})};
+ const armedHeld=await asHeld(first,armed,base+15000);c={...review,record:armedHeld};
+ await assert.rejects(()=>prep("resumeSchedule"),/Unresolved held evidence/);
+ const expired=await asHeld(first,{...typed,deadline:base+18000});c={...review,record:expired};
+ await assert.rejects(()=>prep("resumeSchedule"),/chronology or deadline/);
+ const nested=await asHeld(released,out,base+24000);c={...review,record:nested};
+ await assert.rejects(()=>prep("resumeSchedule"),/Previously released/);
+ const fake=fakeDatabase(held),db=await g.open({indexedDB:fake.indexedDB});
+ c=review;const invoke=()=>db.resumeHeldTrainingSchedule(id,copy(c),true,()=>c,guard,options);
+ fake.afterPut(()=>{c={...review,journalPending:true}});await assert.rejects(()=>invoke(),/hold/);assert.deepEqual(fake.current,held);
+ c=review;fake.afterPut(null);fake.quota(true);await assert.rejects(()=>invoke(),/Quota/);assert.deepEqual(fake.current,held);
+ fake.quota(false);assert.equal((await invoke()).status,"committed");const durable=fake.current;
+ assert.equal((await invoke()).status,"stale");assert.deepEqual(fake.current,durable);
+ assert.equal(JSON.parse(val(durable,sess)).heldRecovery.stageRaw,held.trainingState.stageRaw);db.close();
 }
 module.exports=run;
 if(require.main===module)run().catch(e=>{console.error(e);process.exitCode=1;});

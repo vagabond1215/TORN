@@ -258,9 +258,28 @@ const tornTrainingLifecycle=(()=>{
     if(JSON.stringify(historyRows).length+JSON.stringify(JSON.stringify(out)).length>=500000)throw Error("Training archive byte capacity requires review");
     return out;
   }
+  // Changed-state restoration is a single held-to-reviewed-storage
+  // transition. Do not save an intermediate active or runnable plan.
+  function resumeScheduled(d,s,id,stageRaw,b,prior,historyRows,receipts,now){
+    if(!exact(d,["kind","started","index","at","reason","attestedNoAdditionalActions","remaining","cycleSpend","sample","policy"])||
+      d.kind!=="resumeSchedule"||d.started!==s.started||d.index!==s.index||d.attestedNoAdditionalActions!==true||
+      typeof d.reason!=="string"||!d.reason.trim()||d.reason.length>300||!fresh(d.at,now))
+      throw Error("Explicit changed-state held review required");
+    const stage=tornTrainingRecovery.heldOrigin(stageRaw,id,now);
+    if(!tornTrainingRecovery.heldChronology(stage,d,id,now))throw Error("Changed-state held chronology or deadline conflicts with review");
+    availableStart(s,historyRows,receipts);
+    if(historyRows.length>=30)throw Error("Training archive full");
+    const heldRecovery={stageRaw,at:d.at,reason:d.reason,attestedNoAdditionalActions:true,sample:d.sample,mode:"scheduler"};
+    const normalized={...s,manualConfirmations:s.manualConfirmations??{}};
+    delete normalized.watch;
+    const planned=scheduleReview({...d,kind:"schedule"},normalized,id,b,prior,historyRows,receipts,now);
+    const out={...planned,...tornTrainingRecovery.heldBounds(s,heldRecovery),heldRecovery};
+    if(JSON.stringify(historyRows).length+JSON.stringify(JSON.stringify(out)).length>=500000)throw Error("Training archive byte capacity requires review");
+    return out;
+  }
   async function prepare(playerId,reviewed,approved,read,guard,mode,options={}){
     const id=tornAccountStorage.owner(playerId);
-    if(approved!==true||typeof read!=="function"||!["create","confirm","baseline","observe","replan","recover","resume","schedule"].includes(mode))throw Error("Explicit training review required");
+    if(approved!==true||typeof read!=="function"||!["create","confirm","baseline","observe","replan","recover","resume","schedule","resumeSchedule"].includes(mode))throw Error("Explicit training review required");
     const c=context(id,read,guard);
     if(!same(c,reviewed))throw Error("Training context changed; review again");
     const before=c.record,b=before.bundle;
@@ -271,19 +290,21 @@ const tornTrainingLifecycle=(()=>{
       prior=await tornAccountTransactionStore.verify(b,id,options);
     }else{
       prior=await tornAccountTransactionStore.verifyTrainingRecord(before,id,options);
-      if(mode==="resume"?before.trainingState.kind!=="held":before.trainingState.kind!=="active")
-        throw Error(mode==="resume"?"Exact held training required":"Held training cannot be confirmed");
+      const release=mode==="resume"||mode==="resumeSchedule";
+      if(release?before.trainingState.kind!=="held":before.trainingState.kind!=="active")
+        throw Error(release?"Exact held training required":"Held training cannot be confirmed");
       s=JSON.parse(value(b,section));
     }
     const {historyRows,receipts}=ledgerRows(b,prior),now=Date.now();
     const bound=s&&tornTrainingRecovery.schedulerBound(s);
-    if(bound&&mode!=="schedule"){
+    if(bound&&mode!=="schedule"&&mode!=="resumeSchedule"){
       if(mode!=="confirm")throw Error("Scheduler-bound session requires fresh reviewed gym plan or retirement");
       tornTrainingRecovery.scheduledConfirmation(s,c.decision.at,now);
     }
     const session=mode==="create"?create(c.decision,historyRows,receipts,now):mode==="confirm"?confirm(c.decision,s,historyRows,receipts,now):
       mode==="baseline"?baseline(c.decision,s,id,now):mode==="observe"?observe(c.decision,s,id,historyRows,receipts,now):mode==="replan"?replan(c.decision,s,historyRows,receipts,now):mode==="recover"?recover(c.decision,s,id,historyRows,receipts,now):
       mode==="resume"?resume(c.decision,s,id,before.trainingState.stageRaw,historyRows,receipts,now):
+      mode==="resumeSchedule"?resumeScheduled(c.decision,s,id,before.trainingState.stageRaw,b,prior,historyRows,receipts,now):
       scheduleReview(c.decision,s,id,b,prior,historyRows,receipts,now);
     if(!tornTrainingRecovery.validSession(session,now,id))throw Error("Invalid resulting training session");
     const records=b.records.filter(r=>r.section!==section);
@@ -301,7 +322,7 @@ const tornTrainingLifecycle=(()=>{
       if(!same(context(id,read,guard),c))throw Error("Training context changed; review again");
       const now=Date.now(),stamp=mode==="create"?c.decision.session.started:c.decision.at;
       if(bound&&mode==="confirm")tornTrainingRecovery.scheduledConfirmation(s,c.decision.at,now);
-      if(mode==="schedule"){
+      if(mode==="schedule"||mode==="resumeSchedule"){
         const cplan=session.planChanges.at(-1);
         if(now>tornTrainingRecovery.schedulerExpiry(cplan.scheduler)||session.deadline!=null&&session.deadline<=now)
           throw Error("Fresh scheduler review expired");

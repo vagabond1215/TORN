@@ -129,3 +129,8 @@ See [reviewed held training-session recovery](training-held-recovery-transaction
 ### Reviewed scheduler and deadline reconciliation · 16 December 2026
 
 See [reviewed scheduler/deadline reconciliation](training-scheduler-transaction-20261216.md) for the dormant fresh-policy gym-only suffix, authoritative calendar/war evidence, non-extending deadline, one-use per-index review, 875 adapted assertions and unexecuted native scheduler mode. Changed-state held release, paid/mixed eligibility and trusted production source adapter remain pending. All production activation and independent PR gates remain HOLD.
+
+
+### Reviewed changed-state held reconciliation · 16 December 2026
+
+See [reviewed changed-state held reconciliation](training-changed-held-transaction-20261216.md) for the dormant single atomic held release and fresh gym-only scheduler replan, exact stage and prior evidence preservation, unchanged deadline/reserve restrictions, 961 adapted assertions and unexecuted native changed-held probe. Mixed/paid scheduler eligibility, uncertain historical attribution, changed capacity/refill and moved/expired deadline policy remain pending. All production activation and independent PR gates remain HOLD.
