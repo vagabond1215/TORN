@@ -1,6 +1,6 @@
 # TORN Guide — current development pipeline
 
-> **Current checkpoint (17 December 2026):** [Main-site persistence continuation](main-site-persistence-continuation-20261217.md) governs this branch. Continue `codex/account-persistence-safety-1216` from its verified remote tip. Native Node acceptance at parent 1bee2d2: 114/114 syntax, 170/174 regression files (four reproduced on main), V4 crypto passed. New two-origin native browser runner is syntax-checked and unexecuted (Chrome missing). See [Native authority acceptance checkpoint](account-authority-native-acceptance-20261217.md). Release **HOLD**. No merge, deploy or activation.
+> **Current checkpoint (17 December 2026):** [Main-site persistence continuation](main-site-persistence-continuation-20261217.md) governs this branch. Native synthetic two-origin Chrome authority acceptance passed at `c1b7a733` with the Windows fixture portability correction; see [Native authority acceptance checkpoint](account-authority-native-acceptance-20261217.md) for actual results, limitations and next task. Release **HOLD**. No merge, deploy or activation.
 
 **Planning checkpoint:** 2026-11-27. **Runtime baseline:** `0d79410ec5cb2505b4c13fc9cc2a7fe204766a05` on `vagabond1215/TORN`, branch main. Scope: `docs/` only. Root AGENTS.md is mandatory. This document records design and planned work, not implementation or test evidence.
 

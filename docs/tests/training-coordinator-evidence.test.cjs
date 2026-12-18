@@ -122,7 +122,7 @@ h.rotate();assert.equal(lease.isCurrent(),false);assert.throws(()=>lease.read("b
 const next=h.lease();assert.throws(()=>next.read("bars"),/receipt/);
 h.unverify();assert.equal(h.lease(),null);h.success("bars",bars);h.verify();assert.throws(()=>h.lease().read("bars"),/receipt/);
 h.success("bars",bars);assert.equal(h.lease().read("bars").data.energy,120);
-assert.ok(s.includes('trainingReceipts.delete("bars");\n    state.data.bars={bars:clean};'));
+assert.match(s,/trainingReceipts\.delete\("bars"\);\r?\n    state\.data\.bars=\{bars:clean\};/);
 assert.ok(s.includes('delete state.errors[name];noteTrainingReceipt(name,"multi");succeeded++;'));
 assert.ok(s.includes("noteTrainingReceipt(job.name);"));
 assert.ok(s.includes("rateLimitUntil,sourceInfo,trainingEvidenceLease,acceptLocalSnapshot,"));

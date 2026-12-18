@@ -2,7 +2,15 @@
 
 **Release HOLD.** Repository https://github.com/vagabond1215/TORN, branch codex/account-persistence-safety-1216, docs only. Reviewed parent 1bee2d21b382798781d570514c1c4f0bbcc9aa85. No operational writer, production origin, deployment, or API request added.
 
-## Evidence
+## Current native execution
+
+On verified remote tip `c1b7a733e0cb654cbdc26f56e1169b1414a926aa`, `node docs/tests/manual/account-authority-tabs.cjs` passed using Node v24.14.1, Chrome 159.0.8154.107 and temporary Playwright Core 1.66.1. The runner used a disposable persistent profile, synthetic accounts, two intercepted `.invalid` origins, and no Guide or Torn API requests. It exercised all scenarios in the table below, including genuine IndexedDB abort and competing approvals, old-document freeze/resume divergence, encrypted separate-origin transfer, restart and same-origin versionchange. The disposable context and profile were closed and removed.
+
+The 19 listed focused account/training fixtures passed after fixing a source assertion to accept both LF and CRLF; the initial Windows run was 18/19 because the checkout had CRLF. `node docs/run-regression.cjs` after the fix: 114/114 syntax checks and 170/174 test files passed. The four inherited failures remain faction-withdrawal-visibility, player-transaction-history, war-draft-ui and war-payout-render, previously reproduced on main; they are not waived. No authority implementation changed.
+
+Next precise task: add and run synthetic native quota and missing/corrupt receipt acceptance, retaining HOLD and all existing safeguards; then cover version/build mixing, cache, abrupt interruption and a genuine historical deployed client. Separately trace protected routes and establish reviewed origin-transfer provenance, authenticated acceptance and a cutover/rollback plan. A frozen document is not a suspended OS process, the controlled abort is not quota or crash, and separate-origin inspection still reports transfer-unverified. No activation is authorized.
+
+## Historical evidence
 
 At the parent, exact branch checkout succeeded using the authorized Git endpoint. Node v24.24.0 ran docs/run-regression.cjs: 114/114 syntax checks, 170/174 test files, 40/40 account-/training-prefixed files. Native Node V4 AES-GCM round trips and rejection checks, portable restore, migration receipt and authority gate passed. The latter fixtures use controlled IndexedDB callbacks; they are not real database acceptance. Four failing files independently reproduced on main 3da23aaa01ef2ef60b7e93d3ed9aeb7971e4eaf4 with the same failure signatures: faction-withdrawal-visibility (deposit displayed), player-transaction-history and war-payout-render (require not defined), war-draft-ui (undefined warGive). Do not waive them or alter independent faction work from this checkpoint.
 
@@ -45,4 +53,4 @@ The following routes were found in the reviewed source. This is a starting inven
 
 ## Next acceptance
 
-Run the new browser runner with installed Chrome and Playwright Core on the exact branch. Then extend real quota, missing/corrupt receipt, version/build mixing, cache, abrupt interruption and actual historical-client probes. Audit each registered key and indirect caller and test each resulting route against held/active, wrong-owner, stale generation, lost epoch and restart. A separate destination origin is a proposed fence only. Establish reviewed transfer authority/provenance, authenticated acceptance and explicit cutover/rollback plan before activation. Keep main, independent PR #60/#61 and other project subtrees unchanged.
+Extend real quota, missing/corrupt receipt, version/build mixing, cache, abrupt interruption and actual historical-client probes. Audit each registered key and indirect caller and test each resulting route against held/active, wrong-owner, stale generation, lost epoch and restart. A separate destination origin is a proposed fence only. Establish reviewed transfer authority/provenance, authenticated acceptance and explicit cutover/rollback plan before activation. Keep main, independent PR #60/#61 and other project subtrees unchanged.
