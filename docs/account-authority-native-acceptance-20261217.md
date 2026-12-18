@@ -2,7 +2,21 @@
 
 **Release HOLD.** Repository https://github.com/vagabond1215/TORN, branch codex/account-persistence-safety-1216, docs only. Reviewed parent 1bee2d21b382798781d570514c1c4f0bbcc9aa85. No operational writer, production origin, deployment, or API request added.
 
-## Current build and versionchange execution
+## Current historical deployed-client execution
+
+Historical source: `3da23aaa01ef2ef60b7e93d3ed9aeb7971e4eaf4`, TORN main, 15 December 2026. GitHub [Pages deployment run 1191](https://github.com/vagabond1215/TORN/actions/runs/49657953423) identifies that exact head SHA and completed successfully; its [deploy job](https://github.com/vagabond1215/TORN/actions/runs/49657953423/job/152948612881) also succeeded. The historical tree contains a dormant transaction-store prototype but its deployed `index.html` does not load it, and it predates the migration receipt and startup authority facade. Pinned Git blob IDs: `index.html` 903d1de6ab1cd9fbb42294771383a0ef0ecf214b, `guide.js` 5bb5d06a45cea7cdb75e457c5647cff83a6c8704, `roadmap.js` 8812c526548a18a4f305f65644e0ba739b0b31b0, `account-storage.js` fd8ac500d110c5c18306d663e36830825afa2e83, `account-revisions.js` 76400f5395a2da28e16817eda0939234710c43b8.
+
+On verified branch base `1cc2e7679622f2526195029c31a02c61ad5cd2f8`, `node docs/tests/manual/account-historical-deployed-tabs.cjs` passed using Node v24.14.1, Chrome 159.0.8154.108 and Playwright Core 1.66.1. It serves the actual historical `index.html` and each declared script byte-for-byte via `git show` from the pinned repository commit, on a synthetic HTTPS origin; all outside requests are aborted and no Torn API requests were attempted. The current authority modules are served separately on synthetic fixture pages. No historical asset was modified.
+
+The deployed Guide's actual checklist UI and writer saved a synthetic owner's checked task before review. The harness set the local profile identity without an API connection, supplied synthetic calendar/ledger values, explicitly called the historical revision capture, and initialized lineage with the current fixture because the disconnected historical UI could not establish those prerequisites itself. The harness froze the historical document, committed a generation-1 account and receipt through migration review, explicitly restored an encrypted copy into an empty separate-origin database, then resumed the same document (verified by a document token and time origin). Unchecking the same UI control invoked the historical writer; a second explicit historical revision capture made the change visible as `legacy-diverged`. The reviewed source account and receipt and the separate-origin account stayed exactly unchanged at generation 1. Both gates stayed HOLD with no operational access or fallback; source divergence, destination transfer-unverified status and durable records survived browser restart. The separate destination has an imported account without a migration receipt; no cross-origin transfer authority is claimed.
+
+This is an assisted, disconnected single-client checklist path, not authenticated gameplay or all historical writers. The synthetic root-origin hosting does not reproduce the deployed Pages path, caching, service workers, extension environment, or browser process/OS suspension; freezing a document is not an abrupt process interruption or crash. Further old-client paths and a reviewed fence are needed. No historical or live production storage, credentials, API polling, cutover or activation were used.
+
+Focused Node fixtures: 8/8 passed. Full regression: 114/114 syntax checks and 170/174 test files passed; faction-withdrawal-visibility, player-transaction-history, war-draft-ui and war-payout-render remain separately tracked inherited failures. No implementation defect was exposed. Release **HOLD**.
+
+Next bounded task: trace the historical and current protected writers and test the next identified ordinary writer against same-origin divergence, separate-origin isolation and restart; design reviewed origin-transfer authority without enabling it. Cache, abrupt interruption, genuine authenticated acceptance and rehearsed cutover/rollback remain open.
+
+## Previous build and versionchange execution
 
 On verified branch base `7d23c7ebd4a8d5ee20c07ca98d3010c1ee0342be`, `node docs/tests/manual/account-authority-tabs.cjs` passed in Node v24.14.1, Chrome 159.0.8154.108 and Playwright Core 1.66.1, using synthetic accounts, locally fulfilled fixture origins and a disposable persistent browser profile. The existing quota, damaged-receipt, contention, controlled-abort, frozen-document divergence, transfer, restart and refusal scenarios also passed.
 
@@ -12,7 +26,7 @@ Two queued native IndexedDB version-2 opens on each origin completed with exactl
 
 The test exposed a separate-origin diagnostic gap: inspection returned `cross-origin-transfer-unverified` without noticing its closed connection. The dormant store now exposes connection-open state to the read-only gate, which invalidates on closure before either origin's inspection path. This adds no operational authority or fallback. Focused Node fixtures: 8/8 passed. Full regression: 114/114 syntax checks and 170/174 test files passed; the four inherited failures remain faction-withdrawal-visibility, player-transaction-history, war-draft-ui and war-payout-render. Release **HOLD**.
 
-Next bounded task: obtain a genuine historical deployed bundle and build a synthetic, disposable-profile suspended/resumed old-client isolation probe with explicit origin and storage controls. Cache behavior, abrupt interruption, exhaustive protected-writer routing, reviewed transfer provenance, authenticated acceptance and a rehearsed cutover/rollback plan also remain open. No activation is authorized.
+The next bounded task at that checkpoint was a synthetic, disposable-profile suspended/resumed old-client isolation probe with explicit origin and storage controls. Cache behavior, abrupt interruption, exhaustive protected-writer routing, reviewed transfer provenance, authenticated acceptance and a rehearsed cutover/rollback plan also remain open. No activation is authorized.
 
 ## Previous quota and receipt execution
 
@@ -77,4 +91,4 @@ The following routes were found in the reviewed source. This is a starting inven
 
 ## Next acceptance
 
-Extend actual historical-client, cache and abrupt-interruption probes. Audit each registered key and indirect caller and test each resulting route against held/active, wrong-owner, stale generation, lost epoch and restart. A separate destination origin is a proposed fence only. Establish reviewed transfer authority/provenance, authenticated acceptance and explicit cutover/rollback plan before activation. Keep main, independent PR #60/#61 and other project subtrees unchanged.
+Extend historical-client writer coverage, cache and abrupt-interruption probes. Audit each registered key and indirect caller and test each resulting route against held/active, wrong-owner, stale generation, lost epoch and restart. A separate destination origin is a proposed fence only. Establish reviewed transfer authority/provenance, authenticated acceptance and explicit cutover/rollback plan before activation. Keep main, independent PR #60/#61 and other project subtrees unchanged.
