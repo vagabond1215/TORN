@@ -32,7 +32,7 @@ function db(){
  }};
  return {indexedDB:{open(){const q={result:engine};micro(()=>q.onsuccess?.());return q;}},
   get:k=>rows.has(k)?copy(rows.get(k)):null,set:(k,v)=>rows.set(k,copy(v)),remove:k=>rows.delete(k),get adds(){return adds},get writes(){return writes},
-  afterAdd:f=>afterAdd=f,afterCommit:f=>afterCommit=f,quotaAt:n=>quotaAt=n};
+  afterAdd:f=>afterAdd=f,afterCommit:f=>afterCommit=f,quotaAt:n=>quotaAt=n,versionchange:()=>engine.onversionchange?.()};
 }
 
 async function run(options={}){
@@ -68,7 +68,8 @@ async function run(options={}){
  gate.invalidate();await check(gate,"authority-unresolved");
  assert.equal(host.writes,writes);assert.deepEqual(host.get(id),record);assert.deepEqual(host.get(key),receipt);
  const cross=await g.openAuthorityReview({...cfg,readContext:()=>({...runtime,origin:"https://example.invalid"})},opts);
- await check(cross,"cross-origin-transfer-unverified");assert.equal((await cross.inspect()).isolation,"separate-origin-unverified");cross.invalidate();
+ await check(cross,"cross-origin-transfer-unverified");assert.equal((await cross.inspect()).isolation,"separate-origin-unverified");
+ host.versionchange();await check(cross,"authority-unresolved");await check(cross,"authority-unresolved");
  const empty=db(),ro=await g.open({indexedDB:empty.indexedDB,reviewOnly:true});
  const legacy=await g.reviewLegacy(store,id,guard,opts);
  await assert.rejects(()=>ro.initialize(store,id,legacy,true,guard,opts),/read-only/);

@@ -2,7 +2,19 @@
 
 **Release HOLD.** Repository https://github.com/vagabond1215/TORN, branch codex/account-persistence-safety-1216, docs only. Reviewed parent 1bee2d21b382798781d570514c1c4f0bbcc9aa85. No operational writer, production origin, deployment, or API request added.
 
-## Current quota and receipt execution
+## Current build and versionchange execution
+
+On verified branch base `7d23c7ebd4a8d5ee20c07ca98d3010c1ee0342be`, `node docs/tests/manual/account-authority-tabs.cjs` passed in Node v24.14.1, Chrome 159.0.8154.108 and Playwright Core 1.66.1, using synthetic accounts, locally fulfilled fixture origins and a disposable persistent browser profile. The existing quota, damaged-receipt, contention, controlled-abort, frozen-document divergence, transfer, restart and refusal scenarios also passed.
+
+Independent same-origin tabs using the matching build held `reviewed-copy`; a valid different build observed the existing receipt as `build-mismatch`, including after restart. Changing a host build during an existing review produced permanent `authority-unresolved` even after restoring the old build. The identities are synthetic strings running the same current bundle, not deployed historical client code.
+
+Two queued native IndexedDB version-2 opens on each origin completed with exactly one upgrade per origin. A fixture blocker established concurrent pending requests. Existing same-origin and separate-origin review connections closed on native versionchange; subsequent reads rejected as closed, and all four review facades reported `authority-unresolved` with no operational access or fallback. The old schema client refused to open both upgraded databases before and after browser restart, while direct fixture-only reads of the new schema showed the exact durable account and receipt rows unchanged.
+
+The test exposed a separate-origin diagnostic gap: inspection returned `cross-origin-transfer-unverified` without noticing its closed connection. The dormant store now exposes connection-open state to the read-only gate, which invalidates on closure before either origin's inspection path. This adds no operational authority or fallback. Focused Node fixtures: 8/8 passed. Full regression: 114/114 syntax checks and 170/174 test files passed; the four inherited failures remain faction-withdrawal-visibility, player-transaction-history, war-draft-ui and war-payout-render. Release **HOLD**.
+
+Next bounded task: obtain a genuine historical deployed bundle and build a synthetic, disposable-profile suspended/resumed old-client isolation probe with explicit origin and storage controls. Cache behavior, abrupt interruption, exhaustive protected-writer routing, reviewed transfer provenance, authenticated acceptance and a rehearsed cutover/rollback plan also remain open. No activation is authorized.
+
+## Previous quota and receipt execution
 
 On verified branch base `7337e9cd6e07df7881d7d55c848968d3b7de58a5`, `node docs/tests/manual/account-authority-tabs.cjs` passed with Node v24.14.1, Chrome 159.0.8154.107 and temporary Playwright Core 1.66.1. Synthetic accounts and a disposable persistent browser profile used locally fulfilled `.invalid` origins; no live storage, credentials or API requests were used. All previous authority scenarios passed alongside the additions.
 
@@ -12,7 +24,7 @@ Six independently committed synthetic account/receipt pairs were deliberately da
 
 Focused Node account fixtures: 8/8 passed. Full regression: 114/114 syntax checks and 170/174 files passed; the separately tracked inherited failures are faction-withdrawal-visibility, player-transaction-history, war-draft-ui and war-payout-render. Keep release **HOLD**.
 
-Next bounded task: extend native synthetic acceptance for incompatible build/version mixing and versionchange closure diagnostics, including restart and fail-closed behavior. Further gates include real historical deployed-client isolation, cache and abrupt interruption, exhaustive protected-writer routing, reviewed transfer authority/provenance, authenticated acceptance and a rehearsed cutover/rollback plan. No activation is authorized.
+The next bounded task at that checkpoint was synthetic incompatible build/version mixing and versionchange closure diagnostics, including restart and fail-closed behavior. Further gates include real historical deployed-client isolation, cache and abrupt interruption, exhaustive protected-writer routing, reviewed transfer authority/provenance, authenticated acceptance and a rehearsed cutover/rollback plan. No activation is authorized.
 
 ## Previous native execution
 
@@ -44,7 +56,7 @@ The standalone runner intercepts all navigation in a disposable Playwright conte
 | Restart disposable persistent browser | Both independent databases retain expected records; divergence and cross-origin unverified hold remain |
 | Native versionchange | Existing connection closes and older schema startup refuses |
 
-That earlier candidate made no claim of actual suspended OS process, quota exhaustion, abrupt process termination, production build attestation, transfer authorization, authentic player, or cross-origin trust. Controlled abort is not quota. The separate-origin diagnostic currently returns transfer-unverified before reading the database; version-change closure is asserted only on the same-origin path. Extend closure diagnostics before any operational integration. Synthetic old page uses the same legacy storage and revision modules without the new gate; it is a representative older writer, not a complete historical deployed bundle. The new facade still always reports HOLD, including after destination restore.
+That earlier candidate made no claim of actual suspended OS process, quota exhaustion, abrupt process termination, production build attestation, transfer authorization, authentic player, or cross-origin trust. Controlled abort is not quota. At that earlier checkpoint, the separate-origin diagnostic returned transfer-unverified before reading the database and versionchange closure was asserted only on the same-origin path; the current execution above supersedes that diagnostic limitation. Synthetic old page uses the same legacy storage and revision modules without the new gate; it is a representative older writer, not a complete historical deployed bundle. The new facade still always reports HOLD, including after destination restore.
 
 ## Initial protected route acceptance matrix
 
@@ -65,4 +77,4 @@ The following routes were found in the reviewed source. This is a starting inven
 
 ## Next acceptance
 
-Extend version/build mixing, cache, abrupt interruption and actual historical-client probes. Audit each registered key and indirect caller and test each resulting route against held/active, wrong-owner, stale generation, lost epoch and restart. A separate destination origin is a proposed fence only. Establish reviewed transfer authority/provenance, authenticated acceptance and explicit cutover/rollback plan before activation. Keep main, independent PR #60/#61 and other project subtrees unchanged.
+Extend actual historical-client, cache and abrupt-interruption probes. Audit each registered key and indirect caller and test each resulting route against held/active, wrong-owner, stale generation, lost epoch and restart. A separate destination origin is a proposed fence only. Establish reviewed transfer authority/provenance, authenticated acceptance and explicit cutover/rollback plan before activation. Keep main, independent PR #60/#61 and other project subtrees unchanged.

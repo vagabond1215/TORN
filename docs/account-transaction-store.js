@@ -670,7 +670,7 @@ const tornAccountTransactionStore=(()=>{
     const retainUnresolvedTrainingResource=(id,review,approved,read,guard,options={})=>trainingMutation(id,review,approved,read,guard,options,"unresolvedResource");
     const appendManualSpend=(id,review,approved,read,guard)=>appendExpense(id,review,approved,read,guard,"activity-spend");
     const appendTrainingEstimate=(id,review,approved,read,guard)=>appendExpense(id,review,approved,read,guard,"training-spend-estimates");
-    return Object.freeze({read,initialize,inspectCopy,migrationReviews,editPreference,editInventoryReserves,reviewActivityCommitments,planRehab,completeRehab,completeEarlyRehab,mutateCalendar,mutateOperationalCalendar,
+    return Object.freeze({isOpen:()=>!closed,read,initialize,inspectCopy,migrationReviews,editPreference,editInventoryReserves,reviewActivityCommitments,planRehab,completeRehab,completeEarlyRehab,mutateCalendar,mutateOperationalCalendar,
       appendManualSpend,appendTrainingEstimate,readTrainingRetirement,readPortableBackup,portableRestoration,createTraining,confirmTrainingAction,armTrainingObservation,confirmObservedTrainingAction,replanTraining,recoverTrainingCheckpoint,resumeHeldTraining,reviewTrainingSchedule,guardedTrainingReviews,resumeHeldTrainingSchedule,recoverTrainingResource,retainUnresolvedTrainingResource,retireTraining,retireUncertainTraining,abortPending,close});
   }
   // Inspection only. No active phase, operational data or fallback route.
@@ -693,6 +693,7 @@ const tornAccountTransactionStore=(()=>{
     const current=()=>{
       if(closed)throw Error("Authority review invalidated");
       try{
+        if(!db?.isOpen())throw Error("Authority review database closed");
         if(!same(capture(),initial))throw Error("Authority review context changed");
         return true;
       }catch(e){invalidate();throw e;}

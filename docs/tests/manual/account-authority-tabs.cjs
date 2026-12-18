@@ -34,18 +34,18 @@ async function page(context,origin,path="/new"){
  assert.equal(await tab.evaluate(()=>isSecureContext&&!!crypto.subtle&&!!indexedDB),true);
  return tab;
 }
-async function install(tab,playerId=id){
+async function install(tab,playerId=id,appBuild=build){
  await tab.evaluate(({id,build,legacy,secret})=>{
   const a=tornAccountStorage,r=tornAccountRevisions,l=tornCalendarLineage,g=tornAccountTransactionStore;
-  let epoch="e1",visible=true;
-  const guard=()=>true,readContext=()=>({playerId:id,build,origin:location.origin,epoch,visible});
+  let epoch="e1",visible=true,runtimeBuild=build;
+  const guard=()=>true,readContext=()=>({playerId:id,build:runtimeBuild,origin:location.origin,epoch,visible});
   const cfg={store:localStorage,readContext,guard,legacyOrigin:legacy,build};
   window.testAuthority={g,guard,open:()=>g.openAuthorityReview(cfg),
    async connect(){this.db=await g.open();this.m=this.db.migrationReviews(localStorage,build,guard);},
    async read(){return (await this.db.read(id,guard)).record;},
    async preview(){this.review=await this.m.preview(id);return this.review.receipt;},
    async commit(){return this.m.commit(this.review,true);},
-   rotate(){epoch="e2";},hide(){visible=false;},show(){visible=true;},
+   rotate(){epoch="e2";},hide(){visible=false;},show(){visible=true;},setBuild(v){runtimeBuild=v;},
    async export(){const v=await this.read();const reviewed=await this.db.readPortableBackup(id,v,guard);return tornAccountBackup.createTransactionalCodec().encrypt(id,reviewed.record,secret);},
    async import(raw){const restore=this.db.portableRestoration(localStorage,guard);const v=await restore.preview(id,raw,secret);return restore.commit(v,true);},
    async inspect(){return this.gate.inspect();},async hold(){try{await this.gate.requireOperational();return false;}catch(e){return /authority HOLD/.test(e.message);}},
@@ -54,7 +54,7 @@ async function install(tab,playerId=id){
     req.onsuccess=()=>{const db=req.result,tx=db.transaction("accounts","readonly"),all=tx.objectStore("accounts").getAll();tx.oncomplete=()=>{db.close();resolve(all.result);};tx.onabort=()=>{db.close();reject(tx.error);};};
    });},
   };
- },{...synthetic,id:playerId});
+ },{...synthetic,id:playerId,build:appBuild});
 }
 async function seed(old,playerId=id){
  await old.evaluate(id=>{
@@ -107,8 +107,8 @@ async function damage(tab,playerId,kind){
   };
  }),{playerId,kind});
 }
-async function authorityTab(context,playerId){
- const t=await page(context,legacy);await install(t,playerId);
+async function authorityTab(context,playerId,appBuild=build,origin=legacy){
+ const t=await page(context,origin);await install(t,playerId,appBuild);
  await t.evaluate(async()=>{await testAuthority.connect();testAuthority.gate=await testAuthority.open();});return t;
 }
 async function main(){
@@ -119,6 +119,9 @@ async function main(){
   const old=await page(context,legacy,"/old");await seed(old);
   const a=await page(context,legacy),b=await page(context,legacy),d=await page(context,destination);
   for(const tab of [a,b,d])await install(tab);
+  const versionSession=await context.newCDPSession(a);
+  try{console.log("Browser "+(await versionSession.send("Browser.getVersion")).product);}
+  finally{await versionSession.detach();}
   // Read-only startup cannot initialize a missing database.
   await assert.rejects(()=>a.evaluate(()=>testAuthority.open()),/AbortError|abort/i);
   assert.equal(await a.evaluate(async()=> (await indexedDB.databases()).some(x=>x.name===testAuthority.g.DB_NAME)),false);
@@ -146,6 +149,17 @@ async function main(){
   const copied=await a.evaluate(()=>testAuthority.read()),durable=await rows(a);
   assert.equal(durable.length,2);assert.equal(durable.find(v=>v.playerId==="migration:123").phase,"reviewed-copy");
   await gate(a,"reviewed-copy",same);
+  // Independent builds are synthetic host identities, not historical bundles.
+  const compatible=await authorityTab(context,id),otherBuild="b".repeat(40);
+  const incompatible=await authorityTab(context,id,otherBuild);
+  await gate(compatible,"reviewed-copy",same);await gate(incompatible,"build-mismatch",same);
+  assert.equal((await incompatible.evaluate(()=>testAuthority.inspect())).build,otherBuild);
+  await compatible.evaluate(v=>testAuthority.setBuild(v),otherBuild);
+  await gate(compatible,"authority-unresolved",same);
+  await compatible.evaluate(v=>testAuthority.setBuild(v),build);
+  await gate(compatible,"authority-unresolved",same);
+  await gate(a,"reviewed-copy",same);assert.deepEqual(await rows(a),durable);
+  await compatible.close();await incompatible.close();
   // Browser-enforced quota: an otherwise valid migration competes with a
   // deliberately reduced origin quota. No exception or abort is simulated.
   const qid="124";await seed(old,qid);const q=await authorityTab(context,qid);
@@ -239,18 +253,64 @@ async function main(){
    const t=await authorityTab(context,playerId);await gate(t,status,same);
    assert.deepEqual(await rows(t),allDurable);await t.close();
   }
-  // Opening a newer database version closes existing review connections.
-  // A later startup with the old schema must refuse, never downgrade.
-  await after.evaluate(async()=>{
-   const req=indexedDB.open(testAuthority.g.DB_NAME,testAuthority.g.VERSION+1);
-   await new Promise((resolve,reject)=>{
-    req.onblocked=()=>reject(Error("Version-change closure failed"));
-    req.onerror=()=>reject(req.error);req.onsuccess=()=>{req.result.close();resolve();};
+  // The mismatched build still recognizes the durable receipt after restart.
+  const mismatch=await authorityTab(context,id,"b".repeat(40));
+  await gate(mismatch,"build-mismatch",same);await mismatch.close();
+  const samePeer=await authorityTab(context,id),crossPeer=await authorityTab(context,id,build,destination);
+  await gate(samePeer,"legacy-diverged",same);await gate(crossPeer,"cross-origin-transfer-unverified",separate);
+  const targetDurable=await rows(target);
+  // Each origin has two independent simultaneous v2 open requests. A raw
+  // blocking connection guarantees both are queued while existing app
+  // connections receive a real versionchange event. No schema data is edited.
+  async function raceUpgrade(first,second){
+   await first.evaluate(()=>new Promise((resolve,reject)=>{
+    const req=indexedDB.open(testAuthority.g.DB_NAME,testAuthority.g.VERSION);
+    req.onerror=()=>reject(req.error);req.onsuccess=()=>{
+     window.blocker=req.result;window.blocker.onversionchange=()=>{};resolve();
+    };
+   }));
+   const begin=tab=>tab.evaluate(()=>{
+    window.upgradeResult=new Promise((resolve,reject)=>{
+     const req=indexedDB.open(testAuthority.g.DB_NAME,testAuthority.g.VERSION+1);let upgraded=false;
+     req.onblocked=()=>{window.upgradeBlocked=true;};
+     req.onupgradeneeded=()=>{upgraded=true;};
+     req.onerror=()=>reject(req.error);req.onsuccess=()=>{const v=req.result.version;req.result.close();resolve({upgraded,version:v});};
+    });
    });
-  });
-  await gate(after,"authority-unresolved",same);
-  await assert.rejects(()=>after.evaluate(()=>testAuthority.open()),/VersionError|version/i);
-  console.log("PASS native authority receipt contention, controlled abort, quota rollback, missing/corrupt receipts, read-only startup, suspended legacy divergence, encrypted origin separation and restart");
+   await begin(first);
+   await first.waitForFunction(()=>window.upgradeBlocked===true);
+   await begin(second);
+   await first.evaluate(()=>window.blocker.close());
+   const out=await Promise.all([first.evaluate(()=>window.upgradeResult),second.evaluate(()=>window.upgradeResult)]);
+   assert.deepEqual(out.map(x=>x.version),[2,2]);assert.equal(out.filter(x=>x.upgraded).length,1);
+  }
+  await Promise.all([raceUpgrade(after,samePeer),raceUpgrade(target,crossPeer)]);
+  for(const [tab,isolation] of [[after,same],[samePeer,same],[target,separate],[crossPeer,separate]]){
+   await gate(tab,"authority-unresolved",isolation);
+   await assert.rejects(()=>tab.evaluate(()=>testAuthority.read()),/closed/i);
+   await assert.rejects(()=>tab.evaluate(()=>testAuthority.open()),/VersionError|version/i);
+  }
+  async function currentRows(tab){
+   return tab.evaluate(()=>new Promise((resolve,reject)=>{
+    const req=indexedDB.open(testAuthority.g.DB_NAME);
+    req.onerror=()=>reject(req.error);req.onsuccess=()=>{
+     const db=req.result,tx=db.transaction("accounts","readonly"),all=tx.objectStore("accounts").getAll();
+     tx.oncomplete=()=>{db.close();resolve({version:db.version,rows:all.result});};
+     tx.onabort=()=>{db.close();reject(tx.error);};
+    };
+   }));
+  }
+  assert.deepEqual(await currentRows(after),{version:2,rows:allDurable});
+  assert.deepEqual(await currentRows(target),{version:2,rows:targetDurable});
+  await context.close();context=null;await start();
+  const older=await page(context,legacy),olderTarget=await page(context,destination);
+  for(const tab of [older,olderTarget]){
+   await install(tab);await assert.rejects(()=>tab.evaluate(()=>testAuthority.open()),/VersionError|version/i);
+   await assert.rejects(()=>tab.evaluate(()=>testAuthority.connect()),/VersionError|version/i);
+  }
+  assert.deepEqual(await currentRows(older),{version:2,rows:allDurable});
+  assert.deepEqual(await currentRows(olderTarget),{version:2,rows:targetDurable});
+  console.log("PASS native authority builds, concurrent versionchange on both origins, restart, contention, controlled abort, quota rollback, damaged receipts and encrypted separation");
  }finally{try{await context?.close();}finally{await rm(profile,{recursive:true,force:true});}}
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

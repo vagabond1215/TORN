@@ -1,6 +1,6 @@
 # TORN Guide — current development pipeline
 
-> **Current checkpoint (17 December 2026):** [Main-site persistence continuation](main-site-persistence-continuation-20261217.md) governs this branch. Native synthetic Chrome quota rollback and missing/corrupt receipt acceptance passed at base `7337e9cd`; see [Native authority acceptance checkpoint](account-authority-native-acceptance-20261217.md) for results, limits and next task. Release **HOLD**. No merge, deploy or activation.
+> **Current checkpoint (17 December 2026):** [Main-site persistence continuation](main-site-persistence-continuation-20261217.md) governs this branch. Native synthetic build mixing and both-origin versionchange acceptance passed at base `7d23c7eb`; see [Native authority acceptance checkpoint](account-authority-native-acceptance-20261217.md) for results, limits and next task. Release **HOLD**. No merge, deploy or activation.
 
 **Planning checkpoint:** 2026-11-27. **Runtime baseline:** `0d79410ec5cb2505b4c13fc9cc2a7fe204766a05` on `vagabond1215/TORN`, branch main. Scope: `docs/` only. Root AGENTS.md is mandatory. This document records design and planned work, not implementation or test evidence.
 
