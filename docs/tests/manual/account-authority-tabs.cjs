@@ -34,7 +34,7 @@ async function page(context,origin,path="/new"){
  assert.equal(await tab.evaluate(()=>isSecureContext&&!!crypto.subtle&&!!indexedDB),true);
  return tab;
 }
-async function install(tab){
+async function install(tab,playerId=id){
  await tab.evaluate(({id,build,legacy,secret})=>{
   const a=tornAccountStorage,r=tornAccountRevisions,l=tornCalendarLineage,g=tornAccountTransactionStore;
   let epoch="e1",visible=true;
@@ -54,9 +54,9 @@ async function install(tab){
     req.onsuccess=()=>{const db=req.result,tx=db.transaction("accounts","readonly"),all=tx.objectStore("accounts").getAll();tx.oncomplete=()=>{db.close();resolve(all.result);};tx.onabort=()=>{db.close();reject(tx.error);};};
    });},
   };
- },synthetic);
+ },{...synthetic,id:playerId});
 }
-async function seed(old){
+async function seed(old,playerId=id){
  await old.evaluate(id=>{
   const p="torn-city-guide:";
   localStorage.setItem(p+"activity-events:"+id,"[]");localStorage.setItem(p+"activity-spend-ledger:"+id,"[]");
@@ -66,7 +66,7 @@ async function seed(old){
    localStorage.setItem(tornAccountRevisions.key(id),JSON.stringify(manifest));
    localStorage.setItem(p+"calendar-lineage:v1:"+id,JSON.stringify(await tornCalendarLineage.initialize({...snap,manifest},id)));
   })();
- },id);
+ },playerId);
 }
 async function legacyChange(old,value){
  await old.evaluate(async({id,value})=>{
@@ -83,6 +83,34 @@ async function gate(tab,status,isolation){
 }
 const same="same-origin-unfenced",separate="separate-origin-unverified";
 const rows=tab=>tab.evaluate(()=>testAuthority.rawRows());
+// Direct fixture corruption models damaged disk state, never an operational route.
+async function damage(tab,playerId,kind){
+ await tab.evaluate(({playerId,kind})=>new Promise((resolve,reject)=>{
+  const request=indexedDB.open(testAuthority.g.DB_NAME,testAuthority.g.VERSION);
+  request.onerror=()=>reject(request.error);
+  request.onsuccess=()=>{
+   const db=request.result,tx=db.transaction("accounts","readwrite"),store=tx.objectStore("accounts"),key="migration:"+playerId;
+   if(kind==="missing-receipt")store.delete(key);
+   else if(kind==="missing-account")store.delete(playerId);
+   else{
+    const get=store.get(key);
+    get.onsuccess=()=>{const r=get.result;
+     if(kind==="malformed")delete r.sourceDigest;
+     else if(kind==="foreign-owner")r.owner="999";
+     else if(kind==="incompatible-schema")r.schema++;
+     else if(kind==="invalid-phase")r.phase="active";
+     else throw Error("Unknown damage");
+     store.put(r);
+    };
+   }
+   tx.oncomplete=()=>{db.close();resolve();};tx.onabort=()=>{db.close();reject(tx.error);};
+  };
+ }),{playerId,kind});
+}
+async function authorityTab(context,playerId){
+ const t=await page(context,legacy);await install(t,playerId);
+ await t.evaluate(async()=>{await testAuthority.connect();testAuthority.gate=await testAuthority.open();});return t;
+}
 async function main(){
  const profile=await mkdtemp(join(tmpdir(),"torn-authority-"));let context;
  const start=async()=>{context=await chromium.launchPersistentContext(profile,chrome);await route(context);};
@@ -118,6 +146,28 @@ async function main(){
   const copied=await a.evaluate(()=>testAuthority.read()),durable=await rows(a);
   assert.equal(durable.length,2);assert.equal(durable.find(v=>v.playerId==="migration:123").phase,"reviewed-copy");
   await gate(a,"reviewed-copy",same);
+  // Browser-enforced quota: an otherwise valid migration competes with a
+  // deliberately reduced origin quota. No exception or abort is simulated.
+  const qid="124";await seed(old,qid);const q=await authorityTab(context,qid);
+  await q.evaluate(()=>testAuthority.preview());
+  const devtools=await context.newCDPSession(q);
+  try{
+   await devtools.send("Storage.overrideQuotaForOrigin",{origin:legacy,quotaSize:4096});
+   const usage=await devtools.send("Storage.getUsageAndQuota",{origin:legacy});
+   assert.equal(usage.overrideActive,true);assert.equal(usage.quota,4096);
+   // Chromium can cache its quota decision for 30 seconds.
+   await new Promise(resolve=>setTimeout(resolve,31000));
+   const quota=await q.evaluate(async()=>{
+    try{await testAuthority.commit();return {name:"committed"};}
+    catch(e){return {name:e.name,message:e.message};}
+   });
+   assert.equal(quota.name,"QuotaExceededError",JSON.stringify(quota));
+   assert.deepEqual(await rows(a),durable);
+   await gate(q,"uninitialized",same);
+  }finally{
+   try{await devtools.send("Storage.overrideQuotaForOrigin",{origin:legacy});}
+   finally{await devtools.detach();}
+  }
   // Central read-only gate refuses mutation even when given a valid review.
   await assert.rejects(()=>a.evaluate(async()=>{
    const c=await testAuthority.g.open({reviewOnly:true});
@@ -153,6 +203,28 @@ async function main(){
   await d.evaluate(()=>testAuthority.hide());await gate(d,"authority-unresolved",separate);
   await d.evaluate(()=>testAuthority.show());await gate(d,"authority-unresolved",separate);
   await a.evaluate(()=>testAuthority.rotate());await gate(a,"authority-unresolved",same);
+  // Construct each damaged pair from a separately valid committed synthetic
+  // account. Inspection must remain HOLD without altering any durable rows.
+  const cases=[
+   ["125","missing-receipt","unreceipted-account"],
+   ["126","missing-account","missing-account"],
+   ["127","malformed","authority-unresolved"],
+   ["128","foreign-owner","authority-unresolved"],
+   ["129","incompatible-schema","authority-unresolved"],
+   ["130","invalid-phase","authority-unresolved"]
+  ];
+  for(const [playerId,kind,status] of cases){
+   await seed(old,playerId);const t=await authorityTab(context,playerId);
+   await t.evaluate(()=>testAuthority.preview());
+   assert.equal((await t.evaluate(()=>testAuthority.commit())).status,"committed");
+   await gate(t,"reviewed-copy",same);await damage(t,playerId,kind);
+   const damaged=await rows(t);await gate(t,status,same);assert.deepEqual(await rows(t),damaged);
+   if(kind!=="missing-receipt")await assert.rejects(()=>t.evaluate(()=>testAuthority.preview()),/receipt|recovery/i);
+   assert.deepEqual(await rows(t),damaged);await t.close();
+  }
+  const allDurable=await rows(a);
+  assert.deepEqual(allDurable.filter(v=>v.playerId===id||v.playerId==="migration:"+id),durable);
+  assert.equal(allDurable.some(v=>v.playerId===qid||v.playerId==="migration:"+qid),false);
   // Restart browser process with disposable persistent profile; no in-memory
   // approvals survive. Reopen both origins independently and verify records.
   await context.close();context=null;await start();
@@ -161,7 +233,12 @@ async function main(){
    await install(tab);await tab.evaluate(async()=>{await testAuthority.connect();testAuthority.gate=await testAuthority.open();});
   }
   await gate(after,"legacy-diverged",same);await gate(target,"cross-origin-transfer-unverified",separate);
-  assert.deepEqual(await rows(after),durable);assert.deepEqual(await target.evaluate(()=>testAuthority.read()),copied);
+  assert.deepEqual(await rows(after),allDurable);assert.deepEqual(await target.evaluate(()=>testAuthority.read()),copied);
+  const qr=await authorityTab(context,qid);await gate(qr,"uninitialized",same);await qr.close();
+  for(const [playerId,,status] of cases){
+   const t=await authorityTab(context,playerId);await gate(t,status,same);
+   assert.deepEqual(await rows(t),allDurable);await t.close();
+  }
   // Opening a newer database version closes existing review connections.
   // A later startup with the old schema must refuse, never downgrade.
   await after.evaluate(async()=>{
@@ -173,7 +250,7 @@ async function main(){
   });
   await gate(after,"authority-unresolved",same);
   await assert.rejects(()=>after.evaluate(()=>testAuthority.open()),/VersionError|version/i);
-  console.log("PASS native authority receipt contention, abort, read-only startup, suspended legacy divergence, encrypted origin separation and restart");
+  console.log("PASS native authority receipt contention, controlled abort, quota rollback, missing/corrupt receipts, read-only startup, suspended legacy divergence, encrypted origin separation and restart");
  }finally{try{await context?.close();}finally{await rm(profile,{recursive:true,force:true});}}
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});
