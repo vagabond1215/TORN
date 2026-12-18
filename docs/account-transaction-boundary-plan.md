@@ -1,6 +1,6 @@
 # Account transaction boundary (P1 cross-tab consistency gate)
 
-> **Current checkpoint (17 December 2026):** [Main-site persistence continuation](main-site-persistence-continuation-20261217.md) is authoritative for the active persistence work order. Continue `codex/account-persistence-safety-1216` from its verified remote tip, not main or PR #61. Dormant held-origin resource eligibility implemented; 1,732 adapted assertions, native acceptance pending, release **HOLD**. Historical branch names, instructions and counts below apply only to their dated checkpoints. Do not merge, deploy or activate from this work order.
+> **Current checkpoint (17 December 2026):** [Main-site persistence continuation](main-site-persistence-continuation-20261217.md) governs this branch. Continue `codex/account-persistence-safety-1216` from its verified remote tip. Native Node acceptance at parent 1bee2d2: 114/114 syntax, 170/174 regression files (four reproduced on main), V4 crypto passed. New two-origin native browser runner is syntax-checked and unexecuted (Chrome missing). See [Native authority acceptance checkpoint](account-authority-native-acceptance-20261217.md). Release **HOLD**. No merge, deploy or activation.
 
 Original baseline: repository vagabond1215/TORN, branch main, docs only. Isolated prototype; no production activation.
 

@@ -1,5 +1,7 @@
 # Local-file archive and account backup extension
 
+Current V4 validation and proposed isolated-origin transfer acceptance: [native authority acceptance checkpoint](account-authority-native-acceptance-20261217.md). Release HOLD.
+
 Scope: vagabond1215/TORN, docs/ only. Requested 2026-11-28. Design checkpoint, not a shipped file writer. Coordinate with log-archive-implementation-plan.md, account-transaction-boundary-plan.md and the existing encrypted account backup/recovery work.
 
 ## Current facts

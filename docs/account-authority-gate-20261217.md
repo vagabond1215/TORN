@@ -28,3 +28,7 @@ Native acceptance must demonstrate two independent tabs, old code still running 
 ## Next
 
 Native and authenticated acceptance plus concrete older-client isolation/transfer plan. First try authorized native checkout and run full regression, V4 Web Crypto, transaction fixtures and actual independent-tab browser probes. If native checkout remains blocked, add a focused manual native two-origin probe and documented acceptance matrix without claiming it ran; verify all protected writer routes before creating any operational router. Specify actual approved destination origin and explicit reviewed transfer/activation/rollback boundaries, preserve source and recovery evidence, no production switch. Broader training/rehab and active/held V4 recovery gaps remain deferred. No deployment, migration, live writes or polling.
+
+## Subsequent acceptance checkpoint
+
+See [Native authority acceptance checkpoint](account-authority-native-acceptance-20261217.md) for actual native Node results, the unexecuted new browser probe and route inventory. No activation authority was added.
