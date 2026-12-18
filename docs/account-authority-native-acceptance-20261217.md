@@ -2,7 +2,21 @@
 
 **Release HOLD.** Repository https://github.com/vagabond1215/TORN, branch codex/account-persistence-safety-1216, docs only. Reviewed parent 1bee2d21b382798781d570514c1c4f0bbcc9aa85. No operational writer, production origin, deployment, or API request added.
 
-## Current historical activity-settings execution
+## Current historical view and timeline-control execution
+
+At verified branch base `2038ed2f70c15456ea8a94f433728780989ea188`, `node docs/tests/manual/account-historical-deployed-tabs.cjs` passed using Node v24.14.1, Chrome 159.0.8154.108 and Playwright Core 1.66.1, with unmodified assets from deployed commit `3da23aaa01ef2ef60b7e93d3ed9aeb7971e4eaf4` ([Pages deployment](https://github.com/vagabond1215/TORN/actions/runs/49657953423)). Previous activity-settings and checklist acceptance also passed. Synthetic disconnected identities, fixture data and explicitly assisted historical revision capture were used; no authenticated automatic capture, Torn API or production storage was tested.
+
+Two independent synthetic owners, historical documents, reviewed accounts/receipts and browser restarts isolate the new writer results. The actual historical Calendar UI saved Week before review and Month after freeze/resume through `data-activity-view` → scheduler `write("settings")` → `trackedWrite`; `torn-city-guide:activity-settings:<owner>` maps to `calendar-settings`. After explicit capture that change alone produced `legacy-diverged`, while the exact reviewed account and receipt and separate-origin account remained unchanged at generation 1. HOLD and unchanged records persisted after restart.
+
+The historical Calendar exposes Agenda, Week and Month, and the native fixture verified no `data-activity-timeline-hours` controls in each. Source tracing explains why: full Calendar passes a scope but its allowed modes exclude Timeline; the other rendered mode path lacks that scope. To obtain a bounded diagnostic without changing historical assets, the fixture explicitly mounted the unmodified historical `renderModeTimeline` component and its own `timelineInteraction` handler. Its real 24h and 36h buttons wrote before and after freeze/resume through `chooseTimelineControl` → `saveTimelineControls` → `write("timeline-controls")` → `trackedWrite`. `torn-city-guide:activity-timeline-controls:<owner>` maps to `timeline-controls`; after explicit capture this change alone yielded `legacy-diverged` with unchanged account, receipt and separate destination, still HOLD after restart. **This is an assisted component test, not acceptance of a reachable historical application UI.** The destination has an imported account, not a migration receipt.
+
+The current scheduler retains the same full-Calendar mode selection and component path. Its ordinary writer remains legacy; `calendar-settings` is excluded from `mergePreference`, while `timeline-controls` is included. The right-rail hours/view buttons are a different direct writer to `torn-city-guide:rail-schedule-view:<owner>`, not the registered `timeline-controls` key, and were not substituted for this test. Do not alter the historical assets or infer a production route from the assisted mount. A decision and separately scoped UI fix would be needed before normal Calendar timeline-control acceptance.
+
+Both native browser fixtures passed. Focused Node fixtures: 12/12 passed. Full regression: 114/114 syntax checks and 170/174 files passed; the inherited faction-withdrawal-visibility, player-transaction-history, war-draft-ui and war-payout-render failures remain separately tracked. No storage implementation defect was exposed. Release **HOLD**.
+
+Next bounded task: trace and test the actual right-rail settings writer and its unregistered storage classification using synthetic data, and resolve the separate Calendar timeline-control reachability question before claiming normal UI acceptance. Protected event, rehab and expense routes, cache and abrupt interruption, authenticated acceptance, reviewed transfer authority and cutover/rollback remain open.
+
+## Previous historical activity-settings execution
 
 At verified branch base `04455f019183f6860606cec5f8b377bb2cc18ea1`, `node docs/tests/manual/account-historical-deployed-tabs.cjs` passed with Node v24.14.1, Chrome 159.0.8154.108 and Playwright Core 1.66.1. The fixture serves unmodified historical assets from deployed commit `3da23aaa01ef2ef60b7e93d3ed9aeb7971e4eaf4`; [Pages run 1191](https://github.com/vagabond1215/TORN/actions/runs/49657953423) and its [deploy job](https://github.com/vagabond1215/TORN/actions/runs/49657953423/job/152948612881) succeeded. Pinned activity-scheduler.js blob: `a29e893ccaaabee66391f4409452e55b42f585bd`; crime-guide.js blob: `3ea05850464f923cc6267a8417c9cdb23c2a1720`.
 
@@ -12,7 +26,7 @@ The harness supplies disconnected synthetic identity, calendar/ledger and lineag
 
 Native `account-authority-tabs.cjs` also passed all prior scenarios. Focused Node fixtures: 12/12 passed. Full regression: 114/114 syntax checks and 170/174 test files passed; faction-withdrawal-visibility, player-transaction-history, war-draft-ui and war-payout-render remain separate inherited failures. Release **HOLD**.
 
-Next bounded task: test the historical scheduler's distinct calendar view-mode write and timeline-control write against reviewed-copy divergence and restart, including their protected key/section mappings; continue route inventory before designing a reviewed transfer fence. Do not activate transactional storage.
+The next bounded task at that checkpoint was the historical scheduler calendar view-mode and timeline-control investigation; see the current execution above for the reachable-UI limitation. Do not activate transactional storage.
 
 ## Previous historical deployed-client execution
 
@@ -92,7 +106,10 @@ The following routes were found in the reviewed source. This is a starting inven
 |---|---|---|
 | guide.js / roadmap.js | owner-scoped `write` / `trackedWrite`, `task:*` | Historical daily checklist UI tested before and after freeze/resume with assisted revision capture; other preferences, notes, reset, fallback and current production routing remain untested |
 | activity-scheduler.js / crime-guide.js | Calendar settings button → `settingsDialog` submit → `write("settings")` → `trackedWrite` or direct fallback; `activity-settings:<owner>` maps to `calendar-settings` | Historical dialog tested with synthetic owner, explicit revision capture, same-document resume, divergence and origin isolation; current implementation still uses the legacy route and is not production-authority routed |
-| activity-scheduler.js other routes | `data-activity-view` writes the same settings key; timeline controls, events, rehab and expense paths use their own protected keys | Not covered by this historical test; exercise view-mode and timeline-control writers next, then manual events, rehab and cost history including direct fallback and authority denial |
+| activity-scheduler.js view mode | `data-activity-view` → `write("settings")` → `activity-settings:<owner>` / `calendar-settings` | Historical Calendar Week → Month UI tested independently with assisted revision capture, freeze/resume, isolation and restart; current production routing and direct fallback untested |
+| activity-scheduler.js timeline component | `data-activity-timeline-hours` → `chooseTimelineControl` / `saveTimelineControls` → `activity-timeline-controls:<owner>` / `timeline-controls` | Historical 24h → 36h component controls tested independently with an assisted mount; historical Calendar provides no reachable component UI. Current full Calendar has the same selection path; normal UI acceptance remains open |
+| right-rail.js schedule controls | `data-rail-view`, `data-rail-hours`, `data-rail-days` → direct `rail-schedule-view:<owner>` | Different, currently unregistered key; not evidence for `timeline-controls`. Classify and test independently |
+| activity-scheduler.js other routes | Events, rehab and expense paths use separate protected keys | Manual events, rehab and cost history including direct fallback and authority denial remain untested |
 | activity-workspace.js | direct owner-scoped workspace write | Separate explicit workspace import mapping; reserve/commitment revision checks; no silent dropping |
 | crime-guide.js, crime-states.js | writeAccountValue, trackedWrite and direct fallback | Crime/restock/growth settings, observations and training spend/history; classify every key |
 | stats-calculator.js, stats-sequencer.js, tct-timers.js | tracked or direct build/template/custom timer writes | Preference allowlist, owner, generation and policy bounds; no implicit action completion |

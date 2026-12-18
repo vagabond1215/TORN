@@ -30,7 +30,7 @@ async function main(){
    return route.fulfill({contentType:types[path.split(".").pop()]||"application/octet-stream",body:bytes});
   });
  }
- async function fixture(origin){
+ async function fixture(origin,playerId=id){
   const tab=await context.newPage();await tab.goto(origin+"/fixture");
   await tab.evaluate(({id,build,source,secret})=>{
    const g=tornAccountTransactionStore,guard=()=>true,cfg={store:localStorage,readContext:()=>({playerId:id,build,origin:location.origin,epoch:"fixture-epoch",visible:true}),guard,legacyOrigin:source,build};
@@ -41,7 +41,7 @@ async function main(){
     async import(raw){const r=this.db.portableRestoration(localStorage,guard),v=await r.preview(id,raw,secret);return r.commit(v,true);},
     async rows(){return new Promise((resolve,reject)=>{const req=indexedDB.open(g.DB_NAME,g.VERSION);req.onerror=()=>reject(req.error);req.onsuccess=()=>{const db=req.result,tx=db.transaction("accounts","readonly"),all=tx.objectStore("accounts").getAll();tx.oncomplete=()=>{db.close();resolve(all.result);};tx.onabort=()=>{db.close();reject(tx.error);};};});}
    };
-  },{id,build,source,secret});
+  },{id:playerId,build,source,secret});
   await tab.evaluate(()=>f.start());return tab;
  }
  async function gate(tab,status,isolation){const v=await tab.evaluate(()=>f.status());assert.equal(v.status,status);assert.equal(v.isolation,isolation);assert.equal(v.mode,"hold");assert.equal(v.canReadOperational,false);assert.equal(v.canWrite,false);assert.equal(v.allowLegacyFallback,false);assert.equal(await tab.evaluate(()=>f.deny()),true);}
@@ -119,6 +119,73 @@ async function main(){
   assert.equal((await ar.evaluate(()=>f.read())).generation,1);assert.equal((await dr.evaluate(()=>f.read())).generation,1);
   assert.equal(await ar.evaluate(k=>localStorage.getItem(k),key),null);
   assert.equal(await ar.evaluate(k=>localStorage.getItem(k),settingsKey),changedSettings);assert.equal(apiAttempts,0);
+  // Each route below gets a different owner, reviewed pair, historical
+  // document and browser restart. One prior divergence cannot prove another.
+  async function writerScenario(playerId,kind){
+   const historical=await context.newPage();await historical.goto(source+"/index.html",{waitUntil:"load"});
+   await historical.evaluate(playerId=>{
+    activeProfile=playerId;activePlayerName="Synthetic";tornGuideApi.state.identity={id:Number(playerId),name:"Synthetic"};location.hash="calendar";
+   },playerId);
+   const scope=historical.locator("#topic-view");await scope.locator('[data-activity-view="agenda"]').waitFor({state:"visible"});
+   let key,section,before,after;
+   if(kind==="view"){
+    key="torn-city-guide:activity-settings:"+playerId;section="calendar-settings";
+    await scope.locator('[data-activity-view="week"]').click();
+    before=await historical.evaluate(k=>localStorage.getItem(k),key);assert.equal(JSON.parse(before).view,"week");
+   }else{
+    // The deployed Calendar has only agenda/week/month. Verify each actual
+    // mode has no controls, then mount the unmodified historical component
+    // and its own event handler as an explicitly assisted component probe.
+    for(const mode of ["agenda","week","month"]){
+     await scope.locator('[data-activity-view="'+mode+'"]').click();
+     assert.equal(await scope.locator('[data-activity-timeline-hours]').count(),0);
+    }
+    await historical.evaluate(()=>{
+     const host=document.createElement("section");host.id="fixture-historical-timeline";
+     host.innerHTML=tornActivityScheduler.renderModeTimeline([],Date.now(),null,null,"calendar");
+     document.querySelector("#topic-view").append(host);tornActivityScheduler.timelineInteraction(host);
+    });
+    key="torn-city-guide:activity-timeline-controls:"+playerId;section="timeline-controls";
+    await historical.locator('#fixture-historical-timeline [data-activity-timeline-hours="24"]').click();
+    before=await historical.evaluate(k=>localStorage.getItem(k),key);assert.deepEqual(JSON.parse(before),{hours:24,scroll:true});
+   }
+   assert.equal(await historical.evaluate(({playerId,key})=>tornAccountStorage.sectionForKey(playerId,key),{playerId,key}),section);
+   await historical.evaluate(async playerId=>{
+    const p="torn-city-guide:";tornAccountStorage.trackedWrite(localStorage,playerId,p+"activity-events:"+playerId,"[]");
+    tornAccountStorage.trackedWrite(localStorage,playerId,p+"activity-spend-ledger:"+playerId,"[]");
+    await tornAccountRevisions.capture(localStorage,playerId,()=>true);
+   },playerId);
+   const src=await fixture(source,playerId),dst=await fixture(destination,playerId);
+   await src.evaluate(async playerId=>{const s=tornAccountStorage.snapshot(localStorage,playerId),manifest=tornAccountRevisions.read(localStorage,playerId);localStorage.setItem("torn-city-guide:calendar-lineage:v1:"+playerId,JSON.stringify(await tornCalendarLineage.initialize({...s,manifest},playerId)));},playerId);
+   await gate(src,"uninitialized","same-origin-unfenced");
+   const doc=await historical.evaluate(()=>{window.writerToken=crypto.randomUUID();return {token:window.writerToken,timeOrigin:performance.timeOrigin};});
+   const cd=await context.newCDPSession(historical);await cd.send("Page.setWebLifecycleState",{state:"frozen"});
+   await src.evaluate(()=>f.review());assert.equal((await src.evaluate(()=>f.commit())).status,"committed");
+   const durable=await src.evaluate(()=>f.rows()),copied=await src.evaluate(()=>f.read());
+   assert.equal(copied.generation,1);assert.equal(copied.bundle.records.find(x=>x.section===section).value,before);
+   assert.equal(durable.find(x=>x.playerId==="migration:"+playerId).generation,1);
+   const raw=await src.evaluate(()=>f.export());assert.equal((await dst.evaluate(v=>f.import(v),raw)).status,"committed");
+   const dest=await dst.evaluate(()=>f.rows());assert.deepEqual(await dst.evaluate(()=>f.read()),copied);
+   await gate(src,"reviewed-copy","same-origin-unfenced");await gate(dst,"cross-origin-transfer-unverified","separate-origin-unverified");
+   await cd.send("Page.setWebLifecycleState",{state:"active"});
+   assert.deepEqual(await historical.evaluate(()=>({token:window.writerToken,timeOrigin:performance.timeOrigin})),doc);
+   if(kind==="view")await scope.locator('[data-activity-view="month"]').click();
+   else await historical.locator('#fixture-historical-timeline [data-activity-timeline-hours="36"]').click();
+   after=await historical.evaluate(k=>localStorage.getItem(k),key);assert.notEqual(after,before);
+   if(kind==="view")assert.equal(JSON.parse(after).view,"month");else assert.deepEqual(JSON.parse(after),{hours:36,scroll:true});
+   await historical.evaluate(playerId=>tornAccountRevisions.capture(localStorage,playerId,()=>true),playerId);
+   await gate(src,"legacy-diverged","same-origin-unfenced");await gate(dst,"cross-origin-transfer-unverified","separate-origin-unverified");
+   assert.deepEqual(await src.evaluate(()=>f.rows()),durable);assert.deepEqual(await dst.evaluate(()=>f.rows()),dest);await cd.detach();
+   await context.close();context=null;await start();
+   const reopened=await fixture(source,playerId),target=await fixture(destination,playerId);
+   await gate(reopened,"legacy-diverged","same-origin-unfenced");await gate(target,"cross-origin-transfer-unverified","separate-origin-unverified");
+   assert.deepEqual(await reopened.evaluate(()=>f.rows()),durable);assert.deepEqual(await target.evaluate(()=>f.rows()),dest);
+   assert.equal((await reopened.evaluate(()=>f.read())).generation,1);assert.equal((await target.evaluate(()=>f.read())).generation,1);
+   assert.equal(await reopened.evaluate(k=>localStorage.getItem(k),key),after);assert.equal(apiAttempts,0);
+   await reopened.close();await target.close();
+   console.log("PASS historical "+kind+" writer isolation and restart"+(kind==="timeline"?" (assisted component mount; no reachable Calendar control)":""));
+  }
+  await writerScenario("124","view");await writerScenario("125","timeline");
   console.log("PASS deployed historical Guide activity-settings and checklist writers, frozen/resumed divergence, independent destination and restart");
  }finally{try{await context?.close();}finally{await rm(profile,{recursive:true,force:true,maxRetries:5});}}
 }
