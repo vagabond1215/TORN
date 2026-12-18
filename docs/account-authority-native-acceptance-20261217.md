@@ -2,7 +2,19 @@
 
 **Release HOLD.** Repository https://github.com/vagabond1215/TORN, branch codex/account-persistence-safety-1216, docs only. Reviewed parent 1bee2d21b382798781d570514c1c4f0bbcc9aa85. No operational writer, production origin, deployment, or API request added.
 
-## Current historical deployed-client execution
+## Current historical activity-settings execution
+
+At verified branch base `04455f019183f6860606cec5f8b377bb2cc18ea1`, `node docs/tests/manual/account-historical-deployed-tabs.cjs` passed with Node v24.14.1, Chrome 159.0.8154.108 and Playwright Core 1.66.1. The fixture serves unmodified historical assets from deployed commit `3da23aaa01ef2ef60b7e93d3ed9aeb7971e4eaf4`; [Pages run 1191](https://github.com/vagabond1215/TORN/actions/runs/49657953423) and its [deploy job](https://github.com/vagabond1215/TORN/actions/runs/49657953423/job/152948612881) succeeded. Pinned activity-scheduler.js blob: `a29e893ccaaabee66391f4409452e55b42f585bd`; crime-guide.js blob: `3ea05850464f923cc6267a8417c9cdb23c2a1720`.
+
+With a synthetic local owner and no connected API, the actual historical Calendar settings button opened the scheduling dialog. Saving rehab allowance 45 minutes wrote `torn-city-guide:activity-settings:123`, registered as `calendar-settings`, before review. The fixture explicitly captured historical revisions, then froze the same historical document with its settings dialog open, committed a reviewed copy and receipt at generation 1, and imported its encrypted account to a separate origin. After resume, the same dialog saved 60 minutes. An explicitly assisted historical revision capture made the settings change independently produce `legacy-diverged` before the checklist was touched. The exact reviewed account and receipt and the separate-origin account remained unchanged; both authority gates denied operational access and fallback. The existing checklist scenario then passed, and changed settings, divergence, transfer-unverified HOLD and unchanged generation-1 records persisted after restart. The destination has an imported account, not a migration receipt.
+
+The harness supplies disconnected synthetic identity, calendar/ledger and lineage prerequisites, and calls revision capture explicitly; it does not demonstrate automatic connected-account capture or authenticated behavior. A frozen document is not an OS suspension or crash. No live storage, credentials, Torn API polling, external network, production routing or transfer authority was used. No directly exposed implementation defect was found.
+
+Native `account-authority-tabs.cjs` also passed all prior scenarios. Focused Node fixtures: 12/12 passed. Full regression: 114/114 syntax checks and 170/174 test files passed; faction-withdrawal-visibility, player-transaction-history, war-draft-ui and war-payout-render remain separate inherited failures. Release **HOLD**.
+
+Next bounded task: test the historical scheduler's distinct calendar view-mode write and timeline-control write against reviewed-copy divergence and restart, including their protected key/section mappings; continue route inventory before designing a reviewed transfer fence. Do not activate transactional storage.
+
+## Previous historical deployed-client execution
 
 Historical source: `3da23aaa01ef2ef60b7e93d3ed9aeb7971e4eaf4`, TORN main, 15 December 2026. GitHub [Pages deployment run 1191](https://github.com/vagabond1215/TORN/actions/runs/49657953423) identifies that exact head SHA and completed successfully; its [deploy job](https://github.com/vagabond1215/TORN/actions/runs/49657953423/job/152948612881) also succeeded. The historical tree contains a dormant transaction-store prototype but its deployed `index.html` does not load it, and it predates the migration receipt and startup authority facade. Pinned Git blob IDs: `index.html` 903d1de6ab1cd9fbb42294771383a0ef0ecf214b, `guide.js` 5bb5d06a45cea7cdb75e457c5647cff83a6c8704, `roadmap.js` 8812c526548a18a4f305f65644e0ba739b0b31b0, `account-storage.js` fd8ac500d110c5c18306d663e36830825afa2e83, `account-revisions.js` 76400f5395a2da28e16817eda0939234710c43b8.
 
@@ -14,7 +26,7 @@ This is an assisted, disconnected single-client checklist path, not authenticate
 
 Focused Node fixtures: 8/8 passed. Full regression: 114/114 syntax checks and 170/174 test files passed; faction-withdrawal-visibility, player-transaction-history, war-draft-ui and war-payout-render remain separately tracked inherited failures. No implementation defect was exposed. Release **HOLD**.
 
-Next bounded task: trace the historical and current protected writers and test the next identified ordinary writer against same-origin divergence, separate-origin isolation and restart; design reviewed origin-transfer authority without enabling it. Cache, abrupt interruption, genuine authenticated acceptance and rehearsed cutover/rollback remain open.
+The next bounded task at that checkpoint was to trace the historical and current protected writers and test another ordinary writer against divergence, separate-origin isolation and restart. Cache, abrupt interruption, genuine authenticated acceptance and rehearsed cutover/rollback remain open.
 
 ## Previous build and versionchange execution
 
@@ -74,12 +86,13 @@ That earlier candidate made no claim of actual suspended OS process, quota exhau
 
 ## Initial protected route acceptance matrix
 
-The following routes were found in the reviewed source. This is a starting inventory, not proof of exhaustive routing. Every production route must obtain durable authorized account/epoch/build authority, retain lineage and historical evidence, and refuse mutation/fallback on unavailable authority. Trace wrapper callers, event handlers, initialization, deletion, cross-tab callbacks and recovery branches before integration.
+The following routes were found in the reviewed source. This is a starting inventory, not proof of exhaustive routing. Every production route must obtain durable authorized account/epoch/build authority, retain lineage and historical evidence, and refuse mutation/fallback on unavailable authority. Trace wrapper callers, event handlers, initialization, deletion, cross-tab callbacks and recovery branches before integration. The historical and current scheduler key and tracked-write route match, though current settings contain additional fields. `calendar-settings` is deliberately excluded from `mergePreference`; the dormant scheduler adapter covers `calendar-events`, not an operational settings writer. The historical tracked-write branch was exercised; the missing-storage direct fallback, current UI and any transactional routing were not.
 
 | Existing surface | Relevant route | Acceptance still needed |
 |---|---|---|
-| guide.js | read/write wrapper, temporaryStorage, trackedWrite | Protected preferences, notes, checklist and reset; no temporaryStorage bypass |
-| activity-scheduler.js | trackedWrite or direct Web Storage fallback | Settings, calendar, manual/rehab obligations and cost history; route through matching reviewed commands |
+| guide.js / roadmap.js | owner-scoped `write` / `trackedWrite`, `task:*` | Historical daily checklist UI tested before and after freeze/resume with assisted revision capture; other preferences, notes, reset, fallback and current production routing remain untested |
+| activity-scheduler.js / crime-guide.js | Calendar settings button → `settingsDialog` submit → `write("settings")` → `trackedWrite` or direct fallback; `activity-settings:<owner>` maps to `calendar-settings` | Historical dialog tested with synthetic owner, explicit revision capture, same-document resume, divergence and origin isolation; current implementation still uses the legacy route and is not production-authority routed |
+| activity-scheduler.js other routes | `data-activity-view` writes the same settings key; timeline controls, events, rehab and expense paths use their own protected keys | Not covered by this historical test; exercise view-mode and timeline-control writers next, then manual events, rehab and cost history including direct fallback and authority denial |
 | activity-workspace.js | direct owner-scoped workspace write | Separate explicit workspace import mapping; reserve/commitment revision checks; no silent dropping |
 | crime-guide.js, crime-states.js | writeAccountValue, trackedWrite and direct fallback | Crime/restock/growth settings, observations and training spend/history; classify every key |
 | stats-calculator.js, stats-sequencer.js, tct-timers.js | tracked or direct build/template/custom timer writes | Preference allowlist, owner, generation and policy bounds; no implicit action completion |

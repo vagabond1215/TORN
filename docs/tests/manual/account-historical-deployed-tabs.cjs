@@ -56,11 +56,22 @@ async function main(){
   const ver=await context.newCDPSession(old);try{console.log("Browser "+(await ver.send("Browser.getVersion")).product);}finally{await ver.detach();}
   // Assisted identity only: no key or synthetic API response. The deployed
   // document and its checklist event handler perform the actual writes.
-  await old.evaluate(()=>{activeProfile="123";activePlayerName="Synthetic";location.hash="checklist";});
+  await old.evaluate(()=>{activeProfile="123";activePlayerName="Synthetic";tornGuideApi.state.identity={id:123,name:"Synthetic"};location.hash="checklist";});
   const box=old.locator('.checklist input[type="checkbox"]').first();await box.waitFor({state:"visible"});
   const name=await box.getAttribute("name"),key="torn-city-guide:v1:profile:123:task:"+name;
   assert.ok(name);assert.equal(await box.isChecked(),false);await box.check();
   assert.equal(await old.evaluate(k=>localStorage.getItem(k),key),"done");
+  // Navigate to the historical Calendar settings UI; no connected API is
+  // manufactured. The owner state above is synthetic local test assistance.
+  await old.evaluate(()=>{location.hash="calendar";});
+  const openSettings=()=>old.locator('#topic-view [data-activity-settings]').first().click();
+  const dialog=old.locator('.activity-settings-dialog[open]');
+  await openSettings();await dialog.locator('[name="rehabMinutes"]').fill("45");
+  await dialog.locator('button[type="submit"]').click();await dialog.waitFor({state:"hidden"});
+  const settingsKey="torn-city-guide:activity-settings:123";
+  const initialSettings=await old.evaluate(k=>localStorage.getItem(k),settingsKey);
+  assert.equal(JSON.parse(initialSettings).rehabMinutes,45);
+  assert.equal(await old.evaluate(k=>tornAccountStorage.sectionForKey("123",k),settingsKey),"calendar-settings");
   // Historical revision capture is called explicitly: the actual client is
   // disconnected from Torn. Calendar and ledger are synthetic fixture data.
   await old.evaluate(async()=>{
@@ -72,20 +83,31 @@ async function main(){
   await a.evaluate(async()=>{const s=tornAccountStorage.snapshot(localStorage,"123"),manifest=tornAccountRevisions.read(localStorage,"123");localStorage.setItem("torn-city-guide:calendar-lineage:v1:123",JSON.stringify(await tornCalendarLineage.initialize({...s,manifest},"123")));});
   await gate(a,"uninitialized","same-origin-unfenced");assert.deepEqual(await a.evaluate(()=>f.rows()),[]);
   const documentIdentity=await old.evaluate(()=>{window.historicalFixtureToken=crypto.randomUUID();return {token:window.historicalFixtureToken,timeOrigin:performance.timeOrigin};});
+  await openSettings();assert.equal(await dialog.locator('[name="rehabMinutes"]').inputValue(),"45");
   const session=await context.newCDPSession(old);await session.send("Page.setWebLifecycleState",{state:"frozen"});
   await a.evaluate(()=>f.review());assert.equal((await a.evaluate(()=>f.commit())).status,"committed");
   const sourceRows=await a.evaluate(()=>f.rows()),record=await a.evaluate(()=>f.read());
   assert.equal(sourceRows.length,2);assert.equal(record.generation,1);assert.equal(sourceRows.find(x=>x.playerId==="migration:123").generation,1);
+  assert.equal(record.bundle.records.find(x=>x.section==="calendar-settings").value,initialSettings);
   await gate(a,"reviewed-copy","same-origin-unfenced");
   const encrypted=await a.evaluate(()=>f.export());assert.equal((await d.evaluate(v=>f.import(v),encrypted)).status,"committed");
   const destRows=await d.evaluate(()=>f.rows());assert.deepEqual(await d.evaluate(()=>f.read()),record);assert.equal(destRows.length,1);
   await gate(d,"cross-origin-transfer-unverified","separate-origin-unverified");
   await session.send("Page.setWebLifecycleState",{state:"active"});
   assert.deepEqual(await old.evaluate(()=>({token:window.historicalFixtureToken,timeOrigin:performance.timeOrigin})),documentIdentity);
-  await box.uncheck();
+  // This save runs in the same historical dialog opened before suspension.
+  await dialog.locator('[name="rehabMinutes"]').fill("60");
+  await dialog.locator('button[type="submit"]').click();await dialog.waitFor({state:"hidden"});
+  const changedSettings=await old.evaluate(k=>localStorage.getItem(k),settingsKey);
+  assert.equal(JSON.parse(changedSettings).rehabMinutes,60);assert.notEqual(changedSettings,initialSettings);
+  assert.equal(await old.evaluate(k=>localStorage.getItem(k),key),"done");
+  // Capture is explicit assistance for the disconnected synthetic identity;
+  // establish settings divergence before changing the checklist.
+  await old.evaluate(()=>tornAccountRevisions.capture(localStorage,"123",()=>true));
+  await gate(a,"legacy-diverged","same-origin-unfenced");await gate(d,"cross-origin-transfer-unverified","separate-origin-unverified");
+  assert.deepEqual(await a.evaluate(()=>f.rows()),sourceRows);assert.deepEqual(await d.evaluate(()=>f.rows()),destRows);
+  await old.evaluate(()=>{location.hash="checklist";});await box.waitFor({state:"visible"});await box.uncheck();
   assert.equal(await old.evaluate(k=>localStorage.getItem(k),key),null);
-  // Invoke historical capture only to complete the disconnected synthetic
-  // identity's normal revision tracking; never repair or rewrite the client.
   await old.evaluate(()=>tornAccountRevisions.capture(localStorage,"123",()=>true));
   await gate(a,"legacy-diverged","same-origin-unfenced");await gate(d,"cross-origin-transfer-unverified","separate-origin-unverified");
   assert.deepEqual(await a.evaluate(()=>f.rows()),sourceRows);assert.deepEqual(await d.evaluate(()=>f.rows()),destRows);
@@ -95,8 +117,9 @@ async function main(){
   await gate(ar,"legacy-diverged","same-origin-unfenced");await gate(dr,"cross-origin-transfer-unverified","separate-origin-unverified");
   assert.deepEqual(await ar.evaluate(()=>f.rows()),sourceRows);assert.deepEqual(await dr.evaluate(()=>f.rows()),destRows);
   assert.equal((await ar.evaluate(()=>f.read())).generation,1);assert.equal((await dr.evaluate(()=>f.read())).generation,1);
-  assert.equal(await ar.evaluate(k=>localStorage.getItem(k),key),null);assert.equal(apiAttempts,0);
-  console.log("PASS deployed historical Guide checklist writer, frozen/resumed divergence, independent destination and restart");
+  assert.equal(await ar.evaluate(k=>localStorage.getItem(k),key),null);
+  assert.equal(await ar.evaluate(k=>localStorage.getItem(k),settingsKey),changedSettings);assert.equal(apiAttempts,0);
+  console.log("PASS deployed historical Guide activity-settings and checklist writers, frozen/resumed divergence, independent destination and restart");
  }finally{try{await context?.close();}finally{await rm(profile,{recursive:true,force:true,maxRetries:5});}}
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});
