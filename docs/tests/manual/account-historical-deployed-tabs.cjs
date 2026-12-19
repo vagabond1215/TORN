@@ -132,7 +132,7 @@ async function main(){
     key="torn-city-guide:activity-settings:"+playerId;section="calendar-settings";
     await scope.locator('[data-activity-view="week"]').click();
     before=await historical.evaluate(k=>localStorage.getItem(k),key);assert.equal(JSON.parse(before).view,"week");
-   }else{
+   }else if(kind==="timeline"){
     // The deployed Calendar has only agenda/week/month. Verify each actual
     // mode has no controls, then mount the unmodified historical component
     // and its own event handler as an explicitly assisted component probe.
@@ -148,6 +148,17 @@ async function main(){
     key="torn-city-guide:activity-timeline-controls:"+playerId;section="timeline-controls";
     await historical.locator('#fixture-historical-timeline [data-activity-timeline-hours="24"]').click();
     before=await historical.evaluate(k=>localStorage.getItem(k),key);assert.deepEqual(JSON.parse(before),{hours:24,scroll:true});
+   }else{
+    // The rail is normally hidden without a connected account. Expose the
+    // unmodified actual controls using a synthetic connection flag only;
+    // no credential, fake API response, or API request is supplied.
+    await historical.evaluate(()=>{tornGuideApi.isConnected=()=>true;tornRightRail.render();});
+    key="torn-city-guide:rail-schedule-view:"+playerId;section=null;
+    await historical.locator('[data-rail-hours="36"]').click();
+    await historical.locator('[data-rail-view="agenda"]').click();
+    await historical.locator('[data-rail-days="2"]').click();
+    before=await historical.evaluate(k=>localStorage.getItem(k),key);
+    assert.deepEqual(JSON.parse(before),{view:"agenda",hours:36,agendaDays:2});
    }
    assert.equal(await historical.evaluate(({playerId,key})=>tornAccountStorage.sectionForKey(playerId,key),{playerId,key}),section);
    await historical.evaluate(async playerId=>{
@@ -162,30 +173,52 @@ async function main(){
    const cd=await context.newCDPSession(historical);await cd.send("Page.setWebLifecycleState",{state:"frozen"});
    await src.evaluate(()=>f.review());assert.equal((await src.evaluate(()=>f.commit())).status,"committed");
    const durable=await src.evaluate(()=>f.rows()),copied=await src.evaluate(()=>f.read());
-   assert.equal(copied.generation,1);assert.equal(copied.bundle.records.find(x=>x.section===section).value,before);
+   assert.equal(copied.generation,1);
+   if(kind==="rail"){
+    assert.equal(copied.bundle.records.some(x=>x.value===before),false);
+    assert.equal(await src.evaluate(({playerId,key})=>tornAccountStorage.sectionForKey(playerId,key),{playerId,key}),null);
+   }else assert.equal(copied.bundle.records.find(x=>x.section===section).value,before);
    assert.equal(durable.find(x=>x.playerId==="migration:"+playerId).generation,1);
    const raw=await src.evaluate(()=>f.export());assert.equal((await dst.evaluate(v=>f.import(v),raw)).status,"committed");
    const dest=await dst.evaluate(()=>f.rows());assert.deepEqual(await dst.evaluate(()=>f.read()),copied);
    await gate(src,"reviewed-copy","same-origin-unfenced");await gate(dst,"cross-origin-transfer-unverified","separate-origin-unverified");
+   const baseline=kind==="rail"?await src.evaluate(playerId=>({snapshot:tornAccountStorage.snapshot(localStorage,playerId),manifest:localStorage.getItem(tornAccountRevisions.key(playerId))}),playerId):null;
    await cd.send("Page.setWebLifecycleState",{state:"active"});
    assert.deepEqual(await historical.evaluate(()=>({token:window.writerToken,timeOrigin:performance.timeOrigin})),doc);
    if(kind==="view")await scope.locator('[data-activity-view="month"]').click();
-   else await historical.locator('#fixture-historical-timeline [data-activity-timeline-hours="36"]').click();
+   else if(kind==="timeline")await historical.locator('#fixture-historical-timeline [data-activity-timeline-hours="36"]').click();
+   else{
+    await historical.locator('[data-rail-days="7"]').click();
+    await historical.locator('[data-rail-view="timeline"]').click();
+    await historical.locator('[data-rail-hours="48"]').click();
+   }
    after=await historical.evaluate(k=>localStorage.getItem(k),key);assert.notEqual(after,before);
-   if(kind==="view")assert.equal(JSON.parse(after).view,"month");else assert.deepEqual(JSON.parse(after),{hours:36,scroll:true});
+   if(kind==="view")assert.equal(JSON.parse(after).view,"month");
+   else if(kind==="timeline")assert.deepEqual(JSON.parse(after),{hours:36,scroll:true});
+   else assert.deepEqual(JSON.parse(after),{view:"timeline",hours:48,agendaDays:7});
    await historical.evaluate(playerId=>tornAccountRevisions.capture(localStorage,playerId,()=>true),playerId);
-   await gate(src,"legacy-diverged","same-origin-unfenced");await gate(dst,"cross-origin-transfer-unverified","separate-origin-unverified");
+   if(kind==="rail")assert.deepEqual(await src.evaluate(playerId=>({snapshot:tornAccountStorage.snapshot(localStorage,playerId),manifest:localStorage.getItem(tornAccountRevisions.key(playerId))}),playerId),baseline);
+   await gate(src,kind==="rail"?"reviewed-copy":"legacy-diverged","same-origin-unfenced");await gate(dst,"cross-origin-transfer-unverified","separate-origin-unverified");
    assert.deepEqual(await src.evaluate(()=>f.rows()),durable);assert.deepEqual(await dst.evaluate(()=>f.rows()),dest);await cd.detach();
    await context.close();context=null;await start();
    const reopened=await fixture(source,playerId),target=await fixture(destination,playerId);
-   await gate(reopened,"legacy-diverged","same-origin-unfenced");await gate(target,"cross-origin-transfer-unverified","separate-origin-unverified");
+   await gate(reopened,kind==="rail"?"reviewed-copy":"legacy-diverged","same-origin-unfenced");await gate(target,"cross-origin-transfer-unverified","separate-origin-unverified");
+   if(kind==="rail")assert.deepEqual(await reopened.evaluate(playerId=>({snapshot:tornAccountStorage.snapshot(localStorage,playerId),manifest:localStorage.getItem(tornAccountRevisions.key(playerId))}),playerId),baseline);
    assert.deepEqual(await reopened.evaluate(()=>f.rows()),durable);assert.deepEqual(await target.evaluate(()=>f.rows()),dest);
    assert.equal((await reopened.evaluate(()=>f.read())).generation,1);assert.equal((await target.evaluate(()=>f.read())).generation,1);
-   assert.equal(await reopened.evaluate(k=>localStorage.getItem(k),key),after);assert.equal(apiAttempts,0);
-   await reopened.close();await target.close();
+   assert.equal(await reopened.evaluate(k=>localStorage.getItem(k),key),after);
+   if(kind==="rail"){
+    assert.equal(await target.evaluate(k=>localStorage.getItem(k),key),null);
+    const resumed=await context.newPage();await resumed.goto(source+"/index.html",{waitUntil:"load"});
+    await resumed.evaluate(playerId=>{activeProfile=playerId;activePlayerName="Synthetic";tornGuideApi.state.identity={id:Number(playerId),name:"Synthetic"};tornGuideApi.isConnected=()=>true;tornRightRail.render();},playerId);
+    assert.equal(await resumed.locator('[data-rail-view="timeline"]').getAttribute("aria-pressed"),"true");
+    assert.equal(await resumed.locator('[data-rail-hours="48"]').getAttribute("aria-pressed"),"true");
+    await resumed.close();
+   }
+   assert.equal(apiAttempts,0);await reopened.close();await target.close();
    console.log("PASS historical "+kind+" writer isolation and restart"+(kind==="timeline"?" (assisted component mount; no reachable Calendar control)":""));
   }
-  await writerScenario("124","view");await writerScenario("125","timeline");
+  await writerScenario("124","view");await writerScenario("125","timeline");await writerScenario("126","rail");
   console.log("PASS deployed historical Guide activity-settings and checklist writers, frozen/resumed divergence, independent destination and restart");
  }finally{try{await context?.close();}finally{await rm(profile,{recursive:true,force:true,maxRetries:5});}}
 }
