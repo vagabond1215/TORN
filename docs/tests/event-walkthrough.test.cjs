@@ -8,7 +8,7 @@ a.equal(Object.keys(W.plans).length,20);
 for(const e of C.entries.filter(e=>e.id!=="christmas"))a.equal(W.plans[e.id].length,3);
 globalThis.tornWorkspace={esc:x=>String(x).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/"/g,"&quot;")};
 const h=W.christmas(w,"Starts in 1d 0h 0m","PREP","END",now);
-a.ok(h.includes("Enter Christmas Town HERE"));a.ok(h.includes("data-event-guide-countdown"));a.ok(h.includes("data-event-jump=\"daily\""));a.ok(h.includes("data-event-jump=\"collection\""));a.ok(h.includes("data-event-jump=\"tools\""));a.ok(h.includes("PREP")&&h.includes("END"));a.ok(h.indexOf("Before it opens")<h.indexOf("Enter Christmas Town HERE"));a.ok(h.indexOf("Enter Christmas Town HERE")<h.indexOf("Complete your daily goals"));a.ok(h.indexOf("Spend your rewards wisely")<h.indexOf("Find Santa and play"));a.ok(h.indexOf("Build permanent bonuses")<h.indexOf("Before the event ends"));
+a.ok(h.includes("Enter Christmas Town HERE"));a.ok(h.includes("data-event-guide-countdown"));a.ok(h.includes("data-event-jump=\"daily\""));a.ok(h.includes("data-event-jump=\"collection\""));a.ok(h.includes("data-event-jump=\"tools\""));a.ok(h.includes("PREP")&&h.includes("END"));a.ok(h.indexOf("Enter Christmas Town HERE")<h.indexOf("Before it opens"));const headings=["Enter the map","Collect daily gifts","Earn five Prize Coupons","Explore for loot","Spend or save rewards","Build bonuses and finish"];for(let i=0;i<headings.length-1;i++)a.ok(h.indexOf(headings[i])<h.indexOf(headings[i+1]));
 for(const e of C.entries.filter(e=>e.id!=="christmas")){const h=W.other(e,w,"Starts soon",C.goUrl(e.id),[],now);a.ok(h.includes("How to participate"));a.ok(h.includes("Event rules and rewards"));a.ok(!h.includes('data-event-jump="resources"'));}
 console.log("Event walkthrough phases, all event plans, game/map references and jump controls passed.");
 
@@ -21,3 +21,5 @@ a.ok(h.includes("event-guide-extra"));a.ok(h.includes('data-event-guide-suffix')
 
 const Art=require("../christmas-art.js");
 a.equal(Art.url("Snowboard"),"https://www.torn.com/images/items/christmas_town/ornaments/ornaments-48.png");a.equal(Art.url("Sleigh"),"https://www.torn.com/images/items/christmas_town/ornaments/ornaments-47.png");a.equal(Art.url("unknown"),null);a.ok(h.includes("bucks-1.png"));a.ok(h.includes("coupon-3.png"));a.ok(h.includes("ct-speed-strip"));a.ok(h.includes("ct-warning"));a.ok(h.includes("ornaments-43.png"));
+
+const closed=h.replace(/<details[\s\S]*?<\/details>/g,"");const visible=closed.replace(/<[^>]+>/g," ").trim().split(/\s+/);a.ok(visible.length<300,"Collapsed guide should be concise");a.ok(closed.includes("00:00 TCT"));a.ok(closed.includes("77,48"));a.ok(!closed.includes("ct-speed-strip"));a.ok(!closed.includes("Typocalypse"));console.log("Christmas guide: concise visible steps; detailed reference retained in expandable sections.");
