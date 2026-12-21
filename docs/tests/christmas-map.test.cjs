@@ -1,0 +1,36 @@
+"use strict";
+const assert=require("node:assert/strict");
+const M=require("../christmas-map.js");
+const id="5be8379b241ebe455993a48e";
+const data={schemaVersion:1,mapId:id,objects:[{x:72,y:41,asset:"<script>bad</script>"},{x:72,y:41},{x:71,y:31}],captures:[{avatar:[71,31]}]};
+assert.deepEqual(M.parseCapture(data),{anchors:[[72,41],[71,31]],position:[71,31]});
+assert.deepEqual(M.mergePoints([[72,41]],[[72,41],[71,31]]),[[72,41],[71,31]]);
+assert.throws(()=>M.parseCapture({...data,mapId:"another-map"}));
+assert.throws(()=>M.parseCapture({...data,objects:[{x:Infinity,y:0}]}));
+assert.throws(()=>M.parseCapture({...data,objects:[{x:1.2,y:3}]}));
+assert.throws(()=>M.parseCapture({...data,objects:Array(20001).fill({x:0,y:0})}));
+assert.equal(M.parseCapture({...data,captures:[{avatar:["71",31]}]}).position,null);
+const html=M.render({tasks:{present:true},games:{ginger:true}});
+assert.equal(M.locations.length,12);
+assert.equal((html.match(/ct-map-marker done/g)||[]).length,2);
+assert.equal((html.match(/ct-map-marker pending/g)||[]).length,8);
+assert.equal((html.match(/ct-map-marker service/g)||[]).length,2);
+assert.ok(html.includes("Coupon Exchange 77,48"));
+assert.ok(html.includes("Pot 79,23"));
+assert.ok(!html.includes("<script>"));
+assert.ok(!html.includes("https://"));
+assert.ok(html.includes("Session only"));
+M.reset();
+console.log("Christmas schematic: coordinate validation, dedupe, landmark and completion states passed.");
+
+// A 4:3 desktop viewport gives equal pixel distance per coordinate, north is up.
+const origin=M.project(78,26,78,26,52),east=M.project(79,26,78,26,52),north=M.project(78,27,78,26,52);
+assert.deepEqual(origin,[50,50]);
+assert.ok(Math.abs((east[0]-origin[0])*800-(origin[1]-north[1])*600)<1e-8);
+assert.deepEqual(M.parseCoordinate(" -20, 42 "),[-20,42]);
+assert.equal(M.parseCoordinate("1001,0"),null);
+assert.equal(M.parseCoordinate("<script>,0"),null);
+const fitted=M.fitBounds([[60,24],[97,6],[77,48],[180,80]]);
+for(const [x,y] of [[60,24],[97,6],[77,48],[180,80]])assert.ok(M.project(x,y,fitted.x,fitted.y,fitted.span).every(n=>n>0&&n<100));
+assert.ok(html.includes('data-ct-coordinate'));assert.ok(html.includes('data-ct-action="player"'));
+console.log("Desktop schematic: aspect ratio, coordinate entry and fit bounds passed.");

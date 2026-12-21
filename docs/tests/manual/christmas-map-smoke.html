@@ -1,0 +1,24 @@
+<!DOCTYPE html><meta charset="utf-8"><link rel="stylesheet" href="../../events.css"><style>body{--border:#557;--surface:#fff;--raised:#eef;--text:#112;--muted:#445;--accent:#285;--accent-strong:#185}.event-workspace{width:min(1238px,100%)}</style>
+<div id="app" class="event-workspace"></div><pre id="result">PENDING</pre>
+<script src="../../christmas-map.js"></script>
+<script>
+(async()=>{
+ const app=document.querySelector('#app'),result=document.querySelector('#result');
+ const assert=(v,msg)=>{if(!v)throw Error(msg)};
+ const draw=()=>app.innerHTML=tornChristmasMap.render({tasks:{present:true},games:{ginger:true}});
+ draw();tornChristmasMap.wire(app,draw,()=>true);
+ const select=app.querySelector('[data-ct-locate]');select.value='exchange';select.dispatchEvent(new Event('change',{bubbles:true}));
+ assert(app.querySelector('[data-ct-center]').textContent==='Center 77,48','locator');
+ const vp=app.querySelector('[data-ct-viewport]');const r=vp.getBoundingClientRect();assert(Math.abs(r.width/r.height-4/3)<.02,'desktop aspect');const coord=app.querySelector('[data-ct-coordinate]');coord.value='75,27';app.querySelector('[data-ct-action="coordinate"]').click();assert(app.querySelector('[data-ct-center]').textContent==='Center 75,27','coordinate search');
+ vp.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));assert(app.querySelector('[data-ct-center]').textContent!=='Center 75,27','keyboard pan');
+ const before=vp.style.getPropertyValue('--ct-grid-x');app.querySelector('[data-ct-action="zoom-in"]').click();assert(vp.style.getPropertyValue('--ct-grid-x')!==before,'zoom');
+ app.querySelector('[data-ct-action="expand"]').click();assert(app.querySelector('.ct-map-panel').classList.contains('is-expanded'),'expand');
+ const input=app.querySelector('[data-ct-import]'),dt=new DataTransfer();
+ dt.items.add(new File([JSON.stringify({schemaVersion:1,mapId:"5be8379b241ebe455993a48e",objects:[{x:72,y:41},{x:72,y:41},{x:71,y:31}],captures:[{avatar:[71,31]}]})],'fixture.json',{type:'application/json'}));
+ input.files=dt.files;input.dispatchEvent(new Event('change',{bubbles:true}));
+ await new Promise(r=>setTimeout(r,100));
+ assert(app.querySelectorAll('.ct-map-anchor').length===2,'dedupe import');assert(app.querySelector('.ct-map-player').title.includes('71,31'),'last position');app.querySelector('[data-ct-action="player"]').click();assert(app.querySelector('[data-ct-center]').textContent==='Center 71,31','center player');
+ assert(app.querySelectorAll('.ct-map-marker.done').length===2,'completion status');
+ tornChristmasMap.reset();draw();assert(app.querySelectorAll('.ct-map-anchor').length===0,'reset isolation');result.textContent='PASS: locator, pan, zoom, expand, import, dedupe, completion and reset';
+})().catch(e=>document.querySelector('#result').textContent='FAIL: '+e.message)
+</script>
