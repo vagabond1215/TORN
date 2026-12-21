@@ -22,3 +22,15 @@ assert.ok(!html.includes("https://"));
 assert.ok(html.includes("Session only"));
 M.reset();
 console.log("Christmas schematic: coordinate validation, dedupe, landmark and completion states passed.");
+
+// A 4:3 desktop viewport gives equal pixel distance per coordinate, north is up.
+const origin=M.project(78,26,78,26,52),east=M.project(79,26,78,26,52),north=M.project(78,27,78,26,52);
+assert.deepEqual(origin,[50,50]);
+assert.ok(Math.abs((east[0]-origin[0])*800-(origin[1]-north[1])*600)<1e-8);
+assert.deepEqual(M.parseCoordinate(" -20, 42 "),[-20,42]);
+assert.equal(M.parseCoordinate("1001,0"),null);
+assert.equal(M.parseCoordinate("<script>,0"),null);
+const fitted=M.fitBounds([[60,24],[97,6],[77,48],[180,80]]);
+for(const [x,y] of [[60,24],[97,6],[77,48],[180,80]])assert.ok(M.project(x,y,fitted.x,fitted.y,fitted.span).every(n=>n>0&&n<100));
+assert.ok(html.includes('data-ct-coordinate'));assert.ok(html.includes('data-ct-action="player"'));
+console.log("Desktop schematic: aspect ratio, coordinate entry and fit bounds passed.");

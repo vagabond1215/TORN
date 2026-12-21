@@ -195,7 +195,7 @@
 .ct-dashboard-balances .workspace-metrics{grid-template-columns:repeat(4,minmax(0,1fr));gap:.45rem;margin:0}
 .ct-dashboard-balances .workspace-metrics>div{min-width:0;padding:.5rem .6rem;border:1px solid var(--border);border-radius:4px;background:var(--surface)}
 .ct-dashboard-balances strong{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.ct-dashboard-layout{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);align-items:start;gap:.65rem}
+.ct-dashboard-layout{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);align-items:start;gap:.65rem}
 .ct-dashboard-checklist{min-width:0;display:grid;gap:.55rem}
 .ct-dashboard-checklist .ct-task-grid{grid-template-columns:1fr}
 .ct-dashboard-task{display:flex;min-width:0;gap:.25rem;align-items:stretch}
@@ -209,7 +209,7 @@
 .ct-map-toolbar label{min-width:0;flex:1;display:grid;gap:.2rem;font-size:.8rem;color:var(--muted)}
 .ct-map-toolbar select{width:100%;min-width:0;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:.3rem}
 .ct-map-controls button,.ct-map-heading button{padding:.3rem .55rem;margin:0;font-size:.8rem}
-.ct-map-viewport{position:relative;isolation:isolate;overflow:hidden;aspect-ratio:1;background-color:var(--raised);background-image:linear-gradient(to right,color-mix(in srgb,var(--border) 75%,transparent) 1px,transparent 1px),linear-gradient(to bottom,color-mix(in srgb,var(--border) 75%,transparent) 1px,transparent 1px);background-size:var(--ct-grid) var(--ct-grid);border:1px solid var(--border);border-radius:4px;cursor:grab;touch-action:none}
+.ct-map-viewport{position:relative;isolation:isolate;overflow:hidden;aspect-ratio:4/3;background-color:var(--raised);background-image:linear-gradient(to right,color-mix(in srgb,var(--border) 75%,transparent) 1px,transparent 1px),linear-gradient(to bottom,color-mix(in srgb,var(--border) 75%,transparent) 1px,transparent 1px);background-size:var(--ct-grid-x) var(--ct-grid-y);border:1px solid var(--border);border-radius:4px;cursor:grab;touch-action:none}
 .ct-map-viewport:active{cursor:grabbing}
 .ct-map-viewport:focus-visible,.ct-map-marker:focus-visible,.ct-map-panel button:focus-visible,.ct-task-focus:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .ct-map-anchor,.ct-map-marker,.ct-map-player{position:absolute;transform:translate(-50%,-50%)}
@@ -224,6 +224,21 @@
 .ct-map-import{display:grid;gap:.3rem;color:var(--muted);font-size:.8rem}
 .ct-map-import input{max-width:100%;font-size:.8rem}
 .ct-dashboard-layout:has(.ct-map-panel.is-expanded){grid-template-columns:1fr}
-.ct-map-panel.is-expanded .ct-map-viewport{max-width:min(100%,720px);width:100%;justify-self:center}
+.ct-map-panel.is-expanded .ct-map-viewport{max-width:min(100%,1100px);width:100%;justify-self:center}
 @media(max-width:1050px){.ct-dashboard-layout{grid-template-columns:1fr}.ct-dashboard-checklist .ct-task-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ct-map-viewport{max-width:500px;width:100%;justify-self:center}}
 @media(max-width:640px){.ct-dashboard-balances .workspace-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.ct-dashboard-checklist .ct-task-grid{grid-template-columns:1fr}}
+
+/* Desktop: prioritize a wide map and an efficient adjacent list. */
+.ct-map-coordinate-row{display:flex;flex-wrap:wrap;gap:.35rem;align-items:end}
+.ct-map-coordinate-row label{display:grid;gap:.15rem;min-width:7rem;flex:1;font-size:.8rem;color:var(--muted)}
+.ct-map-coordinate-row input{width:100%;box-sizing:border-box;padding:.3rem .5rem;border:1px solid var(--border);border-radius:4px;background:var(--surface);color:var(--text);font:inherit}
+.ct-map-coordinate-row button{padding:.3rem .55rem;font-size:.8rem;margin:0}
+.ct-map-north{position:absolute;top:.4rem;right:.5rem;font-size:.76rem;color:var(--muted);background:var(--surface);border-radius:3px;padding:.2rem .35rem;pointer-events:none}
+@media(min-width:1051px){
+ .ct-dashboard-checklist .ct-task-grid{gap:.27rem}
+ .ct-dashboard-checklist .ct-check-section{padding-top:.35rem}
+ .ct-dashboard-checklist .ct-task{min-height:2.55rem;padding:.3rem .42rem;gap:.4rem}
+ .ct-dashboard-checklist .ct-task-copy{gap:.02rem}
+ .ct-dashboard-checklist .ct-task .ct-art{width:24px;height:24px}
+ .ct-dashboard-layout:not(:has(.is-expanded)) .ct-map-viewport{width:100%;max-width:calc(max(360px,100vh - 380px)*4/3);justify-self:center}
+}
