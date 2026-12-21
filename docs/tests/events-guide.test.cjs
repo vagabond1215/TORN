@@ -34,13 +34,15 @@ assert.ok(!html.includes('type="date"'));assert.ok(!html.includes("Daily tracker
 console.log("Compact daily checklist: manual coupon accuracy, completion state, date labels and detail controls passed.");
 
 const available=["guide","daily","collection","tools","performance"];
-assert.equal(M.choosePage({},"christmas",available),"guide");
+assert.equal(M.choosePage({},"christmas",available),"daily");
 assert.equal(M.choosePage({guideExpanded:{christmas:false}},"christmas",available),"daily");
 assert.equal(M.choosePage({eventPages:{christmas:"tools"}},"christmas",available),"tools");
-assert.equal(M.choosePage({eventPages:{christmas:"resources"}},"christmas",available),"guide");
+assert.equal(M.choosePage({eventPages:{christmas:"resources"}},"christmas",available),"daily");
 assert.equal(M.choosePage({guideExpanded:{museum:false}},"museum",["guide","prep","performance"]),"prep");
 const pp=[["guide","Guide","GUIDE"],["daily","Daily","DAILY"]];
 assert.ok(M.pageBar(pp,"daily").includes('aria-selected="true" tabindex="0" data-event-page-tab="daily"'));
 assert.ok(M.pageContent(pp,"daily").includes('data-event-page="guide" hidden'));
 assert.ok(M.pageContent(pp,"daily").includes('data-event-page="daily" >DAILY'));
 console.log("Docked event pages: default, remembered page, migration and hidden panel state passed.");
+
+assert.ok(html.includes("ct-dashboard-layout"));assert.ok(html.includes("Coupons on hand"));assert.ok(html.includes("data-ct-focus=\"ginger\""));assert.ok(html.includes("data-ct-viewport"));assert.ok(html.includes("ct-map-marker done"));
