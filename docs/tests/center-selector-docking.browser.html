@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Center selector docking regression</title>
+<link rel="stylesheet" href="../styles.css"><style>
+  #fixture{display:block;max-width:900px;margin:0;padding:0}
+  #fixture main{width:100%;max-width:100%;box-sizing:border-box}
+  #test-results{white-space:pre-wrap}
+</style>
+<body><div id="fixture" class="layout"><main id="main">
+<div id="reports-dock" hidden><div class="torn-reports-strip"><div class="quick-inner report-inner"><strong>Torn Reports</strong><button class="report-icon">R</button></div><div class="report-customize" hidden>Customize reports</div></div></div>
+<div id="guide-reference-center"><section id="guide-reference-tile" class="panel guide-reference-tile" hidden>Reference</section></div>
+<section id="topic-view"><header class="panel topic-header"><h1>Home</h1></header><section class="home-recommendations"><nav class="rec-titlebar"><div class="rec-type-toggles"><button aria-pressed="true">Restock</button><button aria-pressed="false">Actions</button><button>Training Program</button></div></nav><div class="rec-tile-grid">Content</div></section></section>
+</main></div><pre id="test-results"></pre>
+<script>
+const main=document.querySelector('main'), reports=document.querySelector('#reports-dock'), bar=document.querySelector('.rec-titlebar'), ref=document.querySelector('#guide-reference-tile'), custom=document.querySelector('.report-customize'), fixture=document.querySelector('#fixture');
+const result=[];let failed=0;
+function check(ok,label){result.push((ok?'PASS ':'FAIL ')+label);if(!ok)failed++;}
+function rect(x){return x.getBoundingClientRect();}
+function close(a,b){return Math.abs(a-b)<1;}
+for(const theme of ['dark','light']){
+ document.documentElement.dataset.theme=theme;
+ for(const width of [900,350]){
+  fixture.style.width=width+'px';
+  reports.hidden=true;custom.hidden=true;ref.hidden=true;
+  check(close(rect(bar).top,rect(main).top),theme+' '+width+' Reports off: flush');
+  check(rect(bar).height>=35,theme+' '+width+' minimum height');
+  reports.hidden=false;
+  check(close(rect(bar).top,rect(reports).bottom),theme+' '+width+' Reports on: no gap');
+  custom.hidden=false;
+  check(close(rect(bar).top,rect(reports).bottom),theme+' '+width+' customization: no gap');
+  check(rect(bar).right<=rect(main).right+1,theme+' '+width+' no selector overflow');
+  ref.hidden=false;
+  check(rect(bar).top>=rect(ref).bottom,theme+' '+width+' reference stays independent');
+ }
+}
+reports.hidden=true;ref.hidden=true;
+document.querySelector('#topic-view').innerHTML='<nav class="tools-page-selector tools-device-controls"><button aria-pressed="true">Desktop</button><button>Phone</button></nav>';
+check(close(rect(document.querySelector('.tools-page-selector')).top,rect(main).top),'Tools selector flush');
+document.querySelector('#test-results').textContent=result.join('\n')+'\n'+failed+' failure(s)';
+document.body.dataset.testResult=failed?'fail':'pass';
+</script></body></html>
