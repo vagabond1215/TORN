@@ -6,7 +6,7 @@ function run(){
  assert.equal(m.productionActivation,false);
  assert.equal(m.orderedDependencies.length,new Set(m.orderedDependencies).size);
  const actual=[...html.matchAll(/src="\.\.\/([^"]+)"/g)].map(x=>x[1]);
- assert.equal(JSON.stringify(actual),JSON.stringify([m.legacy,...m.orderedDependencies]));
+ assert.equal(JSON.stringify(actual),JSON.stringify([m.legacy,...m.orderedDependencies.flatMap(p=>p==="log-owned-ui.js"?["date-format.js",p]:[p])]));
  assert.equal(m.orderedDependencies.at(-1),"log-host.js");
  assert.ok(guide.includes("const DURABLE_LOG_ENABLED=false;"));
  for(const p of m.orderedDependencies){

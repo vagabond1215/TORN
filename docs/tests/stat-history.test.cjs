@@ -7,6 +7,6 @@ let rows=M.merge([], [row(t,10),row(t+1000,20),row(t-86400000,5)]);assert.equal(
 rows=M.merge(rows,[row(t-9*86400000,1)]);assert.equal(M.change(rows,7).values.strength,19);
 const stats=fs.readFileSync(path.join(__dirname,"..","stats-calculator.js"),"utf8"),s=stats.slice(stats.indexOf("  function historyPanel(){"),stats.indexOf("  function render() {",stats.indexOf("  function historyPanel(){")));
 const render=new Function("tornGuideApi","tornStatHistory","statNames","readable","nice","esc","statsHistoryPage",s+"\nreturn historyPanel();"),labels=Object.fromEntries(M.names.map(k=>[k,k]));
-let out=render({statHistoryView:()=>({verified:true,loaded:true,rows})},M,M.names,labels,x=>String(x),String,0);assert.ok(out.includes("Observed battle-stat history")&&out.includes("2026-12-05")&&out.includes("+19"));
+let out=render({statHistoryView:()=>({verified:true,loaded:true,rows})},M,M.names,labels,x=>String(x),String,0);assert.ok(out.includes("Observed battle-stat history")&&out.includes("05DEC2026 00:00 TCT")&&out.includes("+19"));
 out=render({statHistoryView:()=>({verified:false,loaded:false,rows:[]})},M,M.names,labels,x=>String(x),String,0);assert.ok(out.includes("Verified Torn connection required")&&out.includes("No complete saved"));
 console.log("Daily base stats, complete observations, merge and history rendering passed.");

@@ -28,7 +28,7 @@ async function run(){
  assert.equal(broken.state(),"blocked");assert.equal(managed,1);await broken.tick();assert.equal(ticks,1);
  const guide=read("guide.js"),index=read("index.html");
  assert.ok(guide.includes("const DURABLE_LOG_ENABLED=false;"));
- assert.ok(guide.includes("tornFactionLedger.tick();logHost.tick();"));
+ assert.ok(guide.includes("tornFactionLedger.tick();tornEventsGuide.tick();logHost.tick();"));
  assert.ok(guide.includes("logHost.beforeRoute(route);"));
  assert.ok(guide.includes("logHost.mount(view);"));
  assert.ok(guide.includes('DURABLE_LOG_ENABLED&&logHost.state?.()!=="staged"'));

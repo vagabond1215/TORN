@@ -2,7 +2,7 @@
 // TORN shared, read-only activity scheduling. All persisted dates are UTC ms.
 const tornActivityScheduler=(()=>{
   const H=3600000,D=24*H, W=7*D;
-  const defaults={preferred:3,recommended:4,restrict:5,prewar:3,travel:"standard",rehabMinutes:30,rehabSessions:1,sharedBudget:false,warReserve:0,rehabReserve:0,view:"agenda"};
+  const defaults={preferred:3,recommended:4,restrict:5,prewar:3,travel:"standard",rehabMinutes:30,rehabSessions:1,sharedBudget:false,warReserve:0,rehabReserve:0,view:"agenda",activityPriority:"balanced",minimumTripValue:0,minimumTripChance:0,xanaxDelayMinutes:5};
   // No-book one-way durations in minutes: official Travel table,
   // https://wiki.torn.com/wiki/Traveling (reviewed 2026-11-30).
   const routeRows=[
@@ -31,6 +31,16 @@ const tornActivityScheduler=(()=>{
       return {...route,duration,returnBy:now+duration,slack:deadline-now-duration};
     }).filter(x=>x&&x.slack>=0).sort((a,b)=>a.duration-b.duration);
   }
+  // Ordinary shopping uses a two-minute stop instead of the rehab allowance.
+  // Timing only; no claim of eligibility, capacity, fare or arrival stock.
+  function merchandiseOpportunities(now,deadline,s=settings()){
+    if(!Number.isFinite(now)||!(deadline>now))return [];
+    return routeRows.map(row=>{
+      const route=travelRoute(row[0],s.travel);if(!route)return null;
+      const duration=(Math.ceil(2*route.minutes*1.03)+2)*60000;
+      return {...route,duration,returnBy:now+duration,slack:deadline-now-duration};
+    }).filter(x=>x&&x.slack>=0).sort((a,b)=>a.duration-b.duration);
+  }
   const kinds={training:"Training",rehab:"Rehab",travel:"Travel",war:"War",chain:"Chain",oc:"Organized crime",racing:"Racing",education:"Education",event:"Event",personal:"Personal",health:"Health",collection:"Collection"};
   const esc=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const owner=()=>String(tornGuideApi.state.identity?.id??"guest");
@@ -43,7 +53,10 @@ const tornActivityScheduler=(()=>{
     const s=read("settings",{}),p=3,r=bounded(s.recommended,p,9,Math.max(p,defaults.recommended));
     return {...defaults,preferred:p,recommended:r,restrict:bounded(s.restrict,r,9,Math.max(r,defaults.restrict)),prewar:bounded(s.prewar,0,9,defaults.prewar),
       travel:Object.hasOwn(travelTimes,s.travel)?s.travel:defaults.travel,rehabMinutes:bounded(s.rehabMinutes,15,180,30),rehabSessions:Math.round(bounded(s.rehabSessions,1,100,1)),
-      sharedBudget:s.sharedBudget===true,warReserve:bounded(s.warReserve,0,1e12,0),rehabReserve:bounded(s.rehabReserve,0,1e12,0),view:["agenda","timeline","week","month"].includes(s.view)?s.view:"agenda"};
+      sharedBudget:s.sharedBudget===true,warReserve:bounded(s.warReserve,0,1e12,0),rehabReserve:bounded(s.rehabReserve,0,1e12,0),view:["agenda","timeline","week","month"].includes(s.view)?s.view:"agenda",
+      activityPriority:["balanced","travel","racing"].includes(s.activityPriority)?s.activityPriority:defaults.activityPriority,
+      minimumTripValue:Math.round(bounded(s.minimumTripValue,0,1e12,0)),minimumTripChance:Math.round(bounded(s.minimumTripChance,0,100,0)),
+      xanaxDelayMinutes:Math.round(bounded(s.xanaxDelayMinutes,0,15,defaults.xanaxDelayMinutes))};
   }
   function events(){
     const list=read("events",[]);
@@ -206,13 +219,27 @@ const tornActivityScheduler=(()=>{
   function weeklySpend(now=Date.now()){return spendLedger(now).filter(e=>e.at>now-W).reduce((a,e)=>a+e.cost,0);}
   function reconcileRehab(now=Date.now()){
     if(journalHeld())return null;
-    const cur=rehabSnapshot(now);if(!cur||!activityFresh("profile",now,15*60000))return null;
-    const status=String(tornGuideApi.state.data?.profile?.profile?.status?.state??"").toLowerCase();
+    const st=tornGuideApi.state,cur=rehabSnapshot(now),profileAt=Number(st.fetchedAt?.profile||0);
+    if(!cur||!activityFresh("profile",now,15*60000)||st.cachedSources?.rehabStats||st.cachedSources?.profile||cur.at>now||profileAt>now)return null;
+    const raw=st.data?.profile,status=String((raw?.profile??raw)?.status?.state??"").toLowerCase();
     if(!["okay","ok"].includes(status))return null;
-    const list=events(),eligible=list.filter(e=>e.kind==="rehab"&&!e.completedAt&&!e.recoveryReview&&e.rehabBaseline&&e.start<=now&&cur.at>=e.start&&Number(tornGuideApi.state.fetchedAt.profile)>=e.start&&cur.at>e.rehabBaseline.at&&cur.count>e.rehabBaseline.count);
+    const list=events();
+    // Early rehabilitation is possible; require newer counter AND home
+    // evidence, never release a reservation solely because time has passed.
+    const eligible=list.filter(e=>e.kind==="rehab"&&!e.completedAt&&!e.recoveryReview&&e.rehabBaseline&&
+      cur.at>e.rehabBaseline.at&&cur.count>e.rehabBaseline.count&&
+      (e.start<=now&&cur.at>=e.start&&profileAt>=e.start||
+       cur.at<e.start&&profileAt>=cur.at-60000&&profileAt>e.rehabBaseline.at&&now<e.end));
     if(eligible.length!==1)return null;
-    const e=eligible[0],base=e.rehabBaseline,cost=cur.cost!=null&&base.cost!=null&&cur.cost>=base.cost?cur.cost-base.cost:null;
+    const e=eligible[0],base=e.rehabBaseline,early=cur.at<e.start;
+    // Reject overlapping counter intervals, including held recovery rows.
+    if(early&&(railLiveTravel(st,now)?.rows.length||list.some(x=>x!==e&&x.kind==="rehab"&&x.rehabBaseline&&x.rehabBaseline.at<cur.at&&
+      (x.completedAt?x.completedAt>=base.at:x.rehabBaseline.count<cur.count))||
+      !Number.isSafeInteger(base.at)||base.at<=0||base.at>now||!Number.isSafeInteger(base.count)||!Number.isSafeInteger(cur.count)||
+      base.cost!=null&&cur.cost!=null&&cur.cost<base.cost))return null;
+    const cost=cur.cost!=null&&base.cost!=null&&cur.cost>=base.cost?cur.cost-base.cost:null;
     if(cost!=null&&!recordSpend({id:"rehab-"+e.id,kind:"rehab",at:Math.min(now,cur.at),cost,source:"API counter delta"}))return null;
+    if(early)e.start=cur.at; // observed completion marker, not inferred flight start
     e.completedAt=now;e.blocking=false;e.end=Math.max(e.start+1,now);e.rehabCost=cost;
     if(!write("events",list))return null;
     return {event:e,cost,count:cur.count-base.count};
@@ -950,7 +977,7 @@ const tornActivityScheduler=(()=>{
   function railPopup(events){
     if(events.length===1&&Array.isArray(events[0].railSteps)){
       const e=events[0];
-      const steps=e.railSteps.map(step=>'<div class="rail-popup-action activity-training"><time>'+shortTime(step.railAt)+'</time><span>'+esc(railAction(step))+'</span></div>').join("");
+      const steps=e.railSteps.map(step=>'<div class="rail-popup-action activity-training"><time>'+shortTime(step.railAt)+'</time><span>'+esc(railAction(step))+'</span></div>'+(step.detail?'<small>'+esc(step.detail)+'</small>':"")).join("");
       return '<div class="rail-popup-heading">Training Cycle</div><strong class="rail-cycle-program">'+esc(e.programLabel)+'</strong><div class="rail-popup-date">'+esc(dateLabel(e.railAt))+' · TCT</div>'+steps+(e.source==="Active training cycle"?"":'<small>Forecast · not confirmed</small>');
     }
     if(events.length===1){const e=events[0];
@@ -1059,9 +1086,12 @@ const tornActivityScheduler=(()=>{
       field("Rehab scheduling allowance (min)","rehabMinutes",15,180)+field("Estimated rehab sessions","rehabSessions",1,100)+
       '<label><input type="checkbox" name="sharedBudget" '+(s.sharedBudget?"checked":"")+'> Reserve war and rehab expenses from weekly training budget</label>'+
       field("War cash reserve ($)","warReserve",0,1e12)+field("Rehab cash reserve ($)","rehabReserve",0,1e12)+
+      '<label>Travel / racing preference <select name="activityPriority">'+[["balanced","Balanced"],["travel","Travel review first"],["racing","Racing first"]].map(([k,label])=>'<option value="'+k+'" '+(k===s.activityPriority?"selected":"")+'>'+label+'</option>').join("")+'</select></label>'+
+      field("Minimum expected trip profit ($)","minimumTripValue",0,1e12)+field("Minimum full-load chance (%)","minimumTripChance",0,100)+field("Maximum Xanax delay (min)","xanaxDelayMinutes",0,15)+
+      '<small>Full-load chance uses at least the Financial Risk floor (Low 90%, Medium 75%, High 55%). A zero profit threshold still requires positive expected profit. Xanax delay applies only to an independent future dose, never war, events or a locked jump. Travel reviews are not departure instructions.</small>'+
       '<small>Travel mode and rehab session count are user estimates. The itinerary shows a two-minute stop; unused scheduling allowance remains reserved after the estimated return. Rehab does not clear drug cooldown. No trips or game actions are executed automatically.</small></div><footer><small role="status"></small><button type="submit">Save</button></footer></form>';
     document.body.append(d);d.querySelector("[data-close]").onclick=()=>d.close();d.addEventListener("close",()=>{d.remove();button?.focus();},{once:true});
-    d.querySelector("form").onsubmit=e=>{e.preventDefault();if(id!==owner()){d.close();return;}const f=new FormData(e.currentTarget),v={...s};for(const k of ["preferred","recommended","restrict","prewar","rehabMinutes","rehabSessions","warReserve","rehabReserve"])v[k]=Number(f.get(k));v.travel=f.get("travel");v.sharedBudget=f.has("sharedBudget");if(v.preferred>v.recommended||v.recommended>v.restrict){d.querySelector('[role="status"]').textContent="Use ascending thresholds.";return;}if(!write("settings",v)){d.querySelector('[role="status"]').textContent="Could not save.";return;}d.close();onChange();};
+    d.querySelector("form").onsubmit=e=>{e.preventDefault();if(id!==owner()){d.close();return;}const f=new FormData(e.currentTarget),v={...s};for(const k of ["preferred","recommended","restrict","prewar","rehabMinutes","rehabSessions","warReserve","rehabReserve","minimumTripValue","minimumTripChance","xanaxDelayMinutes"])v[k]=Number(f.get(k));v.travel=f.get("travel");v.activityPriority=f.get("activityPriority");v.sharedBudget=f.has("sharedBudget");if(v.preferred>v.recommended||v.recommended>v.restrict){d.querySelector('[role="status"]').textContent="Use ascending thresholds.";return;}if(!write("settings",v)){d.querySelector('[role="status"]').textContent="Could not save.";return;}d.close();onChange();};
     d.showModal();
   }
   function expenseForm(){
@@ -1088,5 +1118,5 @@ const tornActivityScheduler=(()=>{
       if(saveEvent({id:"manual-"+Date.now(),title:String(f.get("title")),kind:f.get("kind"),start,end,blocking:f.has("blocking")}))onChange();else e.target.querySelector('[role="status"]').textContent="Check the times and storage availability.";
     });
   }
-  return {settings,events,saveEvent,removeEvent,warWindow,warRefillReserved,warPreparation,addiction,addictionSnapshot,budget,rehabEstimate,rehabCostEstimate,rehabDuration,limits,conflicts,rehabWindow,rehabSnapshot,reconcileRehab,spendLedger,recordSpend,weeklySpend,activityFresh,externalEvents,warAttackSummary,schedule,timelineControlSettings,saveTimelineControls,timelineWindow,timelineLayout,renderTimeline,renderModeTimeline,tickTimeline,dailyItemValues,railCooldownCaps,railCooldownThreshold,railCooldownFill,railLiveTravel,travelRoute,travelOpportunities,trainingReturnWindow,trainingReturnInputs,railEvents,railLayout,railDescriptorLayout,railEdgeGuides,railDurationLabel,renderRailSchedule,timelineInteraction,render,settingsDialog,manualForm,expenseForm,wire,time,kinds};
+  return {settings,events,saveEvent,removeEvent,warWindow,warRefillReserved,warPreparation,addiction,addictionSnapshot,budget,rehabEstimate,rehabCostEstimate,rehabDuration,limits,conflicts,rehabWindow,rehabSnapshot,reconcileRehab,spendLedger,recordSpend,weeklySpend,activityFresh,externalEvents,warAttackSummary,schedule,timelineControlSettings,saveTimelineControls,timelineWindow,timelineLayout,renderTimeline,renderModeTimeline,tickTimeline,dailyItemValues,railCooldownCaps,railCooldownThreshold,railCooldownFill,railLiveTravel,travelRoute,travelOpportunities,merchandiseOpportunities,trainingReturnWindow,trainingReturnInputs,railEvents,railLayout,railDescriptorLayout,railEdgeGuides,railDurationLabel,renderRailSchedule,timelineInteraction,render,settingsDialog,manualForm,expenseForm,wire,time,kinds};
 })();
