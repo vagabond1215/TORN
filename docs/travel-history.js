@@ -3,7 +3,7 @@
 const tornTravelHistory=(()=>{
  const C=typeof tornTravelConfig!=="undefined"?tornTravelConfig:require("./travel-config.js");
  const MAX_GAP=300000,MAX_CYCLES=32,MAX_MONTHS=24,M=60000;
- const slots=Object.freeze([10,15,20,25,29,33,38,43,56,61,66,76,81,86]);
+ const slots=Object.freeze(Array.from({length:99},(_,i)=>i+1));
  const edges=Object.freeze([5,10,15,30,45,60,90,120,180,240,360,480,720,1440,2880].map(x=>x*M));
  const valid=(n,min=0)=>Number.isSafeInteger(n)&&n>=min;
  const clone=x=>JSON.parse(JSON.stringify(x)),month=t=>new Date(t).toISOString().slice(0,7);
@@ -28,7 +28,7 @@ const tornTravelHistory=(()=>{
   const s=clone(previous),last=s.last;
   if(!usable(x,s.marketKey,now)){s.quality.stale++;return s;}
   const next={stock:x.stock,price:x.foreignPrice,at:x.sourceTimestamp,source:x.source};
-  if(last&&next.at<=last.at){if(next.at===last.at&&next.stock===last.stock&&next.price===last.price){s.quality.duplicate++;return s;}s.quality.conflict++;s.active=null;s.zero=null;s.broken=true;return s;}
+  if(last&&next.at<=last.at){if(next.at===last.at&&next.stock===last.stock&&next.price===last.price&&next.source===last.source){s.quality.duplicate++;return s;}s.quality.conflict++;s.active=null;s.zero=null;s.broken=true;return s;}
   const discontinuity=last&&(s.broken||next.at-last.at>MAX_GAP||next.source!==last.source);
   if(discontinuity){if(next.source!==last.source)s.quality.providerSwitch++;else if(next.at-last.at>MAX_GAP)s.quality.gap++;s.active=null;s.zero=null;}
   price(s,x);s.quality.accepted++;
@@ -46,7 +46,7 @@ const tornTravelHistory=(()=>{
  const median=v=>{const a=v.slice().sort((x,y)=>x-y),i=Math.floor(a.length/2);return a.length?a.length%2?a[i]:(a[i-1]+a[i])/2:null;};
  function nextRestock(s,now){
   if(!s?.last||s.last.stock!==0||!s.zero||s.broken||now<s.last.at||now-s.last.at>MAX_GAP)return {status:"learning",reason:"No fresh, bounded sellout anchor"};
-  const cycles=s.cycles.filter(x=>x.restock).slice(-8),n=cycles.length;if(n<8)return {status:"learning",samples:n,reason:"Fewer than eight clean restock cycles"};
+  const cycles=s.cycles.filter(x=>x.restock&&x.source===s.last.source).slice(-8),n=cycles.length;if(n<8)return {status:"learning",samples:n,reason:"Fewer than eight clean restock cycles"};
   const lower=s.zero.lower+median(cycles.map(x=>x.restock.lower)),upper=s.zero.upper+median(cycles.map(x=>x.restock.upper));if(upper<=now)return {status:"watch",samples:n,reason:"Historical median window already passed"};
   return {status:"watch",samples:n,medianBoundary:{lower,upper},reason:"Uncalibrated rolling median bounds, not a prediction interval"};
  }
@@ -54,7 +54,7 @@ const tornTravelHistory=(()=>{
   if(!valid(quantity,1)||!valid(arrivalAt,now)||!s?.active||!s.last||s.broken||s.last.stock<quantity||now<s.last.at||now-s.last.at>MAX_GAP)return {status:"learning",reason:"No fresh observed full load/current-cycle anchor"};
   if(!slots.includes(quantity))return {status:"learning",reason:"Requested capacity has no matching retained threshold"};
   const key="qty:"+quantity,elapsedLow=s.last.at-s.active.start.upper,elapsedHigh=s.last.at-s.active.start.lower,arrivalLow=arrivalAt-s.active.start.upper,arrivalHigh=arrivalAt-s.active.start.lower;
-  const known=s.cycles.filter(c=>c.initialObservedStock>=quantity&&c.thresholds[key]).slice(-MAX_CYCLES),possible=known.filter(c=>c.thresholds[key].upper>=elapsedLow),atRisk=possible.filter(c=>c.thresholds[key].lower>elapsedHigh);
+  const known=s.cycles.filter(c=>c.source===s.last.source&&c.initialObservedStock>=quantity&&c.thresholds[key]).slice(-MAX_CYCLES),possible=known.filter(c=>c.thresholds[key].upper>=elapsedLow),atRisk=possible.filter(c=>c.thresholds[key].lower>elapsedHigh);
   const hits=atRisk.filter(c=>c.thresholds[key].lower>arrivalHigh).length,misses=atRisk.filter(c=>c.thresholds[key].upper<=arrivalLow).length;
   return {status:atRisk.length>=8?"watch":"learning",samples:atRisk.length,hits,misses,ambiguous:atRisk.length-hits-misses,ambiguousCondition:possible.length-atRisk.length,reason:"Historical current-cycle evidence only; no calibrated arrival probability"};
  }
