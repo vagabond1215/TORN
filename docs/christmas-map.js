@@ -14,7 +14,7 @@ const tornChristmasMap=(()=>{
  // not IDs or landmark coordinates; bind those maps only to a confirmed checkpoint.
  const legacy=(typeof tornEventWalkthrough!=="undefined"?tornEventWalkthrough:require("./event-walkthrough.js")).maps;
  const listed=["Torzen Chests","Tinseltown","Police Navidad","daily loot","vexyyy's loot map","iribuya LOOT FUN","Small map","Endless Road","My Loot & Keys","StarTorn Valley","Rickmas Torn"];
- const initial=key=>({x:key===mapId?78:0,y:key===mapId?26:0,span:key===mapId?52:32,anchors:[],position:null,waypoints:[],message:""});
+ const initial=key=>({x:key===mapId?78:0,y:key===mapId?26:0,span:key===mapId?52:32,anchors:[],visited:[],position:null,waypoints:[],message:""});
  const esc=value=>String(value).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
  const safeId=id=>typeof id==="string"&&/^[A-Za-z0-9_-]{1,80}$/.test(id);
  const cleanName=value=>typeof value==="string"?value.trim().replace(/\s+/g," "):"";
@@ -64,6 +64,16 @@ const tornChristmasMap=(()=>{
  function fitBounds(points){const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]),minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys);return {x:(minX+maxX)/2,y:(minY+maxY)/2,span:clamp(Math.max((maxX-minX+8)/aspect,maxY-minY+8),16,2000)};}
  function parseCoordinate(value){const m=/^\s*(-?\d+)\s*,\s*(-?\d+)\s*$/.exec(String(value));if(!m)return null;const p=[Number(m[1]),Number(m[2])];return p.every(coord)?p:null;}
  function parseCapture(raw,expectedId=mapId){
+  if(raw?.schemaVersion===2){
+   const validPoint=p=>Array.isArray(p)&&p.length===2&&p.every(coord);
+   const name=cleanName(raw.mapName);
+   if(raw.source!=="torn-guide-companion"||typeof raw.mapId!=="string"||!(/^[a-f0-9]{24}$/.test(raw.mapId))||(expectedId!==null&&raw.mapId!==expectedId)||!validName(name)||!Array.isArray(raw.visited)||raw.visited.length>5000||!Array.isArray(raw.waypoints)||raw.waypoints.length>100||!validPoint(raw.lastPosition)||raw.visited.some(p=>!validPoint(p)))throw new Error("Invalid Companion checkpoint.");
+   const visited=mergePoints([],raw.visited.map(p=>p.slice())),seen=new Set(visited.map(p=>p.join(",")));
+   if(!seen.has(raw.lastPosition.join(",")))throw new Error("Invalid last observed position.");
+   const waypoints=[];
+   for(const row of raw.waypoints){const label=cleanName(row?.name);if(!validName(label)||!coord(row?.x)||!coord(row?.y)||!seen.has([row.x,row.y].join(",")))throw new Error("Invalid Companion waypoint.");waypoints.push({name:label,x:row.x,y:row.y});}
+   return {anchors:[],visited,waypoints,position:raw.lastPosition.slice(),mapName:name};
+  }
   if(!raw||raw.schemaVersion!==1||!safeId(raw.mapId)||(expectedId!==null&&raw.mapId!==expectedId)||!Array.isArray(raw.objects)||raw.objects.length>20000)throw new Error("Choose a supported checkpoint for this map.");
   const points=new Map();
   for(const row of raw.objects){
@@ -82,15 +92,44 @@ const tornChristmasMap=(()=>{
   pending=null;const m=currentMap(),incoming=parseCapture(raw,m.nativeId);
   if([...catalog.values()].some(other=>other.key!==selected&&other.nativeId===raw.mapId))throw new Error("Checkpoint belongs to a different map.");
   const anchors=mergePoints(state.anchors,incoming.anchors);
-  const next={key:selected,nativeId:raw.mapId,anchors,position:incoming.position};
+  const next={key:selected,nativeId:raw.mapId,anchors,visited:mergePoints(state.visited,incoming.visited??[]),waypoints:incoming.waypoints??[],position:incoming.position,mapName:incoming.mapName??null};
+  validateWaypoints(next.waypoints);
   if(!m.nativeId){pending=next;return false;}
   applyCapture(next);return true;
+ }
+ // Companion files include a verified active map name/ID. Match native ID
+ // first, then an unbound exact name. An unfamiliar map still needs explicit
+ // confirmation before any data is associated; v1 imports remain selected-map only.
+ function stageCompanion(raw){
+  const incoming=parseCapture(raw,null);
+  if(!incoming.mapName)throw new Error("Choose a Companion v2 checkpoint.");
+  const existing=[...catalog.values()].find(m=>m.nativeId===raw.mapId);
+  if(existing)selectMap(existing.key);
+  else{
+   const matching=[...catalog.values()].find(m=>m.name.toLowerCase()===incoming.mapName.toLowerCase());
+   if(matching&&!matching.nativeId)selectMap(matching.key);
+   else{
+    const suffix=" ("+raw.mapId+")",name=matching?incoming.mapName.slice(0,80-suffix.length)+suffix:incoming.mapName;
+    const conflict=[...catalog.values()].find(m=>m.name.toLowerCase()===name.toLowerCase());
+    if(conflict?.nativeId&&conflict.nativeId!==raw.mapId)throw new Error("Add a unique map name before importing.");
+    addMap(name);
+   }
+  }
+  return stageCapture(raw);
+ }
+ function validateWaypoints(rows){
+  const key=(name,x,y)=>JSON.stringify([name.toLowerCase(),x,y]),seen=new Set(state.waypoints.map(w=>key(w[1],w[2],w[3]))),added=[];
+  for(const w of rows){const k=key(w.name,w.x,w.y);if(!seen.has(k)){seen.add(k);added.push(w);}}
+  if(seen.size>100)throw new Error("Merged waypoint limit reached.");
+  return added;
  }
  function applyCapture(next){
   if(next.key!==selected)throw new Error("Selected map changed.");
   const m=currentMap();if(m.nativeId&&m.nativeId!==next.nativeId)throw new Error("Checkpoint belongs to a different map.");
-  m.nativeId=next.nativeId;state.anchors=next.anchors;if(next.position)state.position=next.position;
-  state.message="Checkpoint imported: "+state.anchors.length+" unique anchors.";pending=null;
+  const added=validateWaypoints(next.waypoints),visited=mergePoints(state.visited,next.visited);
+  m.nativeId=next.nativeId;state.anchors=next.anchors;state.visited=visited;if(next.position)state.position=next.position;
+  for(const w of added)addWaypoint(w.name,[w.x,w.y]);
+  state.message="Checkpoint imported: "+state.anchors.length+" unique anchors, "+state.visited.length+" observed positions, "+added.length+" new waypoints.";pending=null;
  }
  function confirmCapture(){if(!pending)return false;applyCapture(pending);return true;}
  function positionStyle(x,y){const p=project(x,y,state.x,state.y,state.span);return 'left:'+p[0]+'%;top:'+p[1]+'%';}
@@ -100,25 +139,26 @@ const tornChristmasMap=(()=>{
   return '<button type="button" class="ct-map-marker '+status+'" tabindex="-1" data-ct-map-point="'+id+'" data-ct-x="'+x+'" data-ct-y="'+y+'" style="'+positionStyle(x,y)+'" title="'+esc(name)+' · '+coordLabel(x,y)+'" aria-label="'+esc(name)+' '+coordLabel(x,y)+' · '+status+'"><span aria-hidden="true">'+(status==="done"?"✓":status==="service"?"◆":"●")+'</span></button>';
  }
  function render(day={}){
-  const m=currentMap(),points=activeLocations(),known=points.length||state.anchors.length||state.position;
+  const m=currentMap(),points=activeLocations(),known=points.length||state.anchors.length||state.visited.length||state.position;
   const anchors=state.anchors.map(([x,y])=>'<i class="ct-map-anchor" data-ct-x="'+x+'" data-ct-y="'+y+'" style="'+positionStyle(x,y)+'" aria-hidden="true"></i>').join("");
+  const visited=state.visited.map(([x,y])=>'<i class="ct-map-visited" data-ct-x="'+x+'" data-ct-y="'+y+'" style="'+positionStyle(x,y)+'" aria-hidden="true"></i>').join("");
   const player=state.position?'<b class="ct-map-player" data-ct-x="'+state.position[0]+'" data-ct-y="'+state.position[1]+'" style="'+positionStyle(...state.position)+'" aria-label="Last observed position '+state.position.join(",")+'" title="Last observed position '+state.position.join(",")+'">+</b>':"";
   const center=coordLabel(Math.round(state.x),Math.round(state.y));
   const options=[...catalog.values()].map(row=>'<option value="'+esc(row.key)+'" '+(row.key===selected?'selected':'')+'>'+esc(row.name)+'</option>').join("");
   const waypointOptions=state.waypoints.map(([id,name,x,y])=>'<option value="'+id+'">'+esc(name)+' · '+coordLabel(x,y)+'</option>').join("");
-  const prompt=pending?'<div class="ct-map-confirm" role="group" aria-label="Confirm map association"><p>Link checkpoint ID <code>'+esc(pending.nativeId)+'</code> to <strong>'+esc(m.name)+'</strong>? Confirm only if this is the map you captured.</p><div class="ct-map-controls"><button type="button" class="button secondary" data-ct-action="confirm-import">Link &amp; import</button><button type="button" class="button secondary" data-ct-action="cancel-import">Cancel</button></div></div>':"";
+  const prompt=pending?'<div class="ct-map-confirm" role="group" aria-label="Confirm map association"><p>Link checkpoint ID <code>'+esc(pending.nativeId)+'</code> to <strong>'+esc(m.name)+'</strong>? '+(pending.mapName?'Captured map: '+esc(pending.mapName)+'. ':'')+'Confirm only if this is the map you captured.</p><div class="ct-map-controls"><button type="button" class="button secondary" data-ct-action="confirm-import">Link &amp; import</button><button type="button" class="button secondary" data-ct-action="cancel-import">Cancel</button></div></div>':"";
   return '<section class="ct-map-panel'+(expanded?' is-expanded':'')+'" data-ct-map data-ct-map-key="'+esc(selected)+'"><div class="ct-map-heading"><h3>Town maps</h3><button type="button" class="button secondary" data-ct-action="expand" aria-expanded="'+expanded+'">'+(expanded?"Compact":"Expand")+'</button></div>'+
   '<div class="ct-map-toolbar ct-map-selector"><label>Map <select data-ct-map-select>'+options+'</select></label><button type="button" class="button secondary" data-ct-action="map-tools">Add map</button></div>'+
   '<div class="ct-map-toolbar"><label>Find a location <select data-ct-locate '+(points.length?'':'disabled')+'><option value="">'+(points.length?"Choose landmark or waypoint":"No landmarks recorded")+'</option>'+points.map(([id,name,x,y])=>'<option value="'+id+'">'+esc(name)+' · '+coordLabel(x,y)+'</option>').join("")+'</select></label><div class="ct-map-controls"><button type="button" class="button secondary" data-ct-action="zoom-out" aria-label="Zoom out">−</button><button type="button" class="button secondary" data-ct-action="zoom-in" aria-label="Zoom in">+</button><button type="button" class="button secondary" data-ct-action="reset">Fit</button></div></div>'+
   '<div class="ct-map-coordinate-row"><label>Center / observed coordinates <input data-ct-coordinate type="text" placeholder="X,Y" maxlength="22"></label><button type="button" class="button secondary" data-ct-action="coordinate">Center</button><button type="button" class="button secondary" data-ct-action="record-position">Record position</button><button type="button" class="button secondary" data-ct-action="player" '+(state.position?'':'disabled')+'>Last position</button></div>'+
-  '<div data-ct-viewport class="ct-map-viewport" tabindex="0" role="group" aria-label="'+esc(m.name)+'. Drag or arrow keys to pan. Plus and minus to zoom." style="'+gridStyle()+'">'+anchors+points.map(l=>marker(l,day)).join("")+player+'<span class="ct-map-north" aria-hidden="true">N ↑</span></div>'+
+  '<div data-ct-viewport class="ct-map-viewport" tabindex="0" role="group" aria-label="'+esc(m.name)+'. Drag or arrow keys to pan. Plus and minus to zoom." style="'+gridStyle()+'">'+anchors+visited+points.map(l=>marker(l,day)).join("")+player+'<span class="ct-map-north" aria-hidden="true">N ↑</span></div>'+
   '<div class="ct-map-controls ct-map-directions" aria-label="Pan map"><button type="button" data-ct-action="left" aria-label="Pan west">←</button><button type="button" data-ct-action="up" aria-label="Pan north">↑</button><button type="button" data-ct-action="down" aria-label="Pan south">↓</button><button type="button" data-ct-action="right" aria-label="Pan east">→</button><span data-ct-center>Center '+center+'</span></div>'+
-  '<p class="ct-map-legend"><span class="done">✓ Done</span><span class="pending">● Pending</span><span class="service">◆ Location / waypoint</span><span>· Observed anchor</span></p>'+
-  '<p data-ct-map-status role="status">'+esc(state.message||(known?"Select a marker or location to center the map.":"No coordinates recorded for this map yet. Enter an observed position or import a checkpoint."))+'</p><p class="ct-map-note">Schematic reference only · '+state.anchors.length+' observed anchors'+(state.position?' · Last observed position '+state.position.join(","):'')+'. Unmarked areas are unknown.'+(selected===mapId?' Santa roams.':'')+'</p>'+
+  '<p class="ct-map-legend"><span class="done">✓ Done</span><span class="pending">● Pending</span><span class="service">◆ Location / waypoint</span><span>· Legacy anchor</span><span class="visited">· Observed player position</span></p>'+
+  '<p data-ct-map-status role="status">'+esc(state.message||(known?"Select a marker or location to center the map.":"No coordinates recorded for this map yet. Enter an observed position or import a checkpoint."))+'</p><p class="ct-map-note">Schematic reference only · '+state.anchors.length+' legacy anchors · '+state.visited.length+' observed player positions'+(state.position?' · Last observed position '+state.position.join(","):'')+'. Unmarked areas are unknown.'+(selected===mapId?' Santa roams.':'')+'</p>'+
   '<details class="ct-map-tools" data-ct-map-tools><summary>Custom maps &amp; waypoints</summary><div class="ct-map-coordinate-row"><label>Map name<input data-ct-map-name type="text" maxlength="80" placeholder="Enter another map name"></label><button type="button" class="button secondary" data-ct-action="add-map">Add / select map</button></div>'+
   '<div class="ct-map-coordinate-row"><label>Waypoint name<input data-ct-waypoint-name type="text" maxlength="80" placeholder="e.g. Chest, cave entrance"></label><label>Waypoint coordinates<input data-ct-waypoint-coordinate type="text" maxlength="22" placeholder="X,Y"></label><button type="button" class="button secondary" data-ct-action="add-waypoint">Add waypoint</button></div>'+
   (waypointOptions?'<div class="ct-map-coordinate-row"><label>Remove waypoint<select data-ct-waypoint-remove>'+waypointOptions+'</select></label><button type="button" class="button secondary" data-ct-action="remove-waypoint">Remove</button></div>':"")+'</details>'+
-  '<label class="ct-map-import">Import coordinate checkpoint for '+esc(m.name)+' <input type="file" data-ct-import accept=".json,application/json"></label>'+prompt+
+  '<label class="ct-map-import">Import coordinate checkpoint for '+esc(m.name)+' <input type="file" data-ct-import accept=".json,application/json"></label><p class="ct-map-note"><a href="./torn-companion.user.js" target="_blank" rel="noopener noreferrer">Install / update Companion</a> · On Torn, start recording, mark waypoints, then download a checkpoint.</p><label class="ct-map-import">Import Companion checkpoint (match by map ID/name) <input type="file" data-ct-companion-import accept=".json,application/json"></label>'+prompt+
   '<p class="ct-map-note">Session only; maps, waypoints and imports reset on reload or account change. '+(m.nativeId?'Checkpoint ID: '+esc(m.nativeId)+'.':'No checkpoint ID linked yet.')+' No image URLs are loaded.</p></section>';
  }
  function update(view){
@@ -134,7 +174,7 @@ const tornChristmasMap=(()=>{
  function action(id,view,draw){
   if(id==="expand"){expanded=!expanded;draw('[data-ct-action="expand"]');return;}
   if(id==="map-tools"){const details=view.querySelector("[data-ct-map-tools]");details.open=true;view.querySelector("[data-ct-map-name]")?.focus();return;}
-  if(id==="confirm-import"||id==="cancel-import"){if(id==="confirm-import")confirmCapture();else{epoch++;pending=null;state.message="Checkpoint not linked.";}draw("[data-ct-import]");return;}
+  if(id==="confirm-import"||id==="cancel-import"){if(id==="confirm-import"){try{confirmCapture();}catch(err){pending=null;state.message=err.message;}}else{epoch++;pending=null;state.message="Checkpoint not linked.";}draw("[data-ct-import]");return;}
   if(id==="add-map"||id==="add-waypoint"||id==="remove-waypoint"||id==="record-position"){
    try{
     if(id==="add-map"){addMap(view.querySelector("[data-ct-map-name]")?.value);state.message="Selected "+currentMap().name+".";draw("[data-ct-map-select]");return;}
@@ -146,7 +186,7 @@ const tornChristmasMap=(()=>{
   }
   if(id==="coordinate"){const p=parseCoordinate(view.querySelector("[data-ct-coordinate]")?.value);if(!p){state.message="Enter valid X,Y coordinates.";update(view);return;}state.x=p[0];state.y=p[1];state.message="Centered at "+p.join(",");}
   else if(id==="player"){if(!state.position)return;[state.x,state.y]=state.position;state.message="Last observed position "+state.position.join(",");}
-  else if(id==="reset"){const points=[...activeLocations().map(l=>[l[2],l[3]]),...state.anchors,...(state.position?[state.position]:[])];if(points.length){Object.assign(state,fitBounds(points));state.message="Fit known locations and imported anchors.";}else{const {x,y,span}=initial(selected);Object.assign(state,{x,y,span});state.message="No known coordinates to fit on this map.";}}
+  else if(id==="reset"){const points=[...activeLocations().map(l=>[l[2],l[3]]),...state.anchors,...state.visited,...(state.position?[state.position]:[])];if(points.length){Object.assign(state,fitBounds(points));state.message="Fit known locations and imported anchors.";}else{const {x,y,span}=initial(selected);Object.assign(state,{x,y,span});state.message="No known coordinates to fit on this map.";}}
   else if(id==="zoom-in"||id==="zoom-out")state.span=clamp(state.span*(id==="zoom-in"?.75:1.333333),8,2000);
   else{const step=state.span/6;if(id==="left")state.x-=step;else if(id==="right")state.x+=step;else if(id==="up")state.y+=step;else if(id==="down")state.y-=step;}
   state.x=clamp(state.x,-1000,1000);state.y=clamp(state.y,-1000,1000);update(view);
@@ -154,11 +194,13 @@ const tornChristmasMap=(()=>{
  function wire(view,draw,active){
   let drag=null;
   view.addEventListener("click",e=>{if(!active())return;const b=e.target.closest("[data-ct-action],[data-ct-map-point],[data-ct-focus]");if(!b)return;if(b.dataset.ctAction)action(b.dataset.ctAction,view,draw);else if(b.dataset.ctFocus){const changed=selected!==mapId;selectMap(mapId);focus(b.dataset.ctFocus,view);if(changed)draw('[data-ct-map-select]');}else focus(b.dataset.ctMapPoint,view);});
-  view.addEventListener("change",async e=>{if(!active())return;const el=e.target;if(el.matches("[data-ct-map-select]")){if(selectMap(el.value))draw("[data-ct-map-select]");return;}if(el.matches("[data-ct-locate]")){focus(el.value,view);return;}if(!el.matches("[data-ct-import]")||!el.files?.[0])return;
+  view.addEventListener("change",async e=>{if(!active())return;const el=e.target;if(el.matches("[data-ct-map-select]")){if(selectMap(el.value))draw("[data-ct-map-select]");return;}if(el.matches("[data-ct-locate]")){focus(el.value,view);return;}const companion=el.matches("[data-ct-companion-import]");if((!companion&&!el.matches("[data-ct-import]"))||!el.files?.[0])return;
    const ticket=++epoch,file=el.files[0];pending=null;try{
     if(file.size>2000000)throw new Error("Checkpoint is too large.");
     const raw=JSON.parse(await file.text());
-    if(!active()||ticket!==epoch)return;if(!stageCapture(raw)){state.message="Confirm the map association before importing.";draw('[data-ct-action="confirm-import"]');}else draw("[data-ct-import]");
+    if(!active()||ticket!==epoch)return;
+    try{if(!(companion?stageCompanion(raw):stageCapture(raw))){state.message="Confirm the map association before importing.";draw('[data-ct-action="confirm-import"]');}else draw(companion?"[data-ct-companion-import]":"[data-ct-import]");}
+    catch(err){pending=null;state.message="Import failed. Check checkpoint format, limits and map ID.";draw();}
    }catch(err){if(!active()||ticket!==epoch)return;pending=null;state.message="Import failed. Check the checkpoint format, size and selected map ID.";draw();}
   });
   view.addEventListener("keydown",e=>{if(!active())return;if(e.key==="Enter"&&e.target.matches("[data-ct-coordinate]")){e.preventDefault();action("coordinate",view,draw);return;}if(!e.target.matches("[data-ct-viewport]"))return;const keys={ArrowLeft:"left",ArrowRight:"right",ArrowUp:"up",ArrowDown:"down","+":"zoom-in","=":"zoom-in","-":"zoom-out",Home:"reset"};if(keys[e.key]){e.preventDefault();action(keys[e.key],view,draw);}});
@@ -167,6 +209,6 @@ const tornChristmasMap=(()=>{
   view.addEventListener("wheel",e=>{const vp=e.target.closest("[data-ct-viewport]");if(!active()||!vp||(!e.ctrlKey&&document.activeElement!==vp))return;e.preventDefault();if(e.deltaY)action(e.deltaY<0?"zoom-in":"zoom-out",view,draw);},{passive:false});
   for(const event of ["pointerup","pointercancel","lostpointercapture"])view.addEventListener(event,e=>{if(drag?.id===e.pointerId)drag=null;});
  }
- return {render,wire,reset,parseCapture,mergePoints,project,fitBounds,parseCoordinate,selectMap,addMap,addWaypoint,removeWaypoint,recordPosition,stageCapture,confirmCapture,mapCatalog:()=>[...catalog.values()].map(row=>({...row})),locations:locations.map(row=>row.slice())};
+ return {render,wire,reset,parseCapture,mergePoints,project,fitBounds,parseCoordinate,selectMap,addMap,addWaypoint,removeWaypoint,recordPosition,stageCapture,stageCompanion,confirmCapture,mapCatalog:()=>[...catalog.values()].map(row=>({...row})),locations:locations.map(row=>row.slice())};
 })();
 if(typeof module!=="undefined")module.exports=tornChristmasMap;

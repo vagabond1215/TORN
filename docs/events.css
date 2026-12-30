@@ -252,3 +252,7 @@
 .ct-map-tools select{width:100%;min-width:0;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:.3rem}
 .ct-map-confirm p{margin:0 0 .4rem;overflow-wrap:anywhere}
 .ct-map-note{overflow-wrap:anywhere}
+
+/* Companion observations represent only positions the player visited. */
+.ct-map-visited{position:absolute;width:5px;height:5px;border-radius:50%;background:var(--ct-blue);opacity:.65;transform:translate(-50%,-50%);pointer-events:none}
+.ct-map-legend .visited{color:var(--ct-blue)}
