@@ -20,6 +20,28 @@ a.ok(h.includes("New players can skip this"));a.ok(h.includes("Snowshoes (30 Buc
 a.ok(h.includes("event-guide-extra"));a.ok(h.includes('data-event-guide-suffix'));
 
 const Art=require("../christmas-art.js");
-a.equal(Art.url("Snowboard"),"https://www.torn.com/images/items/christmas_town/ornaments/ornaments-48.png");a.equal(Art.url("Sleigh"),"https://www.torn.com/images/items/christmas_town/ornaments/ornaments-47.png");a.equal(Art.url("unknown"),null);a.ok(h.includes("bucks-1.png"));a.ok(h.includes("coupon-3.png"));a.ok(h.includes("ct-speed-strip"));a.ok(h.includes("ct-warning"));a.ok(h.includes("ornaments-43.png"));
+a.equal(Art.url("Snowboard"),"https://www.torn.com/images/items/christmas_town/ornaments/ornaments-48.png");a.equal(Art.url("Sleigh"),"https://www.torn.com/images/items/christmas_town/ornaments/ornaments-47.png");a.equal(Art.url("unknown"),null);a.ok(h.includes("bucks-1.png"));a.ok(h.includes("coupon-3.png"));a.ok(h.includes("ct-speed-strip"));a.ok(h.includes("ct-warning"));a.ok(h.includes("ornaments-60.png"));a.equal(Art.url("Tree"),"https://www.torn.com/images/items/christmas_town/ornaments/ornaments-43.png");
 
 const closed=h.replace(/<details[\s\S]*?<\/details>/g,"");const visible=closed.replace(/<[^>]+>/g," ").trim().split(/\s+/);a.ok(visible.length<300,"Collapsed guide should be concise");a.ok(closed.includes("00:00 TCT"));a.ok(closed.includes("77,48"));a.ok(!closed.includes("ct-speed-strip"));a.ok(!closed.includes("Typocalypse"));console.log("Christmas guide: concise visible steps; detailed reference retained in expandable sections.");
+
+// 30DEC2026 reference refresh: retain prior IDs and expose new named rows without speculative entries.
+a.equal(W.globes.length,21);a.equal(new Set(W.globes.map(x=>x[0])).size,21);
+const byGlobe=Object.fromEntries(W.globes.map(([id,map,url])=>[id,{map,url}]));
+for(const [id,map,art] of [["Candy Cane","Christmas Town",60],["Angel","Tinseltown",55],["Teddy","Christmas Mountain",57],["Krampus","StarTorn Valley",54]]){
+ a.ok(byGlobe[id].map.includes(map));a.equal(Art.url(id),"https://www.torn.com/images/items/christmas_town/ornaments/ornaments-"+art+".png");a.ok(h.includes(map));
+}
+a.ok(byGlobe.Tree.map.includes("rare Santa"));a.ok(byGlobe.Jail.map.includes("rare Santa"));a.ok(!W.maps[0][2].includes("Tree"));
+a.ok(W.globes.every(([, ,url])=>url.startsWith("https://")));
+for(const key of ["official","map","updates","news","forum","report","wit"]){
+ const target=W.ctRefs[key].replace(/&/g,"&amp;");
+ a.ok(h.includes('href="'+target+'" target="_blank" rel="noopener noreferrer"'),key+" reference");
+}
+a.ok(h.includes("How To Make Maps"));a.ok(h.includes("2019 map-editor"));
+a.ok(h.includes("Chest patch #415"));a.ok(h.includes("288-hour"));a.ok(h.includes("10:00–16:00 TCT"));
+a.ok(h.includes("Missed presents return"));a.ok(h.includes("50% better loot"));a.ok(h.includes("chests are shared"));
+a.ok(h.includes("not an exact timer"));a.ok(h.includes("All nine mini-games and coordinates"));a.ok(h.includes("Present Pick is tracked"));
+a.equal(W.shops.length,17);a.deepEqual(W.shops.find(row=>row[1]==="Glass of Beer"),["Beer Tent","Glass of Beer",1]);
+a.deepEqual(W.shops.find(row=>row[1]==="Mistletoe"),["Gift Shop","Mistletoe",100]);
+a.ok(h.includes("entire coupon balance"));a.ok(h.includes("not a guaranteed improvement"));a.ok(h.includes("no key or account data"));
+a.ok(!h.includes("fbclid"));a.ok(!/<script|<iframe/.test(h));
+console.log("2026 references, 21 named globes, source attribution, rule distinctions and prices passed.");

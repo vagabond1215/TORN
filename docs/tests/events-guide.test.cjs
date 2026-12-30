@@ -46,3 +46,26 @@ assert.ok(M.pageContent(pp,"daily").includes('data-event-page="daily" >DAILY'));
 console.log("Docked event pages: default, remembered page, migration and hidden panel state passed.");
 
 assert.ok(html.includes("ct-dashboard-layout"));assert.ok(html.includes("Coupons on hand"));assert.ok(html.includes("data-ct-focus=\"ginger\""));assert.ok(html.includes("data-ct-viewport"));assert.ok(html.includes("ct-map-marker done"));
+
+// Collection additions are additive to the existing manual preference dictionary.
+const W=require("../event-walkthrough.js");
+const oldIds=["Tree","Labyrinth","Car","Gravestone","Sawmill","House","Ship Wheel","Gargoyle","Skates","Puzzle","Fairground","Jail","Twinkle","Industrial","Scarecrow","Ambulance","Seraphim"];
+const oldMarks=Object.fromEntries(oldIds.map(id=>[id,true]));
+const old=M.normalize({globes:oldMarks,balances:{coupons:7,bucks:12},speed:{Skis:true},spawn:{Word:true},days:demo.days});
+assert.deepEqual(old.globes,oldMarks);assert.equal(M.totals(old).globes,17);
+const next=M.normalize({...old,globes:{...old.globes,"Candy Cane":true,Angel:true,Teddy:true,Krampus:true,Unknown:true}});
+assert.equal(M.totals(next).globes,21);assert.equal(next.globes.Unknown,undefined);
+assert.deepEqual({...next,globes:old.globes},old);
+globalThis.tornWorkspace.panel=(title,body)=>'<section><h2>'+title+'</h2>'+body+'</section>';
+const collection=M.collection(next);
+assert.equal((collection.match(/data-event-group="globes"/g)||[]).length,21);
+assert.equal((collection.match(/data-event-group="speed"/g)||[]).length,5);
+assert.equal((collection.match(/data-event-group="spawn"/g)||[]).length,28);
+assert.ok(collection.includes("21 / 21 named"));assert.ok(collection.includes("+21% / 21%"));
+assert.ok(collection.includes("+3% / 72%"));assert.ok(collection.includes("+24%"));
+for(const [id] of W.globes)assert.match(collection,new RegExp('data-event-group="globes" data-event-id="'+id+'" checked'));
+assert.ok(collection.includes('data-event-fold="globe-routes"'));
+assert.ok(collection.includes("torn.report/christmas"));assert.ok(collection.includes("witunited.com/christmas"));
+assert.ok(html.includes("Other game wins"));assert.ok(html.includes("Missed presents return to your pool in 2026"));
+assert.ok(html.includes("Map &amp; locations"));
+console.log("New collection rows preserve old marks, manual state and named bonus totals.");
