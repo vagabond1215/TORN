@@ -242,3 +242,13 @@
  .ct-dashboard-checklist .ct-task .ct-art{width:24px;height:24px}
  .ct-dashboard-layout:not(:has(.is-expanded)) .ct-map-viewport{width:100%;max-width:calc(max(360px,100vh - 380px)*4/3);justify-self:center}
 }
+
+/* Multi-map schematic: keep the selector explicit and optional entry tools compact. */
+.ct-map-selector{align-items:flex-end}
+.ct-map-selector>button{margin:0;padding:.35rem .55rem;font-size:.8rem}
+.ct-map-tools,.ct-map-confirm{border:1px solid var(--border);border-radius:4px;padding:.4rem .55rem;font-size:.8rem;min-width:0}
+.ct-map-tools summary{cursor:pointer;color:var(--text)}
+.ct-map-tools[open]>.ct-map-coordinate-row{margin-top:.5rem}
+.ct-map-tools select{width:100%;min-width:0;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:.3rem}
+.ct-map-confirm p{margin:0 0 .4rem;overflow-wrap:anywhere}
+.ct-map-note{overflow-wrap:anywhere}
