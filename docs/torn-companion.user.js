@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Torn City Guide - Passive Visible Status Bridge
 // @namespace    https://vagabond1215.github.io/TORN/
-// @version      2.9.9
-// @description  Synchronize visible status bars, ranked market observations and opted-in personal activity logs locally; archive visible own-faction news locally when identity is verifiable. Read-only, no API key or network calls.
+// @version      2.10.0
+// @description  Synchronize visible status bars, ranked market observations and opted-in personal activity logs locally; archive visible own-faction news locally when identity is verifiable; optional foreground Christmas Town position checkpoints. Read-only, no API key or network calls.
 // @match        https://www.torn.com/*
 // @match        https://torn.com/*
 // @match        https://vagabond1215.github.io/TORN/*
@@ -83,10 +83,192 @@
     return {rows,matched,skipped};
   }
   // END personal log helpers
+  // BEGIN Christmas Town checkpoint helpers
+  // Only own rendered position and intentionally labelled waypoints; no tile/assets,
+  // hidden game data, game actions, persistent GM writer, or network requests.
+  const ctValidMapId=id=>typeof id==="string"&&/^[a-f0-9]{24}$/.test(id);
+  const ctCoord=n=>Number.isInteger(n)&&Math.abs(n)<=1000;
+  const ctPoint=p=>Array.isArray(p)&&p.length===2&&p.every(ctCoord);
+  const ctName=v=>typeof v==="string"?v.trim().replace(/\s+/g," "):"";
+  const ctNameValid=v=>v.length>0&&v.length<=80&&!/[\x00-\x1f\x7f]/.test(v);
+  const ctRoute=loc=>loc?.protocol==="https:"&&["www.torn.com","torn.com"].includes(loc.hostname)&&loc.pathname==="/christmas_town.php";
+  function ctParseCoordinate(v){
+    const m=/^\s*(-?\d+)\s*,\s*(-?\d+)\s*$/.exec(String(v??""));
+    const p=m?[Number(m[1]),Number(m[2])]:null;return ctPoint(p)?p:null;
+  }
+  function ctAvatarMatches(p,transform){
+    const m=/^translate\(\s*(-?\d+)px,\s*(-?\d+)px\s*\)$/.exec(String(transform??""));
+    return ctPoint(p)&&!!m&&Number(m[1])===p[0]*30&&Number(m[2])===-p[1]*30;
+  }
+  function ctReadMap(doc,loc,view){
+    if(!ctRoute(loc)||doc.visibilityState!=="visible"||!doc.hasFocus())return null;
+    const rendered=e=>{if(!e)return false;const r=e.getBoundingClientRect(),s=view.getComputedStyle(e);return r.width>0&&r.height>0&&s.display!=="none"&&s.visibility!=="hidden"&&s.opacity!=="0";};
+    const inView=e=>{if(!rendered(e))return false;const r=e.getBoundingClientRect();return r.bottom>0&&r.right>0&&r.top<view.innerHeight&&r.left<view.innerWidth;};
+    const root=doc.querySelector("#ct-wrap"),map=root?.querySelector("#user-map");if(!inView(map))return null;
+    const positions=[...root.querySelectorAll('[class*="position___"]')].filter(inView);
+    const rows=[...doc.querySelectorAll('[class*="rowActiveMapJoined___"][data-id]')].filter(rendered);
+    const avatars=[...map.querySelectorAll(".ct-user .you")].filter(inView);
+    if(positions.length!==1||rows.length!==1||avatars.length!==1)return null;
+    const mapId=rows[0].getAttribute("data-id"),nameEl=rows[0].querySelector('[class*="mapNameBox___"]');
+    const mapName=rendered(nameEl)?ctName(nameEl.innerText):"";
+    const position=ctParseCoordinate(positions[0].textContent);
+    const own=avatars[0].closest(".ct-user");
+    if(!ctValidMapId(mapId)||!ctNameValid(mapName)||!position||!ctAvatarMatches(position,own?.style?.transform))return null;
+    return {mapId,mapName,position};
+  }
+  const ctWaypointKey=w=>JSON.stringify([w.name.toLowerCase(),w.x,w.y]);
+  function ctNormalizeCheckpoint(raw){
+    if(!raw||raw.schemaVersion!==2||raw.source!=="torn-guide-companion"||!ctValidMapId(raw.mapId)||!ctNameValid(ctName(raw.mapName))||!Array.isArray(raw.visited)||raw.visited.length>5000||!Array.isArray(raw.waypoints)||raw.waypoints.length>100||!ctPoint(raw.lastPosition))throw Error("Invalid Companion checkpoint.");
+    if(raw.visited.some(p=>!ctPoint(p)))throw Error("Invalid observed coordinate.");
+    const visited=new Map(raw.visited.map(p=>[p.join(","),p.slice()])),waypoints=new Map();
+    if(!visited.has(raw.lastPosition.join(",")))throw Error("Last position is not an observed coordinate.");
+    for(const row of raw.waypoints){
+      const name=ctName(row?.name);
+      if(!ctNameValid(name)||!ctCoord(row?.x)||!ctCoord(row?.y)||!visited.has([row.x,row.y].join(",")))throw Error("Invalid waypoint.");
+      const w={name,x:row.x,y:row.y};waypoints.set(ctWaypointKey(w),w);
+    }
+    return {schemaVersion:2,source:"torn-guide-companion",mapId:raw.mapId,mapName:ctName(raw.mapName),visited:[...visited.values()],waypoints:[...waypoints.values()],lastPosition:raw.lastPosition.slice()};
+  }
+  function ctArchive(){
+    const maps=new Map();
+    function get(id){return maps.get(id)||null;}
+    function observe(map){
+      if(!ctValidMapId(map?.mapId)||!ctNameValid(ctName(map?.mapName))||!ctPoint(map?.position))throw Error("Map identity or position unavailable.");
+      const old=get(map.mapId),name=ctName(map.mapName);
+      if(!old&&maps.size>=40)throw Error("Session map limit reached. Save your checkpoints.");
+      const record=old??{mapId:map.mapId,mapName:name,visited:new Map(),waypoints:new Map(),lastPosition:null};
+      const key=map.position.join(",");
+      if(!record.visited.has(key)&&record.visited.size>=5000)throw Error("Map observation limit reached. Save this checkpoint.");
+      record.mapName=name;record.visited.set(key,map.position.slice());record.lastPosition=map.position.slice();maps.set(map.mapId,record);return record;
+    }
+    function mark(map,value){
+      const name=ctName(value);if(!ctNameValid(name))throw Error("Enter a waypoint name (1–80 characters).");
+      const record=observe(map),w={name,x:map.position[0],y:map.position[1]},key=ctWaypointKey(w);
+      if(!record.waypoints.has(key)&&record.waypoints.size>=100)throw Error("Map waypoint limit reached.");
+      record.waypoints.set(key,w);return record;
+    }
+    function checkpoint(id){
+      const r=get(id);if(!r)throw Error("Select a recorded map.");
+      return ctNormalizeCheckpoint({schemaVersion:2,source:"torn-guide-companion",mapId:r.mapId,mapName:r.mapName,visited:[...r.visited.values()],waypoints:[...r.waypoints.values()],lastPosition:r.lastPosition});
+    }
+    function resume(raw){
+      const packet=ctNormalizeCheckpoint(raw),old=get(packet.mapId);
+      if(!old&&maps.size>=40)throw Error("Session map limit reached.");
+      const visited=new Map([...(old?.visited??[]),...packet.visited.map(p=>[p.join(","),p])]);
+      const waypoints=new Map([...(old?.waypoints??[]),...packet.waypoints.map(w=>[ctWaypointKey(w),w])]);
+      if(visited.size>5000||waypoints.size>100)throw Error("Merged checkpoint exceeds map limits.");
+      maps.set(packet.mapId,{mapId:packet.mapId,mapName:old?.mapName??packet.mapName,visited,waypoints,lastPosition:old?.lastPosition??packet.lastPosition});
+      return packet.mapId;
+    }
+    return {observe,mark,checkpoint,resume,get,clear:()=>maps.clear(),list:()=>[...maps.values()].map(r=>({mapId:r.mapId,mapName:r.mapName,visited:r.visited.size,waypoints:r.waypoints.size}))};
+  }
+  // END Christmas Town checkpoint helpers
+
+  function installChristmasCapture(){
+    if(!ctRoute(location))return;
+    const panelId="torn-guide-ct-recorder",archive=ctArchive();
+    let owner=null,enabled=false,pending=null,stableMap=null,observedMap=null,selectedArchive=null,epoch=0,observer=null,panel=null;
+    const active=()=>ctRoute(location)&&document.visibilityState==="visible"&&document.hasFocus();
+    const status=msg=>{const el=panel?.querySelector("[data-tg-ct-status]");if(el&&el.textContent!==msg)el.textContent=msg;};
+    function checkOwner(){
+      if(!active())return false;
+      // Use the existing Companion owner detector solely for session isolation.
+      // No account identifier is included in the checkpoint.
+      const id=extractOwnId();
+      if(!Number.isSafeInteger(id)||id<=0){if(owner!==null){archive.clear();owner=null;selectedArchive=null;}enabled=false;stableMap=null;observedMap=null;epoch++;render();status("Current account unavailable. Recorder stopped.");return false;}
+      if(owner!==null&&id!==owner){archive.clear();enabled=false;stableMap=null;observedMap=null;selectedArchive=null;epoch++;render();status("Account changed. Session cleared; start again.");owner=id;return false;}
+      owner=id;return true;
+    }
+    function render(){
+      if(!panel)return;const button=panel.querySelector("[data-tg-ct-toggle]"),selector=panel.querySelector("[data-tg-ct-archive]"),items=archive.list();
+      button.textContent=enabled?"Stop recording":"Start recording";button.setAttribute("aria-pressed",String(enabled));
+      const signature=JSON.stringify(items);
+      if(selector.dataset.signature!==signature){
+        selector.dataset.signature=signature;selector.replaceChildren();
+        for(const row of items){const opt=document.createElement("option");opt.value=row.mapId;opt.textContent=row.mapName+" · "+row.visited+" observed / "+row.waypoints+" waypoints";selector.append(opt);}
+      }
+      if(!items.some(row=>row.mapId===selectedArchive))selectedArchive=observedMap?.mapId??items[0]?.mapId??null;
+      if(selectedArchive)selector.value=selectedArchive;
+      selector.disabled=!items.length;panel.querySelector("[data-tg-ct-save]").disabled=!items.length;
+      panel.querySelector("[data-tg-ct-mark]").disabled=!enabled||!observedMap;
+    }
+    function cancel(){if(pending!==null)clearTimeout(pending);pending=null;stableMap=null;observedMap=null;}
+    function record(){
+      pending=null;if(!enabled||!active()||!checkOwner())return;
+      const map=ctReadMap(document,location,window);
+      if(!map){stableMap=null;observedMap=null;render();status("Waiting for a verified map and position.");return;}
+      const identity=map.mapId+"|"+map.mapName;
+      // Confirm a new map/return from blur across two foreground samples,
+      // including the same position, before assigning any coordinates.
+      const previous=stableMap;
+      if(!previous||previous.identity!==identity||!previous.confirmed){
+        if(!previous||previous.identity!==identity||previous.position!==map.position.join(",")){
+          stableMap={identity,position:map.position.join(","),confirmed:false};observedMap=null;render();status("Verifying active map…");schedule();return;
+        }
+        stableMap={identity,position:map.position.join(","),confirmed:true};
+      }
+      try{
+        const switched=observedMap?.mapId!==map.mapId,rec=archive.observe(map);observedMap=map;
+        if(switched)selectedArchive=map.mapId;
+        render();status(map.mapName+" · "+map.position.join(",")+" · "+rec.visited.size+" observed positions · "+rec.waypoints.size+" waypoints");
+      }catch(err){enabled=false;cancel();render();status(err.message);}
+    }
+    function schedule(){if(enabled&&active()&&pending===null)pending=setTimeout(record,250);}
+    function download(){
+      if(!active()||!checkOwner()||!selectedArchive)return;
+      try{
+        const packet=archive.checkpoint(selectedArchive),blob=new Blob([JSON.stringify(packet,null,2)],{type:"application/json"}),url=URL.createObjectURL(blob);
+        const a=document.createElement("a");a.href=url;a.download="torn-ct-"+packet.mapId+".json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+        status("Checkpoint downloaded. Import it into the Guide or resume it here.");
+      }catch(err){status(err.message);}
+    }
+    function mount(){
+      if(!active())return;const root=document.querySelector("#ct-wrap");if(!root||panel?.isConnected)return;
+      panel=document.createElement("section");panel.id=panelId;panel.setAttribute("aria-label","Torn Guide Christmas Town recorder");
+      panel.style.cssText="box-sizing:border-box;margin:8px 0;padding:10px;border:1px solid #777;border-radius:5px;color:inherit;background:rgba(127,127,127,.12);display:grid;gap:7px;font-size:12px;";
+      // Static control markup; all map/waypoint labels use textContent.
+      panel.innerHTML='<strong>Torn Guide · Map recorder</strong><div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" data-tg-ct-toggle aria-pressed="false">Start recording</button><span data-tg-ct-status role="status">Off · captures only while Torn is in focus.</span></div><div style="display:flex;gap:6px;flex-wrap:wrap"><label>Waypoint <input data-tg-ct-label type="text" maxlength="80" placeholder="e.g. Shop entrance"></label><button type="button" data-tg-ct-mark disabled>Mark current position</button></div><div style="display:flex;gap:6px;flex-wrap:wrap"><label>Recorded map <select data-tg-ct-archive disabled></select></label><button type="button" data-tg-ct-save disabled>Download checkpoint</button><label>Resume checkpoint <input data-tg-ct-resume type="file" accept=".json,application/json"></label></div><small>Position observations and your named waypoints only. Save before reloading; no background collection, artwork, account data or automatic game actions.</small>';
+      root.insertAdjacentElement("afterend",panel);
+      panel.querySelector("[data-tg-ct-toggle]").addEventListener("click",()=>{
+        if(!active()||!checkOwner())return;enabled=!enabled;epoch++;cancel();render();
+        if(enabled){status("Verifying active map…");schedule();}else status("Recording stopped. Download retained checkpoints.");
+      });
+      panel.querySelector("[data-tg-ct-mark]").addEventListener("click",()=>{
+        if(!enabled||!active()||!checkOwner())return;const map=ctReadMap(document,location,window);
+        if(!map||!stableMap?.confirmed||stableMap.identity!==map.mapId+"|"+map.mapName){status("Wait for a verified map before marking.");return;}
+        try{const input=panel.querySelector("[data-tg-ct-label]"),rec=archive.mark(map,input.value);input.value="";observedMap=map;selectedArchive=map.mapId;render();status("Waypoint marked at "+map.position.join(",")+" · "+rec.waypoints.size+" waypoints.");}catch(err){status(err.message);}
+      });
+      panel.querySelector("[data-tg-ct-archive]").addEventListener("change",e=>{if(active()&&checkOwner()&&archive.get(e.target.value))selectedArchive=e.target.value;});
+      panel.querySelector("[data-tg-ct-save]").addEventListener("click",download);
+      panel.querySelector("[data-tg-ct-resume]").addEventListener("change",async e=>{
+        const file=e.target.files?.[0];if(!file||!active()||!checkOwner())return;const ticket=++epoch;
+        try{if(file.size>1000000)throw Error("Checkpoint is too large.");const raw=JSON.parse(await file.text());
+          if(!active()||ticket!==epoch||!checkOwner()||ticket!==epoch)return;
+          selectedArchive=archive.resume(raw);render();status("Checkpoint resumed. Start recording to add observations.");
+        }catch(err){if(active()&&ticket===epoch)status(err.message);}finally{e.target.value="";}
+      });
+      render();
+    }
+    // Mount the opt-in panel on the active route; do not inspect or schedule
+    // capture on inactive/focused-away tabs. Observe only map/active-row changes.
+    observer=new MutationObserver(records=>{
+      if(!active())return;
+      if(!panel?.isConnected)mount();
+      if(!enabled&&owner===null)return;
+      if(records.some(rec=>{const el=rec.target.nodeType===1?rec.target:rec.target.parentElement;return !!el?.closest('#ct-wrap, [class*="rowActiveMapJoined___"]')||[...rec.addedNodes].some(n=>n.nodeType===1&&(n.matches?.('#ct-wrap, [class*="rowActiveMapJoined___"]')||n.querySelector?.('#ct-wrap, [class*="rowActiveMapJoined___"]')));})) {if(enabled)schedule();else checkOwner();}
+    });
+    observer.observe(document.body,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:["class","style","data-id"]});
+    const pause=()=>{epoch++;cancel();render();if(enabled)status("Recording paused while Torn is out of focus.");};
+    const resume=()=>{if(!active()){pause();return;}mount();if(owner!==null&&!checkOwner())return;if(enabled)schedule();};
+    window.addEventListener("blur",pause);window.addEventListener("focus",resume);
+    document.addEventListener("visibilitychange",resume);window.addEventListener("pageshow",resume);window.addEventListener("hashchange",resume);
+    mount();
+  }
+
   if(window.top!==window)return;
   if(isGuide){
     // Version-only handshake: no player identity, account data or API requests.
-    const announceVersion=()=>window.dispatchEvent(new CustomEvent("torn-guide-companion-version",{detail:JSON.stringify({version:"2.9.9"})}));
+    const announceVersion=()=>window.dispatchEvent(new CustomEvent("torn-guide-companion-version",{detail:JSON.stringify({version:"2.10.0"})}));
     window.addEventListener("torn-guide-request-companion-version",announceVersion);
     announceVersion();
     let requestedLogOwner=null;
@@ -95,7 +277,7 @@
       const stored=GM_getValue(logPrefix+"rows:"+requestedLogOwner,null);
       const packet=stored?.playerId===requestedLogOwner?stored:null;
       window.dispatchEvent(new CustomEvent("torn-guide-log-snapshot",{detail:JSON.stringify({
-        version:1,playerId:requestedLogOwner,companionVersion:"2.9.9",capturedAt:packet?.capturedAt??null,
+        version:1,playerId:requestedLogOwner,companionVersion:"2.10.0",capturedAt:packet?.capturedAt??null,
         matched:packet?.matched??0,skipped:packet?.skipped??0,rows:Array.isArray(packet?.rows)?packet.rows.slice(0,logLimit):[]
       })}));
     }
@@ -145,10 +327,10 @@
       const meta=GM_getValue(archiveMeta,null);
       if(!meta?.buckets){
         const packet=GM_getValue(marketKey,null);
-        window.dispatchEvent(new CustomEvent("torn-guide-rw-snapshot",{detail:JSON.stringify({...((packet?.version===1&&Array.isArray(packet.rows))?packet:{version:1,rows:[]}),companionVersion:"2.9.9",bridgeAt:Date.now()})}));
+        window.dispatchEvent(new CustomEvent("torn-guide-rw-snapshot",{detail:JSON.stringify({...((packet?.version===1&&Array.isArray(packet.rows))?packet:{version:1,rows:[]}),companionVersion:"2.10.0",bridgeAt:Date.now()})}));
         return;
       }
-      window.dispatchEvent(new CustomEvent("torn-guide-rw-snapshot",{detail:JSON.stringify({version:2,kind:"meta",diagnostic:meta.diagnostic,companionVersion:"2.9.9",bridgeAt:Date.now(),buckets:meta.buckets})}));
+      window.dispatchEvent(new CustomEvent("torn-guide-rw-snapshot",{detail:JSON.stringify({version:2,kind:"meta",diagnostic:meta.diagnostic,companionVersion:"2.10.0",bridgeAt:Date.now(),buckets:meta.buckets})}));
       if(transferTimer!==null)clearTimeout(transferTimer);
       const pending=Object.entries(meta.buckets).filter(([id,rev])=>force||sent.get(id)!==rev);
       const next=()=>{
@@ -756,7 +938,7 @@
   function factionDiagnostic(){
     const evidence=factionIdentityEvidence(document,location,rendered),root=factionRoot(),route=ownFactionNewsRoute(location),activeTab=selectedFactionNews(root,rendered);
     const format=id=>id===-1?"conflicting":id??"not found";
-    return "v2.9.9 · route "+(route?.type??"unsupported")+" · selected news "+(activeTab.ambiguous?"conflicting":activeTab.category??"not detected")+" · own player "+(extractOwnId()?"found":"missing")+" · news container "+(root?"found":"missing")+" · own role "+(evidence.role?"found":"missing")+" · Forum ID "+format(evidence.forum)+" · profile ID "+format(evidence.profile)+" · leave link "+(evidence.leave?"found":"missing");
+    return "v2.10.0 · route "+(route?.type??"unsupported")+" · selected news "+(activeTab.ambiguous?"conflicting":activeTab.category??"not detected")+" · own player "+(extractOwnId()?"found":"missing")+" · news container "+(root?"found":"missing")+" · own role "+(evidence.role?"found":"missing")+" · Forum ID "+format(evidence.forum)+" · profile ID "+format(evidence.profile)+" · leave link "+(evidence.leave?"found":"missing");
   }
   function publishFaction(manual=false){
     const scope=factionScope(),panel=document.getElementById(factionPreviewPanel),status=panel?.querySelector("[data-faction-preview-result]");
@@ -784,7 +966,7 @@
     if(!panel||panel.dataset.scope!==scopeKey){
       panel?.remove();panel=document.createElement("section");panel.id=factionPreviewPanel;panel.dataset.scope=scopeKey;
       panel.style.cssText="display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:8px;margin:8px 0;border:1px solid #777;border-radius:5px;font-size:12px";
-      panel.innerHTML='<strong>Torn Guide · Faction log archive · v2.9.9</strong><button type="button" data-faction-preview-scan>Capture loaded news</button><label><input type="checkbox" data-faction-auto> Auto-capture while focused</label><button type="button" data-faction-clear>Clear channel</button><span data-faction-preview-result role="status"></span>';
+      panel.innerHTML='<strong>Torn Guide · Faction log archive · v2.10.0</strong><button type="button" data-faction-preview-scan>Capture loaded news</button><label><input type="checkbox" data-faction-auto> Auto-capture while focused</label><button type="button" data-faction-clear>Clear channel</button><span data-faction-preview-result role="status"></span>';
       const auto=panel.querySelector("[data-faction-auto]"),clear=panel.querySelector("[data-faction-clear]"),capture=panel.querySelector("[data-faction-preview-scan]");
       auto.disabled=clear.disabled=!scope;auto.checked=!!scope&&GM_getValue(factionLogPrefix+"auto:"+scope.playerId+":"+scope.factionId,true)===true;
       capture.addEventListener("click",()=>{
@@ -882,6 +1064,7 @@
   window.addEventListener("pageshow",scheduleLog);
   document.addEventListener("visibilitychange",scheduleLog);
   scheduleLog();
+  installChristmasCapture();
   // Observe already loaded pages. Never open tabs, refresh Torn, click controls,
   // issue requests, collect credentials, chat, or unrelated page contents.
   let pending=null, lastRead=0;
