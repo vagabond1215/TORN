@@ -1,0 +1,47 @@
+name: Christmas Town isolated native desktop acceptance
+on:
+  push:
+    branches:
+      - validation/christmas-town-native-20261230
+permissions:
+  contents: read
+jobs:
+  native-desktop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout validation branch
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify and checkout exact PR commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          tested=c28723a2b3e11ec14568f5bcc6c6739bf2f0aa4b
+          test "$(git rev-parse HEAD^)" = "$tested"
+          test "$(git diff --name-only "$tested" HEAD)" = ".github/workflows/christmas-town-native-validation.yml"
+          git checkout --detach "$tested"
+          test "$(git rev-parse HEAD)" = "$tested"
+          git status --porcelain
+          echo "TESTED_SHA=$tested"
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24.24.0'
+      - name: Install pinned browser-test dependency in temporary directory
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/christmas-town-test" --no-save --ignore-scripts --no-audit --no-fund playwright-core@1.62.1
+      - name: Run exact synthetic native acceptance
+        shell: bash
+        run: |
+          set -euo pipefail
+          export NODE_PATH="$RUNNER_TEMP/christmas-town-test/node_modules"
+          node --version
+          node -p 'require("playwright-core/package.json").version'
+          chrome="$(command -v google-chrome || command -v chromium)"
+          "$chrome" --version
+          node docs/tests/manual/christmas-dashboard-native.cjs "$chrome"
